@@ -31,7 +31,7 @@
 	"icon": "src/LumiZip.ico",
 	"title": "lumiZip",
 	"versionInfo": {
-		"version": "0.1.4"
+		"version": "0.1.5"
 	},
 	"outputDir": "bin"
 }
