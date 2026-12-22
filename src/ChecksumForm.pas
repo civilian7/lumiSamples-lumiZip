@@ -35,9 +35,12 @@ type
   private
     FSums: TArray<TChecksum>;
     procedure LoadFile(const AFileName: string);
+    procedure LoadFiles(const APaths: TArray<string>);
+    procedure FillSums;
   end;
 
-procedure ShowChecksums(const AFileName: string);
+{ of several files, or of those in a folder: one checksum for each }
+procedure ShowChecksums(const AFileNames: TArray<string>);
 
 implementation
 
@@ -51,13 +54,15 @@ uses
 
 {$R *.form}
 
-procedure ShowChecksums(const AFileName: string);
+procedure ShowChecksums(const AFileNames: TArray<string>);
 begin
   var Window := TChecksumWindow.Create(nil);
   try
     Window.List.HeaderSort := False;
-    if AFileName <> '' then
-      Window.LoadFile(AFileName);
+    if (Length(AFileNames) > 1) or ((AFileNames <> nil) and DirectoryExists(AFileNames[0])) then
+      Window.LoadFiles(AFileNames)
+    else if AFileNames <> nil then
+      Window.LoadFile(AFileNames[0]);
     Window.CompareChange(nil);
     Window.ShowModal;
   finally
@@ -77,10 +82,49 @@ begin
     Exit;
   FileEdit.Text := Name;
   FSums := Sums;
+  List.Columns[0].Caption := '알고리즘';
+  FillSums;
+end;
+
+procedure TChecksumWindow.FillSums;
+begin
   List.ClearItems;
   for var Sum in FSums do
     List.AddItem(Sum.Name).SubItems.Add(Sum.Value);
   CompareChange(nil);
+end;
+
+procedure TChecksumWindow.LoadFiles(const APaths: TArray<string>);
+const
+  Algorithm = 'SHA-256';
+begin
+  var Paths := APaths;
+  var Found: TArray<TChecksum> := nil;
+  if RunJob('체크섬',
+    procedure(AState: TJobState)
+    begin
+      var Sums: TArray<TChecksum> := nil;
+      for var Source in CollectSources(Paths, '', nil) do
+      begin
+        if Source.Folder then
+          Continue;
+        for var Sum in Checksums(Source.FullPath, AState) do
+          if Sum.Name = Algorithm then
+          begin
+            var Line := Sum;
+            Line.Name := Source.ItemPath;
+            Sums := Sums + [Line];
+          end;
+      end;
+      Found := Sums;
+    end) <> joDone then
+    Exit;
+  FileEdit.Text := ExtractFileDir(Paths[0]);
+  FSums := Found;
+  List.Columns[0].Caption := '파일 (' + Algorithm + ')';
+  List.Columns[0].Width := 220;
+  List.Columns[1].Width := 440;
+  FillSums;
 end;
 
 procedure TChecksumWindow.WindowDropFiles(Sender: TObject; const AFiles: TArray<string>; X, Y: Single);

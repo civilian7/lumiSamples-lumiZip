@@ -1,7 +1,7 @@
 unit LumiZip.Commands;
 
 { The command line. Without a command the first file is opened in the main window.
-  x bx t bt c cd bc a u s d rn l; the switches are those of Bandizip's command line. }
+  x bx t bt c cd bc a u s d rn l h; the switches are those of Bandizip's command line. h shows checksums. }
 
 interface
 
@@ -27,11 +27,12 @@ uses
   LumiZip.Operations,
   ProgressForm,
   CompressForm,
-  ExtractForm;
+  ExtractForm,
+  ChecksumForm;
 {$ENDREGION}
 
 const
-  Commands: array[0..12] of string = ('x', 'bx', 't', 'bt', 'c', 'cd', 'bc', 'a', 'u', 's', 'd', 'rn', 'l');
+  Commands: array[0..13] of string = ('x', 'bx', 't', 'bt', 'c', 'cd', 'bc', 'a', 'u', 's', 'd', 'rn', 'l', 'h');
   { of stored folders: with many small files a lower one is not faster }
   StoreLevel = 5;
 
@@ -42,6 +43,8 @@ type
     Switches: TStringList;
     function Has(const AName: string): Boolean;
     function Value(const AName: string; const ADefault: string = ''): string;
+    { from Explorer's menu }
+    function IsFromExplorer: Boolean;
     procedure Parse;
   end;
 
@@ -73,6 +76,11 @@ end;
 function TCommandLine.Value(const AName, ADefault: string): string;
 begin
   Result := if Has(AName) then Switches.Values[AName] else ADefault;
+end;
+
+function TCommandLine.IsFromExplorer: Boolean;
+begin
+  Result := Has('gather') or Has('list');
 end;
 
 { '700m', '1g', '4096k' or bytes }
@@ -148,7 +156,7 @@ begin
       else etFolder;
     var Outcome := ExtractArchive(Request, JobOf(ALine), var Folder);
     SetOutcome(Outcome);
-    if (Outcome = joDone) and ALine.Has('gather') and Settings.ExtractOpenFolder then
+    if (Outcome = joDone) and ALine.IsFromExplorer and not ALine.Has('y') and Settings.ExtractOpenFolder then
       OpenWithShell(Folder);
   end;
 end;
@@ -190,7 +198,7 @@ end;
 procedure RunStore(const ALine: TCommandLine; const AFolders: TArray<string>);
 begin
   var Job := JobOf(ALine);
-  Job.KeepOpen := ALine.Has('gather') and not Job.Silent;
+  Job.KeepOpen := ALine.IsFromExplorer and not Job.Silent;
   SetOutcome(StoreFolders(AFolders, ALine.Value('o', Settings.StoreFolder),
     ALine.Value('ex', Settings.Excludes).Split([';']), LevelOf(ALine, StoreLevel), ALine.Has('sync'), Job));
 end;
@@ -274,12 +282,24 @@ begin
     if Paths = nil then
       Exit;
   end;
+  if ALine.Has('list') then
+  begin
+    { of lumizipmenu.dll, a path in each line; it was made for this one time }
+    var ListFile := ALine.Value('list');
+    Paths := TFile.ReadAllText(ListFile, TEncoding.UTF8).Trim([#10, #13]).Split([#10]);
+    System.SysUtils.DeleteFile(ListFile);
+  end;
   if (Paths = nil) and (ALine.Command <> 'cd') then
     raise EArchiveProblem.Create('파일 이름이 없습니다.');
   var Rest := Copy(Paths, 1, Length(Paths));
 
   case ALine.Command of
-    'x': RunExtract(ALine, [Paths[0]], Rest);
+    'x':
+      if ALine.IsFromExplorer then
+        RunExtract(ALine, Paths, nil)
+      else
+        RunExtract(ALine, [Paths[0]], Rest);
+    'h': ShowChecksums(Paths);
     'bx': RunExtract(ALine, Paths, nil);
     't', 'bt':
       begin
@@ -289,7 +309,7 @@ begin
       end;
     'cd': CompressFiles(Paths);
     'c':
-      if ALine.Has('gather') then
+      if ALine.IsFromExplorer then
         SetOutcome(CreateOne(ALine, SuggestedArchiveName(Paths, KindOfName(ALine.Value('fmt', 'zip'))), Paths))
       else
         SetOutcome(CreateOne(ALine, Paths[0], Rest));

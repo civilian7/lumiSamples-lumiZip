@@ -13,27 +13,24 @@ uses
 {$ENDREGION}
 
 type
-  { an entry of Explorer's menu; the command line that goes with it is in the table below }
+  { an entry of Explorer's menu, for the options: native\lumizipmenu.cpp makes the menu itself }
   TShellVerb = record
-    Key: string;
     Caption: string;
-    Parameters: string;
-    { on archives, else on everything }
-    ForArchives: Boolean;
+    Place: string;
   end;
 
 const
   ShellVerbs: array[0..9] of TShellVerb = (
-    (Key: '01open'; Caption: 'lumiZip으로 열기'; Parameters: '"%1"'; ForArchives: True),
-    (Key: '02here'; Caption: '여기에 풀기'; Parameters: 'bx -target:here -gather "%1"'; ForArchives: True),
-    (Key: '03auto'; Caption: '알아서 풀기'; Parameters: 'bx -target:auto -gather "%1"'; ForArchives: True),
-    (Key: '04name'; Caption: '"압축 파일명" 폴더에 풀기'; Parameters: 'bx -target:name -gather "%1"'; ForArchives: True),
-    (Key: '05dialog'; Caption: 'lumiZip으로 압축 풀기...'; Parameters: 'x -target:dlg "%1"'; ForArchives: True),
-    (Key: '06test'; Caption: '압축 파일 테스트'; Parameters: 'bt -gather "%1"'; ForArchives: True),
-    (Key: '07zip'; Caption: '"파일명.zip"으로 압축하기'; Parameters: 'c -fmt:zip -gather "%1"'; ForArchives: False),
-    (Key: '08seven'; Caption: '"파일명.7z"로 압축하기'; Parameters: 'c -fmt:7z -gather "%1"'; ForArchives: False),
-    (Key: '09each'; Caption: '각각 압축하기'; Parameters: 'bc -fmt:zip -gather "%1"'; ForArchives: False),
-    (Key: '10dialog'; Caption: 'lumiZip으로 압축하기...'; Parameters: 'cd -gather "%1"'; ForArchives: False));
+    (Caption: '여기에 풀기'; Place: '압축 파일'),
+    (Caption: '알아서 풀기'; Place: '압축 파일'),
+    (Caption: '파일명\ 에 풀기'; Place: '압축 파일'),
+    (Caption: 'lumiZip으로 압축 풀기...'; Place: '압축 파일'),
+    (Caption: 'lumiZip으로 열기'; Place: '압축 파일'),
+    (Caption: '파일명.zip으로 압축하기'; Place: '파일, 폴더'),
+    (Caption: '파일명.7z로 압축하기'; Place: '파일, 폴더'),
+    (Caption: '각각 파일명/폴더명으로 압축하기'; Place: '여러 파일, 폴더'),
+    (Caption: 'lumiZip으로 압축하기...'; Place: '파일, 폴더'),
+    (Caption: '체크섬 정보...'; Place: '모두'));
 
   { a command of its own on folders, and on the empty space in one }
   StoreCaption = 'lumiZip 폴더 보관';
@@ -53,6 +50,8 @@ function IsAssociated(const AExtension: string): Boolean;
 procedure Associate(const AExtension: string; AOn: Boolean);
 function IsInExplorerMenu: Boolean;
 procedure SetExplorerMenu(AOn: Boolean);
+{ after an update: the menu this copy of the program made earlier becomes the one it makes now }
+procedure RenewExplorerMenu;
 { for the installer, which knows nothing of what is written: 'menu', 'files' }
 procedure RegisterProgram(const AParts: TArray<string>);
 { takes out what belongs to this copy of the program }
@@ -90,6 +89,7 @@ uses
   System.StrUtils,
   System.SyncObjs,
   System.IOUtils,
+  System.Hash,
   System.Win.Registry,
   System.FileAssoc,
   System.Generics.Collections,
@@ -102,6 +102,11 @@ uses
 
 const
   MenuKey = 'lumiZip';
+  MenuLibrary = 'lumizipmenu.dll';
+  MenuClass = '{6F0C0B5E-4C1B-4C0E-9E55-7B1D5A3C2E41}';
+  { early in the alphabet: Explorer asks them in this order }
+  HandlerPlaces: array[0..1] of string = ('*\shellex\ContextMenuHandlers\AAlumiZip',
+    'Directory\shellex\ContextMenuHandlers\AAlumiZip');
   StorePlaces: array[0..1] of string = ('Directory\shell\lumiZipStore', 'Directory\Background\shell\lumiZipStore');
   ClassesRoot = 'Software\Classes\';
 
@@ -199,27 +204,70 @@ begin
 end;
 
 { the keys Explorer looks in: one for each kind of archive, and files and folders }
-function MenuPlaces(AArchives: Boolean): TArray<string>;
+{ the menu up to 0.3, which was only in the registry }
+function OldMenuPlaces: TArray<string>;
 begin
-  if not AArchives then
-    Exit(['*\shell\' + MenuKey, 'Directory\shell\' + MenuKey]);
-  Result := nil;
+  Result := ['*\shell\' + MenuKey, 'Directory\shell\' + MenuKey];
   for var Extension in ArchiveExtensions do
-    if not MatchText(Extension, ['.exe', '.jar', '.apk', '.xpi']) then
-      Result := Result + ['SystemFileAssociations\' + Extension + '\shell\' + MenuKey];
+    Result := Result + ['SystemFileAssociations\' + Extension + '\shell\' + MenuKey];
 end;
 
-function IsInExplorerMenu: Boolean;
+function TextAt(const AKey, AName: string): string;
 begin
   var Registry := TRegistry.Create(KEY_READ);
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    { the last one written: a menu of an earlier version, without it, does not count }
-    Result := Registry.OpenKeyReadOnly(ClassesRoot + StorePlaces[High(StorePlaces)] + '\command') and
-      ContainsText(Registry.ReadString(''), ParamStr(0));
+    Result := if Registry.OpenKeyReadOnly(ClassesRoot + AKey) then Registry.ReadString(AName) else '';
   finally
     Registry.Free;
   end;
+end;
+
+{ not beside the program: Explorer keeps it open, and an update could not take the program's folder away. Each content
+  has a folder of its own }
+function InstalledLibrary: string;
+begin
+  var Source := TPath.Combine(ExtractFilePath(ParamStr(0)), MenuLibrary);
+  if not FileExists(Source) then
+    raise EArchiveProblem.Create('파일이 없습니다: ' + Source);
+  var Base := TPath.Combine(GetEnvironmentVariable('LOCALAPPDATA'), 'lumiZip\menu');
+  var Folder := TPath.Combine(Base, Copy(THashSHA2.GetHashStringFromFile(Source), 1, 12));
+  Result := TPath.Combine(Folder, MenuLibrary);
+  if not FileExists(Result) then
+  begin
+    ForceDirectories(Folder);
+    TFile.Copy(Source, Result);
+  end;
+end;
+
+{ those that Explorer still has open stay until the next time }
+procedure DeleteLibraries(const AExcept: string);
+begin
+  var Base := TPath.Combine(GetEnvironmentVariable('LOCALAPPDATA'), 'lumiZip\menu');
+  if not DirectoryExists(Base) then
+    Exit;
+  for var Folder in TDirectory.GetDirectories(Base) do
+    if not SameText(Folder, ExtractFileDir(AExcept)) and
+      (System.SysUtils.DeleteFile(TPath.Combine(Folder, MenuLibrary)) or
+      not FileExists(TPath.Combine(Folder, MenuLibrary))) then
+      RemoveDir(Folder);
+end;
+
+function IsInExplorerMenu: Boolean;
+begin
+  Result := SameText(TextAt('CLSID\' + MenuClass, 'Program'), ParamStr(0));
+end;
+
+procedure RenewExplorerMenu;
+begin
+  var Renew := if IsInExplorerMenu then
+      not SameText(TextAt('CLSID\' + MenuClass + '\InprocServer32', ''), InstalledLibrary)
+    else
+      { the last one that was written }
+      (TextAt(OldMenuPlaces[0], 'MUIVerb') <> '') and
+        ContainsText(TextAt(StorePlaces[High(StorePlaces)] + '\command', ''), '"' + ParamStr(0) + '"');
+  if Renew then
+    SetExplorerMenu(True);
 end;
 
 procedure SetExplorerMenu(AOn: Boolean);
@@ -233,28 +281,30 @@ procedure SetExplorerMenu(AOn: Boolean);
   end;
 
 begin
+  var LibraryFile := if AOn then InstalledLibrary else '';
   var Registry := TRegistry.Create(KEY_ALL_ACCESS);
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    for var Archives in [False, True] do
-      for var Place in MenuPlaces(Archives) do
-      begin
-        { the key is this program's own: nobody else's entries are in it }
-        if Registry.KeyExists(ClassesRoot + Place) then
-          Registry.DeleteKey(ClassesRoot + Place);
-        if not AOn then
-          Continue;
-        WriteText(Registry, Place, 'MUIVerb', if Archives then 'lumiZip 풀기' else 'lumiZip 압축');
-        WriteText(Registry, Place, 'SubCommands', '');
-        WriteText(Registry, Place, 'Icon', '"' + ParamStr(0) + '",0');
-        for var Verb in ShellVerbs do
-          if Verb.ForArchives = Archives then
-          begin
-            var Key := Place + '\shell\' + Verb.Key;
-            WriteText(Registry, Key, 'MUIVerb', Verb.Caption);
-            WriteText(Registry, Key + '\command', '', '"' + ParamStr(0) + '" ' + Verb.Parameters);
-          end;
-      end;
+    { these keys are this program's own: nobody else's entries are in them }
+    for var Place in OldMenuPlaces + [HandlerPlaces[0], HandlerPlaces[1], 'CLSID\' + MenuClass] do
+      if Registry.KeyExists(ClassesRoot + Place) then
+        Registry.DeleteKey(ClassesRoot + Place);
+    if AOn then
+    begin
+      var Extensions := '';
+      for var Extension in ArchiveExtensions do
+        { these are used for what they are, not unpacked }
+        if not MatchText(Extension, ['.exe', '.jar', '.apk', '.xpi']) then
+          Extensions := Extensions + Extension + ';';
+      var ClassPlace := 'CLSID\' + MenuClass;
+      WriteText(Registry, ClassPlace, '', 'lumiZip');
+      WriteText(Registry, ClassPlace, 'Program', ParamStr(0));
+      WriteText(Registry, ClassPlace, 'Archives', Extensions);
+      WriteText(Registry, ClassPlace + '\InprocServer32', '', LibraryFile);
+      WriteText(Registry, ClassPlace + '\InprocServer32', 'ThreadingModel', 'Apartment');
+      for var Place in HandlerPlaces do
+        WriteText(Registry, Place, '', MenuClass);
+    end;
     for var Place in StorePlaces do
     begin
       if Registry.KeyExists(ClassesRoot + Place) then
@@ -268,6 +318,7 @@ begin
   finally
     Registry.Free;
   end;
+  DeleteLibraries(LibraryFile);
   SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nil, nil);
 end;
 

@@ -53,6 +53,28 @@ def create_extract(d):
 
 
 @test
+def list_file(d):
+    """the names in a file, as lumizipmenu.dll gives them"""
+    s = source(d)
+    (d / '사진 & 표.txt').write_bytes(b'picture')
+
+    def listed(*args, of):
+        names_file = d / 'names.tmp'
+        names_file.write_bytes(''.join(f'{p}\n' for p in of).encode())
+        run(*args, f'-list:{names_file}')
+        assert not names_file.exists()
+
+    listed('c', '-fmt:zip', of=[s, d / '사진 & 표.txt'])
+    made = d / (d.name + '.zip')
+    assert {'자료/하나.txt', '사진 & 표.txt'} <= set(names(made))
+    listed('bc', '-fmt:7z', of=[s, d / '사진 & 표.txt'])
+    assert (d / '자료.7z').exists() and (d / '사진 & 표.7z').exists()
+    listed('bx', '-target:name', of=[made, d / '사진 & 표.7z'])
+    assert (d / d.name / '자료' / '하위' / '둘.txt').read_bytes() == b'two' * 5000
+    assert (d / '사진 & 표' / '사진 & 표.txt').read_bytes() == b'picture'
+
+
+@test
 def roots(d):
     s = source(d)
     run('c', d / 'a.zip', s, '-storeroot:no', '-root:안/쪽')

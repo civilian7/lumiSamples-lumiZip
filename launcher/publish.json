@@ -2,6 +2,7 @@
   "files": [
     "LumiZip.exe",
     "lumiarc.dll",
+    "lumizipmenu.dll",
     "Highlighters",
     "help.html"
   ],

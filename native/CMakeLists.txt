@@ -9,3 +9,10 @@ target_compile_features(lumiarc PRIVATE cxx_std_17)
 target_compile_options(lumiarc PRIVATE /utf-8)
 target_include_directories(lumiarc PRIVATE "${LUMI_COMPRESS}/third_party/libarchive/libarchive")
 target_link_libraries(lumiarc PRIVATE archive_static liblzma lumi_zstd zlibstatic)
+
+# Explorer's menu. It is loaded into Explorer: the C++ runtime is in it, not beside it
+add_library(lumizipmenu SHARED lumizipmenu.cpp lumizipmenu.def)
+target_compile_features(lumizipmenu PRIVATE cxx_std_17)
+target_compile_options(lumizipmenu PRIVATE /utf-8 /W4)
+set_property(TARGET lumizipmenu PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+target_link_libraries(lumizipmenu PRIVATE shlwapi shell32 ole32 gdi32 user32 advapi32)

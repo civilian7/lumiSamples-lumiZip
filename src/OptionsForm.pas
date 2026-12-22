@@ -140,7 +140,7 @@ begin
   ExplorerCheck.Checked := FExplorerMenu;
   VerbList.HeaderSort := False;
   for var Verb in ShellVerbs do
-    VerbList.AddItem(Verb.Caption).SubItems.Add(if Verb.ForArchives then '압축 파일' else '파일, 폴더');
+    VerbList.AddItem(Verb.Caption).SubItems.Add(Verb.Place);
   VerbList.AddItem(StoreCaption).SubItems.Add('폴더');
   StoreEdit.Text := Settings.StoreFolder;
 

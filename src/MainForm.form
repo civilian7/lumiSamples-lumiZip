@@ -2,8 +2,8 @@ format 1
 
 form MainWindow: TMainWindow {
   Caption = "lumiZip"
-  Width = 1120
-  Height = 660
+  Width = 1024
+  Height = 700
   RememberState = true
   OnCreate = WindowCreate
   OnClose = WindowClose
@@ -12,8 +12,19 @@ form MainWindow: TMainWindow {
 
   TitleBar: TTitleBar {
     OnResize = PlaceTitleTools
+    StyleButton: TButton {
+      Bounds = (900, 2, 34, 28)
+      TabStop = false
+      Hint = "첫 화면"
+      IconName = "layout"
+      Display = bdIcon
+      Style = "padding: 0px"
+      Variant = bvGhost
+      OnClick = StyleClick
+    }
     MoreButton: TButton {
       Bounds = (940, 2, 34, 28)
+      TabStop = false
       Hint = "메뉴"
       IconName = "more-horizontal"
       Display = bdIcon
@@ -115,6 +126,27 @@ form MainWindow: TMainWindow {
         AutoWidth = true
       }
       {
+        Name = "files"
+        AutoSizeToText = true
+        PanelAlign = spaRight
+      }
+      {
+        Name = "size"
+        AutoSizeToText = true
+        PanelAlign = spaRight
+      }
+      {
+        Name = "page"
+        AutoSizeToText = true
+        PanelAlign = spaRight
+        OnClick = PageClick
+      }
+      {
+        Name = "state"
+        AutoSizeToText = true
+        PanelAlign = spaRight
+      }
+      {
         Name = "total"
         AutoSizeToText = true
         PanelAlign = spaRight
@@ -123,89 +155,6 @@ form MainWindow: TMainWindow {
   }
   StartPanel: TPanel {
     Align = alClient
-    OnResize = StartResize
-    StartBox: TPanel {
-      Bounds = (178, 60, 760, 460)
-      StartOpen: TButton {
-        Bounds = (0, 0, 374, 56)
-        Caption = "압축 파일 열기"
-        IconName = "folder-open"
-        Display = bdIconText
-        Variant = bvPrimary
-        OnClick = OpenExecute
-      }
-      StartNew: TButton {
-        Bounds = (386, 0, 374, 56)
-        Caption = "새로 압축"
-        IconName = "file-new"
-        Display = bdIconText
-        OnClick = NewExecute
-      }
-      StartRepair: TButton {
-        Bounds = (0, 68, 184, 32)
-        Caption = "압축 파일 복구"
-        IconName = "rotate-left"
-        Display = bdIconText
-        Variant = bvGhost
-        OnClick = RepairExecute
-      }
-      StartChecksum: TButton {
-        Bounds = (192, 68, 184, 32)
-        Caption = "체크섬"
-        IconName = "check-outline"
-        Display = bdIconText
-        Variant = bvGhost
-        OnClick = ChecksumExecute
-      }
-      StartPasswords: TButton {
-        Bounds = (384, 68, 184, 32)
-        Caption = "암호 관리자"
-        IconName = "key"
-        Display = bdIconText
-        Variant = bvGhost
-        OnClick = PasswordsExecute
-      }
-      StartOptions: TButton {
-        Bounds = (576, 68, 184, 32)
-        Caption = "환경 설정"
-        IconName = "settings"
-        Display = bdIconText
-        Variant = bvGhost
-        OnClick = OptionsExecute
-      }
-      RecentLabel: TLabel {
-        Bounds = (-4, 128, 300, 22)
-        Caption = "최근 파일"
-        Style = "font-size: 15px"
-      }
-      RecentList: TListView {
-        Bounds = (0, 158, 760, 286)
-        PopupMenu = RecentMenu
-        Columns = [
-          {
-            Caption = "이름"
-            Width = 220
-          }
-          {
-            Caption = "위치"
-            Width = 310
-          }
-          {
-            Caption = "크기"
-            Width = 80
-            Alignment = taRightJustify
-          }
-          {
-            Caption = "수정한 날짜"
-            Width = 130
-          }
-        ]
-        OnDrawCell = RecentDrawCell
-        OnItemDblClick = RecentDblClick
-        OnKeyDown = RecentKeyDown
-        OnMouseDown = RecentMouseDown
-      }
-    }
   }
   WorkPanel: TPanel {
     Align = alClient
@@ -369,6 +318,10 @@ form MainWindow: TMainWindow {
         OnClick = RecentOpenClick
       }
       {
+        Caption = "압축 풀기(&X)"
+        OnClick = RecentExtractClick
+      }
+      {
         Caption = "폴더 열기(&F)"
         OnClick = RecentFolderClick
       }
@@ -378,8 +331,11 @@ form MainWindow: TMainWindow {
       {
         Caption = "목록에서 제거(&R)"
         OnClick = RecentRemoveClick
+        Name = "forget"
       }
     ]
+  }
+  PageMenu: TPopupMenu {
   }
   MoreMenu: TPopupMenu {
     Items = [

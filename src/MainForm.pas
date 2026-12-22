@@ -12,6 +12,7 @@ uses
   System.UITypes,
   System.Actions,
   System.Generics.Collections,
+  Winapi.Messages,
   Vcl.Base.Forms,
   Vcl.WinControls,
   Vcl.Controls,
@@ -35,7 +36,8 @@ uses
   LumiZip.Zip,
   LumiZip.Operations,
   LumiZip.Preview,
-  LumiZip.FileViews;
+  LumiZip.FileViews,
+  LumiZip.StartView;
 {$ENDREGION}
 
 type
@@ -64,6 +66,7 @@ type
   TMainWindow = class(TForm)
   published
     TitleBar: TTitleBar;
+    StyleButton: TButton;
     MoreButton: TButton;
     CommandBar: TToolBar;
     SearchEdit: TEdit;
@@ -71,15 +74,6 @@ type
     UpButton: TButton;
     StatusBar: TStatusBar;
     StartPanel: TPanel;
-    StartBox: TPanel;
-    StartOpen: TButton;
-    StartNew: TButton;
-    StartRepair: TButton;
-    StartChecksum: TButton;
-    StartPasswords: TButton;
-    StartOptions: TButton;
-    RecentLabel: TLabel;
-    RecentList: TListView;
     WorkPanel: TPanel;
     Tree: TTreeView;
     TreeSplitter: TSplitter;
@@ -106,6 +100,7 @@ type
     List: TListView;
     SearchTimer: TTimer;
     ListMenu: TPopupMenu;
+    PageMenu: TPopupMenu;
     MoreMenu: TPopupMenu;
     RecentMenu: TPopupMenu;
     Actions: TActionList;
@@ -196,9 +191,9 @@ type
     procedure WindowClose(Sender: TObject);
     procedure WindowActivate(Sender: TObject);
     procedure WindowDropFiles(Sender: TObject; const AFiles: TArray<string>; X, Y: Single);
-    procedure StartResize(Sender: TObject);
     procedure ActionsUpdate(Action: TBasicAction; var Handled: Boolean);
     procedure MoreClick(Sender: TObject);
+    procedure PageClick(Sender: TObject);
     procedure PlaceTitleTools(Sender: TObject);
     procedure ViewExecute(Sender: TObject);
     procedure DetailsResize(Sender: TObject);
@@ -206,12 +201,9 @@ type
     procedure SearchKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure SearchTick(Sender: TObject);
     procedure CrumbClick(ASender: TObject; AIndex: Integer; AItem: TBreadcrumbItem);
-    procedure RecentDblClick(ASender: TObject; AIndex: Integer);
-    procedure RecentDrawCell(ASender: TObject; AD2D: TD2DCanvas; ARow, AColumn: Integer; const ARect: TRect;
-      const AText: string; AAlignment: TAlignment; AColor: TColor; var AHandled: Boolean);
-    procedure RecentKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-    procedure RecentMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure StyleClick(Sender: TObject);
     procedure RecentOpenClick(Sender: TObject);
+    procedure RecentExtractClick(Sender: TObject);
     procedure RecentFolderClick(Sender: TObject);
     procedure RecentRemoveClick(Sender: TObject);
     procedure ListDrawCell(ASender: TObject; AD2D: TD2DCanvas; ARow, AColumn: Integer; const ARect: TRect;
@@ -230,6 +222,7 @@ type
     { made in code: the designer does not know it }
     PathCrumbs: TBreadcrumb;
     FPreview: TFilePreview;
+    FStart: TStartPage;
     FTitleTools: TTitleTools;
     FChip: TUpdateChip;
     { lines of ShowDetails }
@@ -240,6 +233,11 @@ type
     FFinding: Boolean;
     FFindText: string;
     FCodePage: Integer;
+    { of the open archive: its files, their size, and that of the archive in all its volumes }
+    FFileCount: Integer;
+    FFileSize: Int64;
+    FDiskSize: Int64;
+    FVolumeCount: Integer;
     FNodes: TDictionary<string, TTreeNode>;
     FFilling: Boolean;
     { the column of each place in the list }
@@ -257,9 +255,13 @@ type
     procedure ApplyColumns;
     procedure ApplyView;
     procedure FillRecent;
-    function SelectedRecent: string;
+    procedure StartCommand(ACommand: TStartCommand);
+    procedure ForgetRecent(const AFileName: string);
+    procedure ExtractFile(const AFileName: string);
     function RecentClick(const AFileName: string): TMenuClickEvent;
-    procedure AddPageItem(AMenu: TMenuItem; const ACaption: string; ACodePage: Integer);
+    function ReadWithPage(ACodePage: Integer): TMenuClickEvent;
+    { once for each archive: it reads the disk and every item }
+    procedure CountArchive;
     procedure FillTree;
     function NodeOf(const AFolder: string): TTreeNode;
     procedure GoToFolder(const AFolder: string);
@@ -273,6 +275,7 @@ type
     procedure ShowTotals;
     procedure UpdateButtons;
     procedure AddUpdateChip;
+    procedure WMNCHitTest(var Message: TWMNCHitTest); message WM_NCHITTEST;
     procedure ShowProblem(Sender: TObject; E: Exception);
     procedure ExtractWith(const ARequest: TExtractRequest);
     function RequestFor(ATarget: TExtractTarget): TExtractRequest;
@@ -319,6 +322,7 @@ uses
   LumiZip.Engine,
   LumiZip.Settings,
   LumiZip.Shell,
+  LumiZip.StylePopup,
   ProgressForm,
   CompressForm,
   ViewerForm,
@@ -337,6 +341,9 @@ uses
 
 const
   ProgramName = 'lumiZip';
+  PageCodes: array[0..7] of Integer = (0, 65001, 949, 932, 936, 950, 1252, 1251);
+  PageNames: array[0..7] of string = ('자동', '유니코드 (UTF-8)', '한국어 (949)', '일본어 (932)', '중국어 간체 (936)',
+    '중국어 번체 (950)', '서유럽어 (1252)', '키릴 문자 (1251)');
   { the largest picture the preview reads }
 
   ColumnName = 0;
@@ -431,16 +438,30 @@ begin
   PathCrumbs.Anchors := [akLeft, akTop, akRight];
   PathCrumbs.OnItemClick := CrumbClick;
   Tree.Width := EnsureRange(Settings.TreeWidth, 80, 600);
+  FStart := TStartPage.Create(Self);
+  FStart.Menu := RecentMenu;
+  FStart.OnCommand := StartCommand;
+  FStart.OnOpenFile := OpenFile;
+  FStart.OnExtractFile := ExtractFile;
+  FStart.OnForget := ForgetRecent;
+  FStart.Align := alClient;
+  FStart.Parent := StartPanel;
+  FStart.Style := TStartStyle(EnsureRange(Settings.StartStyle, 0, 2));
   FillRecent;
   AddUpdateChip;
   ApplySettings;
-  { not the first control in the window: that is the menu's button in the title bar }
-  ActiveControl := StartOpen;
+  FStart.TakeFocus;
   { once the window is there }
   TThread.ForceQueue(nil,
     procedure
     begin
       WatchForUpdate(Settings.CheckUpdates);
+      { without its menu the program is still of use }
+      try
+        RenewExplorerMenu;
+      except
+        on Exception do ;
+      end;
     end);
 end;
 
@@ -472,6 +493,12 @@ procedure TMainWindow.ApplyView;
 begin
   var Working := FArchive <> nil;
   StartPanel.Visible := not Working;
+  StyleButton.Visible := not Working;
+  PlaceTitleTools(nil);
+  if Working then
+    FStart.Leave
+  else
+    FStart.Refresh;
   WorkPanel.Visible := Working;
   PathBar.Visible := Working;
   CommandBar.Visible := Working;
@@ -482,38 +509,12 @@ begin
   DetailsSplitter.Visible := Settings.ShowDetails;
   StatusBar.Visible := Settings.ShowStatusBar and Working;
   List.ViewStyle := TListViewStyle(EnsureRange(Settings.ViewStyle, 0, 3));
-  Caption := if not Working then ProgramName + ' ' + OwnVersion
-    else (if Settings.FullPathInTitle then FArchive.FileName else ExtractFileName(FArchive.FileName)) + ' - ' +
-      ProgramName + ' ' + OwnVersion;
+  var InTitle := Working and Settings.FullPathInTitle;
+  Caption := (if InTitle then FArchive.FileName + ' - ' else '') + ProgramName + ' ' + OwnVersion;
+  { the path bar shows the name; the taskbar and Alt+Tab need it to tell windows apart }
+  if Working and not InTitle then
+    SetWindowText(Handle, PChar(ExtractFileName(FArchive.FileName) + ' - ' + ProgramName));
   ShowTotals;
-end;
-
-procedure TMainWindow.StartResize(Sender: TObject);
-const
-  Gap = 12;
-  RowHeight = 24;
-begin
-  if RecentList = nil then
-    Exit;
-  var Width := EnsureRange(Round(StartPanel.Width) - 96, 560, 760);
-  var Height: Integer := StartRepair.Top + StartRepair.Height;
-  if RecentList.Visible then
-    Height := RecentList.Top + EnsureRange((RecentList.Items.Count + 2) * RowHeight, 120,
-      Max(120, Round(StartPanel.Height) - RecentList.Top - 96));
-  StartBox.SetBounds(Max(16, (Round(StartPanel.Width) - Width) div 2),
-    Max(48, (Round(StartPanel.Height) - Height) * 2 div 5), Width, Height);
-
-  var Half := (Width - Gap) div 2;
-  StartOpen.SetBounds(0, 0, Half, StartOpen.Height);
-  StartNew.SetBounds(Half + Gap, 0, Width - Half - Gap, StartNew.Height);
-  var Tools: TArray<TButton> := [StartRepair, StartChecksum, StartPasswords, StartOptions];
-  for var I := 0 to High(Tools) do
-    Tools[I].SetBounds(I * Width div 4, Tools[I].Top, Width div 4 - 8, Tools[I].Height);
-
-  RecentList.SetBounds(0, RecentList.Top, Width, Height - RecentList.Top);
-  { the folder takes what the other columns leave }
-  RecentList.Columns[1].Width := Width - RecentList.Columns[0].Width - RecentList.Columns[2].Width -
-    RecentList.Columns[3].Width - 16;
 end;
 
 { ---- what can be done now ---- }
@@ -616,11 +617,32 @@ begin
   FArchive.Password := APassword;
   if Same then
     FOpened.AddRange(Opened);
+  CountArchive;
   FillTree;
   ApplyView;
   GoToFolder(AFolder);
   if Visible then
     List.SetFocus;
+end;
+
+procedure TMainWindow.CountArchive;
+begin
+  FFileCount := 0;
+  FFileSize := 0;
+  for var Item in FArchive.Items do
+    if Item.Kind <> ikFolder then
+    begin
+      Inc(FFileCount);
+      Inc(FFileSize, Max(0, Item.Size));
+    end;
+  FDiskSize := 0;
+  FVolumeCount := 0;
+  for var Part in TVolumes.PartsOf(FArchive.FileName) do
+    if FileExists(Part) then
+    begin
+      Inc(FVolumeCount);
+      Inc(FDiskSize, TFile.GetSize(Part));
+    end;
 end;
 
 procedure TMainWindow.OpenFile(const AFileName: string);
@@ -676,108 +698,79 @@ begin
   for var Name in Settings.Recent do
     Menu.AddItem(MenuText(Name), RecentClick(Name));
 
-  RecentList.Items.Clear;
-  for var Name in Settings.Recent do
-  begin
-    var Line := RecentList.Items.Add(ExtractFileName(Name));
-    Line.SubItems.Add(ExtractFileDir(Name));
-    Line.ImageIndex := FileIconIndex(Name, False);
-    { a file of a network that is away would hold up the window }
-    if IsNetworkPath(Name) then
-      Continue;
-    var Info: TWin32FileAttributeData;
-    if GetFileAttributesEx(PChar(Name), GetFileExInfoStandard, @Info) then
-    begin
-      Line.SubItems.Add(SizeText(Int64(Info.nFileSizeHigh) shl 32 or Info.nFileSizeLow));
-      var Modified: TDateTime;
-      if FileAge(Name, Modified) then
-        Line.SubItems.Add(FormatDateTime('yyyy-mm-dd hh:nn', Modified));
-    end
-    else
-      { the mark of a file that is gone }
-      Line.Data := RecentList;
-  end;
-  RecentList.Visible := RecentList.Items.Count > 0;
-  RecentLabel.Visible := RecentList.Visible;
-  StartResize(nil);
-end;
-
-procedure TMainWindow.RecentDblClick(ASender: TObject; AIndex: Integer);
-begin
-  var Names := Settings.Recent;
-  if (AIndex >= 0) and (AIndex < Length(Names)) then
-    OpenFile(Names[AIndex]);
-end;
-
-function TMainWindow.SelectedRecent: string;
-begin
-  var Names := Settings.Recent;
-  var Index := RecentList.SelectedIndex;
-  Result := if (Index >= 0) and (Index < Length(Names)) then Names[Index] else '';
-end;
-
-{ a file that is gone is pale }
-procedure TMainWindow.RecentDrawCell(ASender: TObject; AD2D: TD2DCanvas; ARow, AColumn: Integer; const ARect: TRect;
-  const AText: string; AAlignment: TAlignment; AColor: TColor; var AHandled: Boolean);
-begin
-  if RecentList.Items[ARow].Data = nil then
-    Exit;
-  AHandled := True;
-  AD2D.DrawTextRect(ARect, AText, AAlignment, Theme('text.disabled'));
-end;
-
-procedure TMainWindow.RecentKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-begin
-  if Key <> VK_DELETE then
-    Exit;
-  Key := 0;
-  RecentRemoveClick(nil);
-end;
-
-procedure TMainWindow.RecentMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-begin
-  if Button = mbRight then
-    RecentList.SelectedIndex := TListAccess(RecentList).IndexAt(X, Y);
+  FStart.ShowRecent(Settings.Recent);
 end;
 
 procedure TMainWindow.RecentOpenClick(Sender: TObject);
 begin
-  var Name := SelectedRecent;
+  var Name := FStart.SelectedFile;
   if Name <> '' then
     OpenFile(Name);
 end;
 
+procedure TMainWindow.RecentExtractClick(Sender: TObject);
+begin
+  var Name := FStart.SelectedFile;
+  if Name <> '' then
+    ExtractFile(Name);
+end;
+
+procedure TMainWindow.ExtractFile(const AFileName: string);
+begin
+  var Request := TExtractRequest.Standard(AFileName);
+  Request.Target := etSmart;
+  ExtractWith(Request);
+end;
+
+procedure TMainWindow.StartCommand(ACommand: TStartCommand);
+begin
+  case ACommand of
+    scOpen: OpenExecute(nil);
+    scNew: NewExecute(nil);
+    scRepair: RepairExecute(nil);
+    scChecksum: ChecksumExecute(nil);
+    scPasswords: PasswordsExecute(nil);
+    scOptions: OptionsExecute(nil);
+  end;
+end;
+
 procedure TMainWindow.RecentFolderClick(Sender: TObject);
 begin
-  var Name := SelectedRecent;
+  var Name := FStart.SelectedFile;
   if Name <> '' then
     ShowInFolder(Name);
 end;
 
 procedure TMainWindow.RecentRemoveClick(Sender: TObject);
 begin
-  var Name := SelectedRecent;
-  if Name = '' then
-    Exit;
-  var Index := RecentList.SelectedIndex;
-  Settings.RemoveRecent(Name);
+  if FStart.SelectedIsRecent then
+    ForgetRecent(FStart.SelectedFile);
+end;
+
+procedure TMainWindow.ForgetRecent(const AFileName: string);
+begin
+  Settings.RemoveRecent(AFileName);
   SaveSettings;
   FillRecent;
-  RecentList.SelectedIndex := Index;
+end;
+
+{ the look of the start page }
+procedure TMainWindow.StyleClick(Sender: TObject);
+begin
+  var Style := FStart.Style;
+  if not ChooseStartStyle(StyleButton, Style) then
+    Exit;
+  Settings.StartStyle := Ord(Style);
+  SaveSettings;
+  FStart.Style := Style;
 end;
 
 procedure TMainWindow.MoreClick(Sender: TObject);
 begin
   var Pages := MoreMenu.FindByName('pages');
   Pages.Items.Clear;
-  AddPageItem(Pages, '자동', 0);
-  AddPageItem(Pages, '유니코드 (UTF-8)', 65001);
-  AddPageItem(Pages, '한국어 (949)', 949);
-  AddPageItem(Pages, '일본어 (932)', 932);
-  AddPageItem(Pages, '중국어 간체 (936)', 936);
-  AddPageItem(Pages, '중국어 번체 (950)', 950);
-  AddPageItem(Pages, '서유럽어 (1252)', 1252);
-  AddPageItem(Pages, '키릴 문자 (1251)', 1251);
+  for var I := 0 to High(PageCodes) do
+    Pages.AddItem(PageNames[I], ReadWithPage(PageCodes[I])).Checked := FCodePage = PageCodes[I];
   var Place := MoreButton.ClientToScreen(Point(0, Round(MoreButton.Height)));
   MoreMenu.Popup(Place.X, Place.Y);
 end;
@@ -1137,6 +1130,15 @@ begin
 end;
 
 procedure TMainWindow.ShowTotals;
+
+  { a panel with nothing to say is not there }
+  procedure Show(const AName, AText: string);
+  begin
+    var Panel := StatusBar.Panels.Find(AName);
+    Panel.Text := AText;
+    Panel.Visible := AText <> '';
+  end;
+
 begin
   if FArchive = nil then
     Exit;
@@ -1150,8 +1152,23 @@ begin
       Inc(Size, Row.Item.Size);
   end;
   StatusBar.Panels.Find('items').Text := Format('항목 %d개', [List.Items.Count]) +
-    (if Indices = nil then '' else Format('   선택 %d개, %s', [Length(Indices), SizeText(Size)]));
-  StatusBar.Panels.Find('total').Text := FArchive.FormatName;
+    (if Indices = nil then '' else Format('   선택 %d개', [Length(Indices)]) +
+      (if Size > 0 then ', ' + SizeText(Size) else ''));
+  Show('files', Format('파일 %d개, 폴더 %d개', [FFileCount, FNodes.Count - 1]));
+  var Ratio := RatioText(FFileSize, FDiskSize);
+  Show('size', SizeText(FFileSize) + ' → ' + SizeText(FDiskSize) + (if Ratio = '' then '' else ' (' + Ratio + ')'));
+  { the names in a 7Z are always Unicode }
+  Show('page', if StartsText('7-Zip', FArchive.FormatName) then ''
+    else '파일 이름: ' + PageNames[TArray.IndexOf<Integer>(PageCodes, FCodePage)]);
+  var States: TArray<string> := nil;
+  if FArchive.HasEncrypted then
+    States := States + ['암호'];
+  if FVolumeCount > 1 then
+    States := States + [Format('분할 %d개', [FVolumeCount])];
+  if not FArchive.CanModify then
+    States := States + ['읽기 전용'];
+  Show('state', string.Join(', ', States));
+  Show('total', FArchive.FormatName);
 end;
 
 function TMainWindow.Selection: TArray<string>;
@@ -1219,24 +1236,12 @@ begin
   else
   begin
     DetailName.Caption := MenuText(ExtractFileName(FArchive.FileName));
-    var Files := 0;
-    var Total: Int64 := 0;
-    for var Item in FArchive.Items do
-      if Item.Kind <> ikFolder then
-      begin
-        Inc(Files);
-        Inc(Total, Max(0, Item.Size));
-      end;
-    var Disk: Int64 := 0;
-    for var Part in TVolumes.PartsOf(FArchive.FileName) do
-      if FileExists(Part) then
-        Inc(Disk, TFile.GetSize(Part));
     Add('형식', FArchive.FormatName);
-    Add('파일', IntToStr(Files) + '개');
+    Add('파일', IntToStr(FFileCount) + '개');
     Add('폴더', IntToStr(FNodes.Count - 1) + '개');
-    Add('원본 크기', SizeText(Total));
-    Add('파일 크기', SizeText(Disk));
-    Add('압축률', RatioText(Total, Disk));
+    Add('원본 크기', SizeText(FFileSize));
+    Add('파일 크기', SizeText(FDiskSize));
+    Add('압축률', RatioText(FFileSize, FDiskSize));
     if FArchive.HasEncrypted then
       Add('암호', '있음');
     Comment := FArchive.Comment;
@@ -1654,6 +1659,9 @@ end;
 { back from the program a file was opened in }
 procedure TMainWindow.WindowActivate(Sender: TObject);
 begin
+  { an archive may have been downloaded meanwhile }
+  if (FStart <> nil) and (FArchive = nil) then
+    FStart.Refresh;
   if FAskingBack or FDragging or (FArchive = nil) or not FArchive.CanModify then
     Exit;
   FAskingBack := True;
@@ -1744,15 +1752,23 @@ end;
 
 { ---- names in another code page ---- }
 
-procedure TMainWindow.AddPageItem(AMenu: TMenuItem; const ACaption: string; ACodePage: Integer);
+function TMainWindow.ReadWithPage(ACodePage: Integer): TMenuClickEvent;
 begin
   var Page := ACodePage;
-  AMenu.AddItem(ACaption,
-    procedure(Sender: TObject)
+  Result := procedure(Sender: TObject)
     begin
       FCodePage := Page;
       LoadArchive(FArchive.FileName, FArchive.Password, '');
-    end).Checked := FCodePage = Page;
+    end;
+end;
+
+procedure TMainWindow.PageClick(Sender: TObject);
+begin
+  PageMenu.Items.Clear;
+  for var I := 0 to High(PageCodes) do
+    PageMenu.AddItem(PageNames[I], ReadWithPage(PageCodes[I])).Checked := FCodePage = PageCodes[I];
+  var Place := StatusBar.ClientToScreen(Point(StatusBar.Panels.Find('page').Bounds.Left, Round(StatusBar.Height)));
+  PageMenu.Popup(Place.X, Place.Y);
 end;
 
 { ---- settings, view, tools ---- }
@@ -1840,7 +1856,10 @@ end;
 
 procedure TMainWindow.ChecksumExecute(Sender: TObject);
 begin
-  ShowChecksums(if FArchive = nil then '' else FArchive.FileName);
+  var Names: TArray<string> := nil;
+  if FArchive <> nil then
+    Names := [FArchive.FileName];
+  ShowChecksums(Names);
 end;
 
 procedure TMainWindow.UpdateExecute(Sender: TObject);
@@ -1852,9 +1871,12 @@ procedure TMainWindow.AddUpdateChip;
 begin
   FTitleTools := TTitleTools.Create(Self);
   FTitleTools.Parent := TitleBar;
+  StyleButton.Parent := FTitleTools;
   MoreButton.Parent := FTitleTools;
   FChip := TUpdateChip.Create(Self);
   FChip.Parent := FTitleTools;
+  { as the window's own buttons: they take no focus (WMNCHitTest) }
+  FChip.TabStop := False;
   FChip.OnChange := PlaceTitleTools;
   PlaceTitleTools(nil);
   UpdateParameters :=
@@ -1880,6 +1902,23 @@ begin
   D2D.Clear(PaintedBgColor);
 end;
 
+{ the title bar gives the mouse only to controls that take the focus: anywhere else it moves the window }
+procedure TMainWindow.WMNCHitTest(var Message: TWMNCHitTest);
+
+  function IsOver(AControl: TControl): Boolean;
+  begin
+    if (AControl = nil) or not AControl.Visible then
+      Exit(False);
+    var Place := AControl.ScreenToClient(Point(Message.XPos, Message.YPos));
+    Result := (Place.X >= 0) and (Place.Y >= 0) and (Place.X < AControl.Width) and (Place.Y < AControl.Height);
+  end;
+
+begin
+  inherited;
+  if (Message.Result = HTCAPTION) and (IsOver(FChip) or IsOver(StyleButton) or IsOver(MoreButton)) then
+    Message.Result := HTCLIENT;
+end;
+
 { before the window's own buttons, no wider than what is in it: the rest of the bar moves the window }
 procedure TMainWindow.PlaceTitleTools(Sender: TObject);
 const
@@ -1888,9 +1927,11 @@ begin
   if FChip = nil then
     Exit;
   var ChipRoom := if FChip.Visible then FChip.Width + 2 * Gap else Gap;
-  var Room := ChipRoom + MoreButton.Width + Gap;
+  var StyleRoom := if StyleButton.Visible then StyleButton.Width + 2 else 0;
+  var Room := ChipRoom + StyleRoom + MoreButton.Width + Gap;
   FTitleTools.SetBounds(TitleBar.Button(cbMinimize).Left - Room, 0, Room, TitleBar.Height);
-  MoreButton.SetBounds(ChipRoom, (TitleBar.Height - MoreButton.Height) / 2, MoreButton.Width, MoreButton.Height);
+  StyleButton.SetBounds(ChipRoom, (TitleBar.Height - StyleButton.Height) / 2, StyleButton.Width, StyleButton.Height);
+  MoreButton.SetBounds(ChipRoom + StyleRoom, (TitleBar.Height - MoreButton.Height) / 2, MoreButton.Width, MoreButton.Height);
   FChip.SetBounds(Gap, (TitleBar.Height - FChip.Height) / 2, FChip.Width, FChip.Height);
 end;
 

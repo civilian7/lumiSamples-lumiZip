@@ -40,6 +40,8 @@ type
     property Passwords: string;
 
     { the main window }
+    { of the start page, a TStartStyle }
+    property StartStyle: Integer = 1;
     property ColorScheme: Integer = 0;
     property CheckUpdates: Boolean = True;
     property AlwaysOnTop: Boolean;

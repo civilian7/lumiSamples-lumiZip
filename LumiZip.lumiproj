@@ -29,9 +29,15 @@
 	"configuration": "Release",
 	"main": "src/LumiZip.fpr",
 	"icon": "src/LumiZip.ico",
+	"resources": [
+		{
+			"file": "src/res/start-backdrop.png",
+			"name": "STARTBACKDROP"
+		}
+	],
 	"title": "lumiZip",
 	"versionInfo": {
-		"version": "0.3.0"
+		"version": "0.4.0"
 	},
 	"outputDir": "bin"
 }

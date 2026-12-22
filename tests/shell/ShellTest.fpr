@@ -9,6 +9,7 @@ program ShellTest;
 uses
   System.SysUtils,
   System.Classes,
+  System.StrUtils,
   System.Win.Registry,
   Winapi.Windows,
   LumiZip.Shell;
@@ -37,21 +38,32 @@ begin
   end;
 end;
 
-procedure WriteOther(const AKey, AValue: string);
+procedure WriteNamed(const AKey, AName, AValue: string);
 begin
   var Registry := TRegistry.Create(KEY_ALL_ACCESS);
   try
     Registry.RootKey := HKEY_CURRENT_USER;
     Registry.OpenKey('Software\Classes\' + AKey, True);
-    Registry.WriteString('', AValue);
+    Registry.WriteString(AName, AValue);
   finally
     Registry.Free;
   end;
 end;
 
+procedure WriteOther(const AKey, AValue: string);
+begin
+  WriteNamed(AKey, '', AValue);
+end;
+
 const
+  MenuClass = 'CLSID\{6F0C0B5E-4C1B-4C0E-9E55-7B1D5A3C2E41}';
+  Handlers: array[0..1] of string = ('*\shellex\ContextMenuHandlers\AAlumiZip',
+    'Directory\shellex\ContextMenuHandlers\AAlumiZip');
   Stores: array[0..1] of string = ('Directory\shell\lumiZipStore', 'Directory\Background\shell\lumiZipStore');
 begin
+  { the build starts every program to check its forms: that is no test }
+  if (ParamCount = 0) or ParamStr(1).StartsWith('--') then
+    Exit;
   var Hive: HKEY;
   if (RegLoadAppKeyW(PChar(ParamStr(1)), Hive, KEY_ALL_ACCESS, 0, 0) <> 0) or
     (RegOverridePredefKey(HKEY_CURRENT_USER, Hive) <> 0) then
@@ -68,8 +80,12 @@ begin
   Check(IsInExplorerMenu, 'the menu is there');
   for var Store in Stores do
     Check(ValueOf(Store + '\command', '') = '"' + ParamStr(0) + '" s -gather "%V"', Store);
-  Check(ValueOf('*\shell\lumiZip\shell\07zip\command', '') = '"' + ParamStr(0) + '" c -fmt:zip -gather "%1"', 'zip');
-  Check(ValueOf('SystemFileAssociations\.zip\shell\lumiZip\shell\02here', 'MUIVerb') = '여기에 풀기', 'extract');
+  Check(ValueOf(MenuClass, 'Program') = ParamStr(0), 'program');
+  Check(ContainsText(ValueOf(MenuClass, 'Archives'), '.zip;') and ContainsText(ValueOf(MenuClass, 'Archives'), '.egg;') and
+    not ContainsText(ValueOf(MenuClass, 'Archives'), '.exe;'), 'archives');
+  Check(FileExists(ValueOf(MenuClass + '\InprocServer32', '')), 'library');
+  for var Handler in Handlers do
+    Check(ValueOf(Handler, '') = '{6F0C0B5E-4C1B-4C0E-9E55-7B1D5A3C2E41}', Handler);
   Check(not IsAssociated('.zip'), 'files were not asked for');
 
   RegisterProgram(['files']);
@@ -80,7 +96,27 @@ begin
   Check(not IsInExplorerMenu, 'the menu is gone');
   for var Store in Stores do
     Check(ValueOf(Store, 'MUIVerb') = '-', Store + ' is gone');
-  Check(ValueOf('*\shell\lumiZip', 'MUIVerb') = '-', 'archives');
+  Check(ValueOf(MenuClass, 'Program') = '-', 'the class is gone');
+  for var Handler in Handlers do
+    Check(ValueOf(Handler, '') = '-', Handler + ' is gone');
+
+  { the menu of 0.3 }
+  WriteOther('*\shell\lumiZip', '');
+  WriteNamed('*\shell\lumiZip', 'MUIVerb', 'lumiZip');
+  WriteOther('SystemFileAssociations\.zip\shell\lumiZip\shell\02here', '');
+  WriteOther('Directory\Background\shell\lumiZipStore\command', '"C:\another\LumiZip.exe" s -gather "%V"');
+  RenewExplorerMenu;
+  Check(not IsInExplorerMenu, 'the menu of another copy stays');
+  WriteOther('Directory\Background\shell\lumiZipStore\command', '"' + ParamStr(0) + '" s -gather "%V"');
+  RenewExplorerMenu;
+  Check(IsInExplorerMenu, 'renewed');
+  Check(ValueOf('*\shell\lumiZip', 'MUIVerb') = '-', 'the old menu is gone');
+  Check(ValueOf('SystemFileAssociations\.zip\shell\lumiZip\shell\02here', '') = '-', 'and that of archives');
+  WriteNamed(MenuClass + '\InprocServer32', '', 'C:\gone\lumizipmenu.dll');
+  RenewExplorerMenu;
+  Check(FileExists(ValueOf(MenuClass + '\InprocServer32', '')), 'the library of this version');
+  UnregisterProgram;
+  Check(not IsInExplorerMenu, 'gone again');
   Check(ValueOf('.zip', '') = '-', '.zip');
   Check(ValueOf('.rar', '') = 'Other.Program', 'what another program took stays');
   Check(ValueOf('*\shell\other', '') = 'other', 'another menu stays');
