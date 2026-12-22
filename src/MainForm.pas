@@ -194,6 +194,8 @@ type
     procedure ActionsUpdate(Action: TBasicAction; var Handled: Boolean);
     procedure MoreClick(Sender: TObject);
     procedure PageClick(Sender: TObject);
+    procedure ListMenuPopup(Sender: TObject);
+    procedure RecentMenuPopup(Sender: TObject);
     procedure PlaceTitleTools(Sender: TObject);
     procedure ViewExecute(Sender: TObject);
     procedure DetailsResize(Sender: TObject);
@@ -206,6 +208,8 @@ type
     procedure RecentExtractClick(Sender: TObject);
     procedure RecentFolderClick(Sender: TObject);
     procedure RecentRemoveClick(Sender: TObject);
+    procedure RecentMissingClick(Sender: TObject);
+    procedure RecentClearClick(Sender: TObject);
     procedure ListDrawCell(ASender: TObject; AD2D: TD2DCanvas; ARow, AColumn: Integer; const ARect: TRect;
       const AText: string; AAlignment: TAlignment; AColor: TColor; var AHandled: Boolean);
     procedure ExtractHereClick(Sender: TObject);
@@ -238,6 +242,8 @@ type
     FFileSize: Int64;
     FDiskSize: Int64;
     FVolumeCount: Integer;
+    { without a launcher there is nothing to update }
+    FCanUpdate: Boolean;
     FNodes: TDictionary<string, TTreeNode>;
     FFilling: Boolean;
     { the column of each place in the list }
@@ -257,8 +263,11 @@ type
     procedure FillRecent;
     procedure StartCommand(ACommand: TStartCommand);
     procedure ForgetRecent(const AFileName: string);
+    { from the start page or the menu: it may be gone since }
+    procedure OpenKnownFile(const AFileName: string);
     procedure ExtractFile(const AFileName: string);
     function RecentClick(const AFileName: string): TMenuClickEvent;
+    function HasPages: Boolean;
     function ReadWithPage(ACodePage: Integer): TMenuClickEvent;
     { once for each archive: it reads the disk and every item }
     procedure CountArchive;
@@ -440,8 +449,9 @@ begin
   Tree.Width := EnsureRange(Settings.TreeWidth, 80, 600);
   FStart := TStartPage.Create(Self);
   FStart.Menu := RecentMenu;
+  FCanUpdate := LauncherFile <> '';
   FStart.OnCommand := StartCommand;
-  FStart.OnOpenFile := OpenFile;
+  FStart.OnOpenFile := OpenKnownFile;
   FStart.OnExtractFile := ExtractFile;
   FStart.OnForget := ForgetRecent;
   FStart.Align := alClient;
@@ -524,6 +534,8 @@ procedure TMainWindow.UpdateButtons;
 begin
   if FArchive = nil then
     Exit;
+  CommandBar.FindByName('extract').Enabled := FArchive.Items.Count > 0;
+  CommandBar.FindByName('test').Enabled := FArchive.Items.Count > 0;
   CommandBar.FindByName('add').Enabled := FArchive.CanModify;
   CommandBar.FindByName('delete').Enabled := FArchive.CanModify and (List.SelectedCount > 0);
   UpButton.Enabled := FFinding or (FFolder <> '');
@@ -543,10 +555,19 @@ begin
     (Item = ActSelectAll)) then
     Item.Enabled := False
   else if (Item = ActCloseArchive) or (Item = ActSaveAs) or (Item = ActDeleteArchive) or (Item = ActEraseArchive) or
-    (Item = ActShowFolder) or (Item = ActTest) or (Item = ActScan) or (Item = ActExtract) or (Item = ActFind) or
-    (Item = ActExtractNow) or (Item = ActSelectAll) then
+    (Item = ActShowFolder) or (Item = ActFind) then
     Item.Enabled := Working
-  else if (Item = ActAddFiles) or (Item = ActAddFolder) or (Item = ActEditComment) or (Item = ActPaste) then
+  else if (Item = ActTest) or (Item = ActScan) or (Item = ActExtract) or (Item = ActExtractNow) then
+    Item.Enabled := Working and (FArchive.Items.Count > 0)
+  else if Item = ActSelectAll then
+    Item.Enabled := Working and (List.Items.Count > 0)
+  else if Item = ActPaste then
+    Item.Enabled := Working and FArchive.CanModify and Clipboard.HasFormat(CF_HDROP)
+  else if Item = ActUpdate then
+    Item.Enabled := FCanUpdate
+  else if Item = ActColumns then
+    Item.Enabled := Working and (List.ViewStyle = lvsReport)
+  else if (Item = ActAddFiles) or (Item = ActAddFolder) or (Item = ActEditComment) then
     Item.Enabled := Working and FArchive.CanModify
   else if Item = ActDeleteFiles then
     Item.Enabled := Working and FArchive.CanModify and (Selected > 0)
@@ -558,14 +579,18 @@ begin
     Item.Enabled := Selected > 0
   else if Item = ActGoUp then
     Item.Enabled := Working and (FFinding or (FFolder <> ''))
-  else if Item = ActShowTree then
+  else if Item = ActOnTop then
+    Item.Checked := Settings.AlwaysOnTop
+  else if (Item = ActShowTree) or (Item = ActShowDetails) or (Item = ActShowStatus) or (Item = ActViewLargeIcon) or
+    (Item = ActViewSmallIcon) or (Item = ActViewList) or (Item = ActViewReport) then
+    Item.Enabled := Working;
+
+  if Item = ActShowTree then
     Item.Checked := Settings.ShowTree
   else if Item = ActShowDetails then
     Item.Checked := Settings.ShowDetails
   else if Item = ActShowStatus then
     Item.Checked := Settings.ShowStatusBar
-  else if Item = ActOnTop then
-    Item.Checked := Settings.AlwaysOnTop
   else if Item = ActViewLargeIcon then
     Item.Checked := List.ViewStyle = lvsLargeIcon
   else if Item = ActViewSmallIcon then
@@ -687,7 +712,7 @@ begin
   var Name := AFileName;
   Result := procedure(Sender: TObject)
     begin
-      OpenFile(Name);
+      OpenKnownFile(Name);
     end;
 end;
 
@@ -699,6 +724,11 @@ begin
     Menu.AddItem(MenuText(Name), RecentClick(Name));
 
   FStart.ShowRecent(Settings.Recent);
+  if Settings.Recent = nil then
+    Exit;
+  Menu.AddItem('-');
+  Menu.AddItem('없는 파일 제거(&M)', RecentMissingClick).Enabled := FStart.MissingFiles <> nil;
+  Menu.AddItem('목록 지우기(&C)', RecentClearClick);
 end;
 
 procedure TMainWindow.RecentOpenClick(Sender: TObject);
@@ -747,6 +777,29 @@ begin
     ForgetRecent(FStart.SelectedFile);
 end;
 
+procedure TMainWindow.RecentMissingClick(Sender: TObject);
+begin
+  for var Name in FStart.MissingFiles do
+    Settings.RemoveRecent(Name);
+  SaveSettings;
+  FillRecent;
+end;
+
+procedure TMainWindow.RecentClearClick(Sender: TObject);
+begin
+  Settings.RecentFiles := '';
+  SaveSettings;
+  FillRecent;
+end;
+
+procedure TMainWindow.OpenKnownFile(const AFileName: string);
+begin
+  if FileExists(AFileName) or (IndexText(AFileName, Settings.Recent) < 0) then
+    OpenFile(AFileName)
+  else if Confirm('파일이 없습니다. 최근 파일 목록에서 제거할까요?' + sLineBreak + sLineBreak + AFileName) then
+    ForgetRecent(AFileName);
+end;
+
 procedure TMainWindow.ForgetRecent(const AFileName: string);
 begin
   Settings.RemoveRecent(AFileName);
@@ -767,7 +820,12 @@ end;
 
 procedure TMainWindow.MoreClick(Sender: TObject);
 begin
+  { files come and go meanwhile }
+  FillRecent;
+  MoreMenu.FindByName('recent').Enabled := Length(Settings.Recent) > 0;
+  MoreMenu.FindByName('edit').Enabled := FArchive <> nil;
   var Pages := MoreMenu.FindByName('pages');
+  Pages.Enabled := HasPages;
   Pages.Items.Clear;
   for var I := 0 to High(PageCodes) do
     Pages.AddItem(PageNames[I], ReadWithPage(PageCodes[I])).Checked := FCodePage = PageCodes[I];
@@ -1157,8 +1215,7 @@ begin
   Show('files', Format('파일 %d개, 폴더 %d개', [FFileCount, FNodes.Count - 1]));
   var Ratio := RatioText(FFileSize, FDiskSize);
   Show('size', SizeText(FFileSize) + ' → ' + SizeText(FDiskSize) + (if Ratio = '' then '' else ' (' + Ratio + ')'));
-  { the names in a 7Z are always Unicode }
-  Show('page', if StartsText('7-Zip', FArchive.FormatName) then ''
+  Show('page', if not HasPages then ''
     else '파일 이름: ' + PageNames[TArray.IndexOf<Integer>(PageCodes, FCodePage)]);
   var States: TArray<string> := nil;
   if FArchive.HasEncrypted then
@@ -1382,9 +1439,20 @@ end;
 procedure TMainWindow.ListMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   FPressed := '';
-  if (Button <> mbLeft) or (ssDouble in Shift) then
+  if (Button = mbMiddle) or (ssDouble in Shift) then
     Exit;
   var Index := TListAccess(List).IndexAt(Round(X), Round(Y));
+  { the menu is for what is under the pointer, or for all that is selected when that is part of it }
+  if Button = mbRight then
+  begin
+    if (Index >= 0) and List.Items[Index].Selected then
+      Exit;
+    List.ClearSelection;
+    if Index >= 0 then
+      List.Items[Index].Selected := True;
+    ListSelect(List);
+    Exit;
+  end;
   if Index < 0 then
     Exit;
   FPressed := TRow(List.Items[Index].Data).Path;
@@ -1752,6 +1820,31 @@ end;
 
 { ---- names in another code page ---- }
 
+procedure TMainWindow.ListMenuPopup(Sender: TObject);
+begin
+  ListMenu.FindByName('openItem').Enabled := List.SelectedCount = 1;
+  ListMenu.FindByName('extractItem').Enabled := List.SelectedCount > 0;
+end;
+
+procedure TMainWindow.RecentMenuPopup(Sender: TObject);
+begin
+  var Name := FStart.SelectedFile;
+  { a recent file may be gone: its folder and the entry itself are still of use }
+  var Here := (Name <> '') and FileExists(Name);
+  RecentMenu.FindByName('openRecent').Enabled := Here;
+  RecentMenu.FindByName('extractRecent').Enabled := Here;
+  RecentMenu.FindByName('folderRecent').Enabled := (Name <> '') and DirectoryExists(ExtractFilePath(Name));
+  RecentMenu.FindByName('forget').Enabled := (Name <> '') and FStart.SelectedIsRecent;
+  RecentMenu.FindByName('forgetMissing').Enabled := FStart.MissingFiles <> nil;
+  RecentMenu.FindByName('forgetAll').Enabled := Length(Settings.Recent) > 0;
+end;
+
+{ the names in a 7Z are always Unicode }
+function TMainWindow.HasPages: Boolean;
+begin
+  Result := (FArchive <> nil) and not StartsText('7-Zip', FArchive.FormatName);
+end;
+
 function TMainWindow.ReadWithPage(ACodePage: Integer): TMenuClickEvent;
 begin
   var Page := ACodePage;
@@ -1777,6 +1870,7 @@ procedure TMainWindow.OptionsExecute(Sender: TObject);
 begin
   if not EditOptions then
     Exit;
+  CheckRegularly(Settings.CheckUpdates);
   ApplySettings;
   FillRecent;
 end;

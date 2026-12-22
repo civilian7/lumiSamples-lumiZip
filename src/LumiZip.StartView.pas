@@ -97,12 +97,22 @@ type
     FWide: Boolean;
     FHeading: string;
     FExtract: TButton;
+    { it can be taken off the list: a cross for that under the pointer, and always when the file is gone }
+    FRecent: Boolean;
+    FOnCross: Boolean;
+    FPressedCross: Boolean;
+    FOnRemove: TNotifyEvent;
+    function CrossArea: TRect;
+    function HasCross: Boolean;
     function LineTop: Integer;
     procedure PlaceExtract;
   protected
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Click; override;
     procedure DblClick; override;
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseLeave; override;
     procedure DoEnter; override;
     procedure DoExit; override;
     procedure Resize; override;
@@ -201,6 +211,7 @@ type
     procedure ToolPress(Sender: TObject);
     procedure PlacePress(Sender: TObject);
     procedure CardPress(Sender: TObject);
+    procedure CardRemove(Sender: TObject);
     procedure CardEnter(Sender: TObject);
     procedure CardKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure ExtractClick(Sender: TObject);
@@ -228,6 +239,8 @@ type
     { the archive the menu is for; '' for none }
     function SelectedFile: string;
     function SelectedIsRecent: Boolean;
+    { of the recent files }
+    function MissingFiles: TArray<string>;
     property Style: TStartStyle read FStyle write SetStyle;
     property OnCommand: TStartCommandEvent read FOnCommand write FOnCommand;
     property OnOpenFile: TStartFileEvent read FOnOpen write FOnOpen;
@@ -578,6 +591,40 @@ begin
   Invalidate;
 end;
 
+function TArchiveCard.HasCross: Boolean;
+begin
+  Result := FRecent and (Hot or FLine.Missing);
+end;
+
+function TArchiveCard.CrossArea: TRect;
+begin
+  var Side := Sc(22);
+  var Top := if FWide then LineTop + (Sc(LineHeight) - Side) div 2 else Sc(CardPadding) - Sc(3);
+  Result := Rect(ClientWidth - Sc(CardPadding) - Side + Sc(3), Top, ClientWidth - Sc(CardPadding) + Sc(3), Top + Side);
+end;
+
+procedure TArchiveCard.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  FPressedCross := (Button = mbLeft) and HasCross and CrossArea.Contains(Point(Round(X), Round(Y)));
+  inherited;
+end;
+
+procedure TArchiveCard.MouseMove(Shift: TShiftState; X, Y: Integer);
+begin
+  inherited;
+  var OnCross := HasCross and CrossArea.Contains(Point(Round(X), Round(Y)));
+  if OnCross = FOnCross then
+    Exit;
+  FOnCross := OnCross;
+  Invalidate;
+end;
+
+procedure TArchiveCard.MouseLeave;
+begin
+  FOnCross := False;
+  inherited;
+end;
+
 function TArchiveCard.AutomationName: string;
 begin
   Result := ExtractFileName(FLine.FileName);
@@ -586,18 +633,32 @@ end;
 procedure TArchiveCard.Click;
 begin
   inherited;
-  if not FWide then
+  if FPressedCross then
+    FOnRemove(Self)
+  else if not FWide then
     Press;
 end;
 
 procedure TArchiveCard.DblClick;
 begin
   inherited;
-  if FWide then
+  if FWide and not FPressedCross then
     Press;
 end;
 
 procedure TArchiveCard.DoPaintD2D(ACanvas: TD2DCanvas);
+
+  procedure DrawCross(AColor: TColor);
+  begin
+    if not HasCross then
+      Exit;
+    var Area := CrossArea;
+    if FOnCross then
+      D2D.FillRoundRect(Area, Sc(4), Theme('bg.tertiary'));
+    var Side := Sc(14);
+    TSvgIconRegistry.Draw('close', D2D, Area.Left + (Area.Width - Side) div 2, Area.Top + (Area.Height - Side) div 2,
+      Side, if FOnCross then Theme('text') else AColor);
+  end;
 
   procedure Write(ALeft, ATop, ARight, ABottom: Integer; const AText: string; AColor: TColor;
     AAlignment: TAlignment = taLeftJustify);
@@ -616,6 +677,9 @@ begin
   var Icon := FileIconIndex(FLine.FileName, False);
   var Padding := Sc(CardPadding);
   var Right := ClientWidth - Padding;
+  { in the place of the date }
+  if HasCross then
+    Age := '';
 
   if FWide then
   begin
@@ -642,6 +706,7 @@ begin
     Write(TextLeft, Top + Sc(26), TextRight, Top + Sc(44), FFolder, Quiet);
     Write(Right - Sc(165), Top, Right - Sc(90), ClientHeight, Size, Strong, taRightJustify);
     Write(Right - Sc(85), Top, Right, ClientHeight, Age, Quiet, taRightJustify);
+    DrawCross(if Focused then Quiet else Theme('text.secondary'));
     Exit;
   end;
 
@@ -655,6 +720,7 @@ begin
   DrawIcon(Icon, Padding, Padding, Sc(CardIcon), Pale);
   D2D.SetFont(Font.Name, 9);
   Write(Padding + Sc(CardIcon), Padding, Right, Padding + Sc(20), Age, Quiet, taRightJustify);
+  DrawCross(Theme('text.secondary'));
   D2D.SetFont(Font.Name, 10, True);
   Write(Padding, Sc(56), Right, Sc(76), Name, Strong);
   D2D.SetFont(Font.Name, 9);
@@ -1181,6 +1247,7 @@ begin
     var Card := TArchiveCard.Create(Self);
     Card.PopupMenu := Menu;
     Card.OnPress := CardPress;
+    Card.FOnRemove := CardRemove;
     Card.OnEnter := CardEnter;
     Card.OnKeyDown := CardKeyDown;
     Card.FExtract := TButton.Create(Card);
@@ -1200,6 +1267,7 @@ begin
     { recent files are in the order they were opened, so their dates make no groups }
     var Group := if (FStyle = ssPlaces) and (FPlace > 0) then AgeGroup(Lines[I].Age) else '';
     FCards[I].Parent := if FStyle = ssCards then TWinControl(Self) else TWinControl(FBox);
+    FCards[I].FRecent := FPlace = 0;
     FCards[I].Show(Lines[I], FStyle <> ssCards, if Group = Before then '' else Group);
     Before := Group;
   end;
@@ -1436,6 +1504,14 @@ begin
   Result := if FCard = nil then '' else FCard.FileName;
 end;
 
+function TStartPage.MissingFiles: TArray<string>;
+begin
+  Result := nil;
+  for var Line in FRecent do
+    if Line.Missing then
+      Result := Result + [Line.FileName];
+end;
+
 function TStartPage.SelectedIsRecent: Boolean;
 begin
   Result := (FPlace = 0) and (FCard <> nil);
@@ -1467,6 +1543,17 @@ begin
     begin
       if GPage <> nil then
         GPage.OnOpenFile(Name);
+    end);
+end;
+
+procedure TStartPage.CardRemove(Sender: TObject);
+begin
+  var Name := (Sender as TArchiveCard).FileName;
+  TThread.ForceQueue(nil,
+    procedure
+    begin
+      if GPage <> nil then
+        GPage.OnForget(Name);
     end);
 end;
 

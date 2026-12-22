@@ -7,17 +7,18 @@ Lumi로 만든 압축 프로그램 샘플이다. 쓰는 방법은 [사용 설명
 ```
 lumi build .                                프로그램 (bin\LumiZip.exe)
 lumi build tests                            엔진 시험 프로그램 (bin\EngineTest.exe)
-pwsh native\build.ps1                       bin\lumiarc.dll (libarchive, xz, zstd, zlib-ng)
+pwsh native\build.ps1                       bin\lumiarc.dll (libarchive, xz, zstd, zlib-ng), bin\lumizipmenu.dll (탐색기 메뉴)
 ```
 
 ## 배포와 업데이트
 
-하루에 한 번 GitHub 릴리스를 확인하고, 새 버전이 있으면 오른쪽 위에 버전 칩을 띄운다. 칩을 누르면 변경 내용을 보고 업데이트하거나 건너뛸 수 있다. 다시 시작하면 열어 둔 압축 파일도 다시 연다. 자동 확인은 환경 설정에서 끈다. `launcher`는 새 버전을 받아 교체하는 런처다. 공통 코드는 lumiStudio의 `tools\launcher`에 있다. 배포 파일은 `pwsh ..\..\lumi\tools\launcher\publish.ps1 .`으로 만든다. ZIP과 설치 파일이 `out\release`에 나온다. 설치 파일에는 Inno Setup 6이 필요하다. 탐색기 메뉴와 파일 연결은 설치 프로그램이 `LumiZip.exe --register=menu,files`로 등록하고 제거할 때 `--unregister`로 지운다(`launcher\installer.iss`). 자세한 내용은 `lumi\tools\launcher\docs\launcher.md`에 있다.
+켤 때마다, 켜 둔 동안에는 한 시간마다 GitHub 릴리스를 확인하고 새 버전이 있으면 제목 막대에 버전 칩을 띄운다. 칩을 누르면 변경 내용을 보고 업데이트하거나 건너뛸 수 있다. 다시 시작하면 열어 둔 압축 파일도 다시 연다. 자동 확인은 환경 설정에서 끈다. `launcher`는 새 버전을 받아 교체하는 런처다. 공통 코드는 lumiStudio의 `tools\launcher`에 있다. 배포 파일은 `pwsh ..\..\lumi\tools\launcher\publish.ps1 .`으로 만든다. ZIP과 설치 파일이 `out\release`에 나온다. 설치 파일에는 Inno Setup 6이 필요하다. 탐색기 메뉴와 파일 연결은 설치 프로그램이 `LumiZip.exe --register=menu,files`로 등록하고 제거할 때 `--unregister`로 지운다(`launcher\installer.iss`). 자세한 내용은 `lumi\tools\launcher\docs\launcher.md`에 있다.
 
 ## 화면
 
-- 첫 화면에는 열기와 새로 압축, 도구, 최근 파일이 나온다. 최근 파일은 두 번 클릭하거나 `Enter`로 열고 `Delete`로 목록에서 뺀다. 없어진 파일은 흐리게 나온다.
-- 메뉴 모음이 없다. 자주 쓰는 명령은 툴바에 두고 나머지는 `⋯` 메뉴에 모았다. 단축키는 그대로 쓴다.
+- 첫 화면은 카드(기본), 위치와 목록, 탐색기 세 가지다. 제목 막대의 단추로 고른다. 최근 파일은 `×`나 `Delete`로 목록에서 뺀다. 없어진 파일은 흐리게 나온다. 네트워크에 있는 파일은 창이 멈출 수 있어 미리 확인하지 않는다.
+- 상태 표시줄 오른쪽에는 압축 파일 전체의 파일 수, 크기와 압축률, 코드페이지, 상태(암호, 분할, 읽기 전용), 형식이 나온다. 코드페이지는 눌러서 바꾼다.
+- 메뉴 모음이 없다. 자주 쓰는 명령은 툴바에 두고 나머지는 제목 막대의 `⋯` 메뉴에 모았다. 단축키는 그대로 쓴다.
 - **압축 풀기**는 묻지 않고 압축 파일 옆에 바로 푼다. 최상위 항목이 여러 개면 압축 파일 이름으로 폴더를 만든다. 파일을 선택하면 버튼이 **선택 항목 풀기**로 바뀐다. 다른 위치는 옆의 화살표나 `Ctrl+Shift+E`로 고른다.
 - 검색창에 입력하면 압축 파일 전체에서 이름에 그 글자가 든 파일만 남는다. `Esc`를 누르면 보던 폴더로 돌아간다.
 - 오른쪽 세부 정보 창(`F8`)에는 선택한 파일의 미리 보기와 정보, 설명이 나온다. 선택한 것이 없으면 압축 파일의 정보가 나온다. 폭은 끌어서 바꾼다.
@@ -43,7 +44,8 @@ pwsh native\build.ps1                       bin\lumiarc.dll (libarchive, xz, zst
 
 | 위치 | 내용 |
 |---|---|
-| `src\MainForm` | 본 창: 시작 화면, 트리, 파일 목록, 세부 정보 |
+| `src\MainForm` | 본 창: 트리, 파일 목록, 세부 정보 |
+| `src\LumiZip.StartView`, `LumiZip.StylePopup` | 첫 화면 세 가지와 고르는 팝업 |
 | `src\*Form` | 압축, 풀기, 진행, 덮어쓰기, 암호, 환경 설정 등 대화상자 |
 | `src\LumiZip.Preview` | 미리 보기 |
 | `src\ViewerForm` | 크게 보기 창 |
@@ -54,7 +56,7 @@ pwsh native\build.ps1                       bin\lumiarc.dll (libarchive, xz, zst
 | `src\LumiZip.Shell` | 탐색기 메뉴, 파일 연결, 클립보드, 악성코드 검사(AMSI) |
 | `src\LumiZip.DialogForms` | 대화상자의 공통 폼. 고정 크기이고 버튼 줄이 바닥에 붙는다 |
 | `src\engine` | 압축 엔진. 화면에 의존하지 않는다 |
-| `native` | `lumiarc.dll` |
+| `native` | `lumiarc.dll`, `lumizipmenu.dll` |
 
 ZIP은 읽기, 쓰기, 수정, 복구를 모두 파스칼로 구현했다(`LumiZip.Zip`). ALZ와 EGG 풀기도 파스칼이다(`LumiZip.Alzip`, `LumiZip.Decoders`). 나머지 형식은 `lumiarc.dll`이 처리한다. 이 DLL이 없어도 ZIP은 열리므로, 실행 압축 파일은 DLL 없이 혼자 동작한다.
 
@@ -120,17 +122,11 @@ LumiZip cd [파일 ...]                        압축 창을 연다
 
 종료 코드는 성공 0, 문제 1, 취소 2다.
 
-## 반디집에 있지만 뺀 것
-
-- 암호가 걸린 7Z·RAR 풀기
-- LZH, ZPAQ, ZIPX로 압축하기
-- 암호 복구, 이미지 썸네일 목록
-- Windows 11 탐색기의 첫 번째 메뉴. "추가 옵션 표시" 안의 메뉴에만 나온다.
-
 ## 시험
 
 ```
 python -I tests\run.py       엔진: Python, 7-Zip, 반디집이 있으면 함께 대조한다
 python -I tests\cli.py       LumiZip.exe의 명령줄
+pwsh tests\shell\menu.ps1    탐색기 메뉴 DLL이 고른 파일마다 내놓는 항목
 lumi build tests\shell       레지스트리 등록. out\test\shell\ShellTest.exe <새 파일>로 실행한다. 실제 레지스트리는 바꾸지 않는다
 ```

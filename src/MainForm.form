@@ -18,7 +18,7 @@ form MainWindow: TMainWindow {
       Hint = "첫 화면"
       IconName = "layout"
       Display = bdIcon
-      Style = "padding: 0px"
+      Style = "padding: 0px; border: none"
       Variant = bvGhost
       OnClick = StyleClick
     }
@@ -28,7 +28,7 @@ form MainWindow: TMainWindow {
       Hint = "메뉴"
       IconName = "more-horizontal"
       Display = bdIcon
-      Style = "padding: 0px"
+      Style = "padding: 0px; border: none"
       Variant = bvGhost
       OnClick = MoreClick
     }
@@ -114,7 +114,7 @@ form MainWindow: TMainWindow {
       Bounds = (0, 3, 28, 28)
       IconName = "arrow-up"
       Display = bdIcon
-      Style = "padding: 0px"
+      Style = "padding: 0px; border: none"
       Variant = bvGhost
       OnClick = GoUpExecute
     }
@@ -265,6 +265,7 @@ form MainWindow: TMainWindow {
     OnTimer = SearchTick
   }
   ListMenu: TPopupMenu {
+    OnPopup = ListMenuPopup
     Items = [
       {
         Name = "openItem"
@@ -312,16 +313,20 @@ form MainWindow: TMainWindow {
     ]
   }
   RecentMenu: TPopupMenu {
+    OnPopup = RecentMenuPopup
     Items = [
       {
+        Name = "openRecent"
         Caption = "열기(&O)"
         OnClick = RecentOpenClick
       }
       {
+        Name = "extractRecent"
         Caption = "압축 풀기(&X)"
         OnClick = RecentExtractClick
       }
       {
+        Name = "folderRecent"
         Caption = "폴더 열기(&F)"
         OnClick = RecentFolderClick
       }
@@ -332,6 +337,16 @@ form MainWindow: TMainWindow {
         Caption = "목록에서 제거(&R)"
         OnClick = RecentRemoveClick
         Name = "forget"
+      }
+      {
+        Name = "forgetMissing"
+        Caption = "없는 파일 제거(&M)"
+        OnClick = RecentMissingClick
+      }
+      {
+        Name = "forgetAll"
+        Caption = "목록 지우기(&C)"
+        OnClick = RecentClearClick
       }
     ]
   }
@@ -417,6 +432,7 @@ form MainWindow: TMainWindow {
         ]
       }
       {
+        Name = "edit"
         Caption = "편집(&E)"
         Items = [
           {
