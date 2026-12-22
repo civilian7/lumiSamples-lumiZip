@@ -1555,7 +1555,12 @@ end;
 procedure TStartPage.SearchChange(Sender: TObject);
 begin
   if (FStyle = ssFolders) and (FFiles <> nil) then
+  begin
     FFiles.NameFilter := FSearch.Text;
+    { the list does not say that the selected file has gone from it }
+    if FPlace > 0 then
+      FilesSelect(FFiles);
+  end;
   if (FStyle = ssPlaces) or (FPlace = 0) then
   begin
     FBox.ScrollTop := 0;
