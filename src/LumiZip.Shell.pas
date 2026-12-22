@@ -35,6 +35,9 @@ const
     (Key: '09each'; Caption: '각각 압축하기'; Parameters: 'bc -fmt:zip -gather "%1"'; ForArchives: False),
     (Key: '10dialog'; Caption: 'lumiZip으로 압축하기...'; Parameters: 'cd -gather "%1"'; ForArchives: False));
 
+  { a command of its own on folders, and on the empty space in one }
+  StoreCaption = 'lumiZip 폴더 보관';
+
 function FileTypeName(const AFileName: string; AFolder: Boolean): string;
 { of the platform's icons }
 function FileIcon(const AFileName: string): string;
@@ -91,6 +94,7 @@ uses
 
 const
   MenuKey = 'lumiZip';
+  StorePlaces: array[0..1] of string = ('Directory\shell\lumiZipStore', 'Directory\Background\shell\lumiZipStore');
   ClassesRoot = 'Software\Classes\';
 
 var
@@ -184,7 +188,8 @@ begin
   var Registry := TRegistry.Create(KEY_READ);
   try
     Registry.RootKey := HKEY_CURRENT_USER;
-    Result := Registry.OpenKeyReadOnly(ClassesRoot + '*\shell\' + MenuKey + '\shell\10dialog\command') and
+    { the last one written: a menu of an earlier version, without it, does not count }
+    Result := Registry.OpenKeyReadOnly(ClassesRoot + StorePlaces[High(StorePlaces)] + '\command') and
       ContainsText(Registry.ReadString(''), ParamStr(0));
   finally
     Registry.Free;
@@ -224,6 +229,16 @@ begin
             WriteText(Registry, Key + '\command', '', '"' + ParamStr(0) + '" ' + Verb.Parameters);
           end;
       end;
+    for var Place in StorePlaces do
+    begin
+      if Registry.KeyExists(ClassesRoot + Place) then
+        Registry.DeleteKey(ClassesRoot + Place);
+      if not AOn then
+        Continue;
+      WriteText(Registry, Place, 'MUIVerb', StoreCaption);
+      WriteText(Registry, Place, 'Icon', '"' + ParamStr(0) + '",0');
+      WriteText(Registry, Place + '\command', '', '"' + ParamStr(0) + '" s -gather "%V"');
+    end;
   finally
     Registry.Free;
   end;

@@ -13,6 +13,7 @@ uses
   System.Generics.Collections,
   LumiZip.Types,
   LumiZip.Zip,
+  LumiZip.Update,
   LumiZip.Engine;
 {$ENDREGION}
 
@@ -50,6 +51,21 @@ begin
     Options.Threads := StrToInt(Option('threads', IntToStr(Options.Threads)));
     Options.TestAfter := Option('test', '0') = '1';
     CreateArchive(Options, CollectSources(Copy(Given, 1, MaxInt), '', [], Option('root', '1') = '1'), AState);
+    Exit;
+  end;
+  { how long each part of finding what has changed takes }
+  if Command = 'compare' then
+  begin
+    var Watch := TStopwatch.StartNew;
+    var Sources := CollectSources([Given[1]], '', []);
+    WriteLn(Length(Sources), ' sources ', Watch.ElapsedMilliseconds, ' ms');
+    Watch := TStopwatch.StartNew;
+    OpenArchive(Given[0], 0, AState).Free;
+    WriteLn('directory ', Watch.ElapsedMilliseconds, ' ms');
+    Watch := TStopwatch.StartNew;
+    var Counts := UpdateZip(ExpandFileName(Given[0]), Sources, TZipOptions.Standard, False, AState);
+    WriteLn('update ', Watch.ElapsedMilliseconds, ' ms, added ', Counts.Added, ' changed ', Counts.Changed,
+      ' touched ', Counts.Touched, ' same ', Counts.Same);
     Exit;
   end;
   if Command = 'repair' then

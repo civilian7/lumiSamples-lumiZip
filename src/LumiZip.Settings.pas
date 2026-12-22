@@ -28,6 +28,9 @@ type
   public
     procedure AddRecent(const AFileName: string);
     procedure RemoveRecent(const AFileName: string);
+    { '' when the folder has none }
+    function StoredArchive(const AFolder: string): string;
+    procedure SetStoredArchive(const AFolder, AArchive: string);
     property Recent: TArray<string> read GetRecent;
     { stored encrypted for this Windows account (DPAPI) }
     property PasswordList: TPasswordEntries read GetPasswordList write SetPasswordList;
@@ -38,6 +41,7 @@ type
 
     { the main window }
     property ColorScheme: Integer = 0;
+    property CheckUpdates: Boolean = True;
     property AlwaysOnTop: Boolean;
     property FullPathInTitle: Boolean;
     property ShowTree: Boolean = True;
@@ -68,6 +72,10 @@ type
     property StoreCompressed: Boolean = True;
     property Utf8Names: Boolean = True;
     property Threads: Integer = 0;
+
+    { storing folders: where to, '' beside the folder; and which archive there belongs to which folder }
+    property StoreFolder: string;
+    property StoredFolders: string;
 
     { security and the rest }
     property CopyZone: Boolean = True;
@@ -178,6 +186,28 @@ begin
     { settings copied from another account: its passwords cannot be read here }
     Result := nil;
   end;
+end;
+
+function TZipSettings.StoredArchive(const AFolder: string): string;
+begin
+  for var Line in StoredFolders.Split([#10]) do
+  begin
+    var Parts := Line.Split([FileSeparator]);
+    if (Length(Parts) = 2) and SameText(Parts[0], AFolder) then
+      Exit(Parts[1]);
+  end;
+  Result := '';
+end;
+
+procedure TZipSettings.SetStoredArchive(const AFolder, AArchive: string);
+begin
+  if SameText(StoredArchive(AFolder), AArchive) then
+    Exit;
+  var Lines := '';
+  for var Line in StoredFolders.Split([#10]) do
+    if (Line <> '') and not Line.StartsWith(AFolder + FileSeparator, True) then
+      Lines := Lines + Line + #10;
+  StoredFolders := Lines + AFolder + FileSeparator + AArchive;
 end;
 
 procedure TZipSettings.SetPasswordList(const AValue: TPasswordEntries);

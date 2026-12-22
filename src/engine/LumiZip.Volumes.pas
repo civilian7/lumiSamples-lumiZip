@@ -58,12 +58,16 @@ type
     FPart: Integer;
     FPartStart: Int64;
     FCreated: TStringList;
+    { the size to go back to, -1: a new file }
+    FKept: Int64;
     function PartName(APart: Integer): string;
     procedure NextPart;
     function GetPosition: Int64;
   public
     { APartSize 0: one file }
     constructor Create(const AFileName: string; APartSize: Int64; AStyle: TVolumeStyle);
+    { behind what is in the file, which must have the size it had when it was read }
+    constructor CreateAppend(const AFileName: string; ASize: Int64);
     destructor Destroy; override;
     procedure Write(const ABuffer; ACount: Int64);
     { what is written next, up to ACount bytes, stays in one part }
@@ -74,6 +78,10 @@ type
     procedure Finish;
     { deletes what was written }
     procedure Discard;
+    { on the disk, not only on its way there }
+    procedure Flush;
+    { of the last bytes of the file as it is }
+    function TailCrc(ASize: Integer): Cardinal;
     function Split: Boolean;
     property Part: Integer read FPart;
     property PartStart: Int64 read FPartStart;
@@ -89,7 +97,8 @@ implementation
 uses
   System.Generics.Collections,
   Winapi.Windows,
-  LumiZip.Types;
+  LumiZip.Types,
+  LumiZip.Codec;
 {$ENDREGION}
 
 { TVolumes }
@@ -422,7 +431,37 @@ begin
   FStyle := AStyle;
   FCreated := TStringList.Create;
   FPart := -1;
+  FKept := -1;
   NextPart;
+end;
+
+constructor TVolumeWriter.CreateAppend(const AFileName: string; ASize: Int64);
+begin
+  inherited Create;
+  FFileName := AFileName;
+  FCreated := TStringList.Create;
+  FKept := ASize;
+  FFile := TFileStream.Create(LongPath(AFileName), fmOpenReadWrite or fmShareDenyWrite);
+  if FFile.Size <> ASize then
+    raise EArchiveProblem.Create('다른 프로그램이 파일을 바꾸었습니다: ' + AFileName);
+  FFile.Position := ASize;
+end;
+
+procedure TVolumeWriter.Flush;
+begin
+  if not FlushFileBuffers(FFile.Handle) then
+    RaiseLastOSError;
+end;
+
+function TVolumeWriter.TailCrc(ASize: Integer): Cardinal;
+begin
+  var Back := FFile.Position;
+  var Tail: TBytes;
+  SetLength(Tail, Min(FFile.Size, ASize));
+  FFile.Position := FFile.Size - Length(Tail);
+  FFile.ReadBuffer(Tail[0], Length(Tail));
+  FFile.Position := Back;
+  Result := UpdateCrc(0, @Tail[0], Length(Tail));
 end;
 
 destructor TVolumeWriter.Destroy;
@@ -515,6 +554,13 @@ end;
 
 procedure TVolumeWriter.Discard;
 begin
+  if FKept >= 0 then
+  begin
+    if FFile <> nil then
+      FFile.Size := FKept;
+    FreeAndNil(FFile);
+    Exit;
+  end;
   FreeAndNil(FFile);
   for var Name in FCreated do
     System.SysUtils.DeleteFile(LongPath(Name));

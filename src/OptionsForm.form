@@ -53,8 +53,12 @@ form OptionsWindow: TOptionsWindow {
       Bounds = (16, 70, 486, 24)
       Caption = "최근 파일 목록 사용"
     }
+    UpdateCheck: TCheckBox {
+      Bounds = (16, 98, 486, 24)
+      Caption = "업데이트 자동 확인"
+    }
     ClearRecentButton: TButton {
-      Bounds = (16, 106, 170, 28)
+      Bounds = (16, 134, 170, 28)
       Caption = "최근 파일 목록 지우기"
       OnClick = ClearRecentClick
     }
@@ -95,7 +99,7 @@ form OptionsWindow: TOptionsWindow {
       Caption = "탐색기 메뉴에 lumiZip 추가"
     }
     VerbList: TListView {
-      Bounds = (16, 46, 486, 338)
+      Bounds = (16, 46, 486, 292)
       Columns = [
         {
           Caption = "메뉴"
@@ -106,6 +110,19 @@ form OptionsWindow: TOptionsWindow {
           Width = 160
         }
       ]
+    }
+    StoreLabel: TLabel {
+      Bounds = (16, 356, 110, 20)
+      Caption = "폴더 보관 위치:"
+    }
+    StoreEdit: TEdit {
+      Bounds = (130, 352, 276, 24)
+      Placeholder = "보관할 폴더 옆"
+    }
+    StoreButton: TButton {
+      Bounds = (414, 350, 88, 28)
+      Caption = "찾아보기"
+      OnClick = StoreClick
     }
   }
   ExtractPage: TPanel {

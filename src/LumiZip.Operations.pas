@@ -51,6 +51,15 @@ type
 function EditZip(const AFileName, APassword: string; ACodePage: Integer; AAdding: Boolean; const AOptions: TZipOptions;
   const AEdit: TZipEdit; const AJob: TJobOptions): TJobOutcome;
 
+{ each folder in a ZIP of its own, quick to make; one that is there already is brought up to date.
+  ATarget: where the archives go, '' beside the folders }
+function StoreFolders(const AFolders: TArray<string>; const ATarget: string; const AExcludes: TArray<string>;
+  ALevel: Integer; ARemoveMissing: Boolean; const AJob: TJobOptions): TJobOutcome;
+{ new and changed files into a ZIP that is there }
+function RefreshZip(const AFileName: string; const APaths: TArray<string>; const ABase: string;
+  const AExcludes: TArray<string>; AKeepRoot: Boolean; const AOptions: TZipOptions; ARemoveMissing: Boolean;
+  const AJob: TJobOptions): TJobOutcome;
+
 { the items for paths that may be folders without an item of their own }
 function ItemsUnder(AArchive: TArchive; const APaths: TArray<string>): TArchiveItems;
 { '사진' for several files in 사진\, the file's own name for one }
@@ -65,6 +74,7 @@ uses
   System.IOUtils,
   System.Generics.Collections,
   LumiZip.Volumes,
+  LumiZip.Update,
   LumiZip.Settings,
   LumiZip.Shell;
 {$ENDREGION}
@@ -212,6 +222,113 @@ begin
         Archive.Free;
         Changes.Rename.Free;
       end;
+    end, AJob, var Problems);
+end;
+
+function CountsText(const ACounts: TUpdateCounts): string;
+begin
+  if ACounts.Added + ACounts.Changed + ACounts.Removed = 0 then
+    Exit('바뀐 파일이 없습니다');
+  Result := Format('추가 %d개, 변경 %d개', [ACounts.Added, ACounts.Changed]);
+  if ACounts.Removed > 0 then
+    Result := Result + Format(', 삭제 %d개', [ACounts.Removed]);
+end;
+
+{ where the folder's archive is, or will be }
+function StorePlace(const AFolder, ATarget: string): string;
+begin
+  var Name := ExtractFileName(AFolder) + '.zip';
+  if ATarget = '' then
+    Exit(ExtractFilePath(AFolder) + Name);
+  var Target := IncludeTrailingPathDelimiter(ExpandFileName(ATarget));
+  { folders of the same name from different places come together there: each keeps the archive it got first }
+  Result := Settings.StoredArchive(AFolder);
+  if (Result = '') or not SameText(ExtractFilePath(Result), Target) then
+    Result := UnusedPath(Target + Name);
+end;
+
+procedure StoreFolder(const AFolder, AArchive: string; const AExcludes: TArray<string>; ALevel: Integer;
+  ARemoveMissing: Boolean; AState: TJobState);
+begin
+  AState.Title := ExtractFileName(AArchive) + ' 보관';
+  var Sources := CollectSources([AFolder], '', AExcludes);
+  if not FileExists(AArchive) then
+  begin
+    ForceDirectories(LongPath(ExtractFileDir(AArchive)));
+    var Options := TCreateOptions.Standard(AArchive);
+    Options.Kind := akZip;
+    Options.Level := ALevel;
+    CreateArchive(Options, Sources, AState);
+    AState.Title := Format('%s: 추가 %d개', [ExtractFileName(AArchive), Length(Sources)]);
+    Exit;
+  end;
+
+  var Options := TZipOptions.Standard;
+  Options.Level := ALevel;
+  var Counts := UpdateZip(AArchive, Sources, Options, ARemoveMissing, AState,
+    ExtractFileName(AFolder));
+  AState.Title := ExtractFileName(AArchive) + ': ' + CountsText(Counts);
+end;
+
+{ made in a function of its own: closures of one loop share its variables }
+function StoreWork(const AFolder, AArchive: string; const AExcludes: TArray<string>; ALevel: Integer;
+  ARemoveMissing: Boolean): TProc<TJobState>;
+begin
+  var Folder := AFolder;
+  var Archive := AArchive;
+  var Excludes := AExcludes;
+  var Level := ALevel;
+  var RemoveMissing := ARemoveMissing;
+  Result := procedure(AState: TJobState)
+    begin
+      StoreFolder(Folder, Archive, Excludes, Level, RemoveMissing, AState);
+    end;
+end;
+
+function StoreFolders(const AFolders: TArray<string>; const ATarget: string; const AExcludes: TArray<string>;
+  ALevel: Integer; ARemoveMissing: Boolean; const AJob: TJobOptions): TJobOutcome;
+begin
+  Result := joDone;
+  for var Given in AFolders do
+  begin
+    var Folder := ExcludeTrailingPathDelimiter(ExpandFileName(Given));
+    if not DirectoryExists(Folder) then
+      raise EArchiveProblem.Create('폴더를 찾을 수 없습니다: ' + Given);
+    if ExtractFileName(Folder) = '' then
+      raise EArchiveProblem.Create('드라이브 전체는 보관할 수 없습니다: ' + Given);
+    var Place := StorePlace(Folder, ATarget);
+    if StartsText(Folder + '\', Place) then
+      raise EArchiveProblem.Create('보관할 폴더 안에는 보관할 수 없습니다: ' + Place);
+    var Outcome := RunJob(ExtractFileName(Place) + ' 보관', StoreWork(Folder, Place, AExcludes, ALevel, ARemoveMissing),
+      AJob, var Problems);
+    if (ATarget <> '') and FileExists(Place) then
+    begin
+      Settings.SetStoredArchive(Folder, Place);
+      SaveSettings;
+    end;
+    if Outcome = joCancelled then
+      Exit(Outcome);
+    if Outcome <> joDone then
+      Result := Outcome;
+  end;
+end;
+
+function RefreshZip(const AFileName: string; const APaths: TArray<string>; const ABase: string;
+  const AExcludes: TArray<string>; AKeepRoot: Boolean; const AOptions: TZipOptions; ARemoveMissing: Boolean;
+  const AJob: TJobOptions): TJobOutcome;
+begin
+  var FileName := AFileName;
+  var Paths := APaths;
+  var Base := ABase;
+  var Excludes := AExcludes;
+  var KeepRoot := AKeepRoot;
+  var Options := AOptions;
+  var RemoveMissing := ARemoveMissing;
+  Result := RunJob(ExtractFileName(FileName) + ' 업데이트',
+    procedure(AState: TJobState)
+    begin
+      var Counts := UpdateZip(FileName, CollectSources(Paths, Base, Excludes, KeepRoot), Options, RemoveMissing, AState);
+      AState.Title := ExtractFileName(FileName) + ': ' + CountsText(Counts);
     end, AJob, var Problems);
 end;
 

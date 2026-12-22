@@ -27,6 +27,7 @@ type
     OnTopCheck: TCheckBox;
     FullPathCheck: TCheckBox;
     RecentCheck: TCheckBox;
+    UpdateCheck: TCheckBox;
     ClearRecentButton: TButton;
     AssociationPage: TPanel;
     AssociationList: TListView;
@@ -35,6 +36,9 @@ type
     ExplorerPage: TPanel;
     ExplorerCheck: TCheckBox;
     VerbList: TListView;
+    StoreLabel: TLabel;
+    StoreEdit: TEdit;
+    StoreButton: TButton;
     ExtractPage: TPanel;
     ConflictLabel: TLabel;
     ConflictCombo: TComboBox;
@@ -74,6 +78,7 @@ type
     procedure NoneClick(Sender: TObject);
     procedure PasswordsClick(Sender: TObject);
     procedure TempClick(Sender: TObject);
+    procedure StoreClick(Sender: TObject);
     procedure OkClick(Sender: TObject);
   private
     FClearRecent: Boolean;
@@ -121,6 +126,7 @@ begin
   OnTopCheck.Checked := Settings.AlwaysOnTop;
   FullPathCheck.Checked := Settings.FullPathInTitle;
   RecentCheck.Checked := Settings.KeepRecent;
+  UpdateCheck.Checked := Settings.CheckUpdates;
 
   AssociationList.HeaderSort := False;
   for var Extension in ArchiveExtensions do
@@ -137,6 +143,8 @@ begin
   VerbList.HeaderSort := False;
   for var Verb in ShellVerbs do
     VerbList.AddItem(Verb.Caption).SubItems.Add(if Verb.ForArchives then '압축 파일' else '파일, 폴더');
+  VerbList.AddItem(StoreCaption).SubItems.Add('폴더');
+  StoreEdit.Text := Settings.StoreFolder;
 
   ConflictCombo.ItemIndex := EnsureRange(Settings.ConflictAction, 0, ConflictCombo.Items.Count - 1);
   OwnFolderCheck.Checked := Settings.ExtractToOwnFolder;
@@ -194,11 +202,18 @@ begin
     TempEdit.Text := Folder;
 end;
 
+procedure TOptionsWindow.StoreClick(Sender: TObject);
+begin
+  if SCSelectDir('폴더 보관 위치', StoreEdit.Text, var Folder) then
+    StoreEdit.Text := Folder;
+end;
+
 procedure TOptionsWindow.OkClick(Sender: TObject);
 begin
   Settings.AlwaysOnTop := OnTopCheck.Checked;
   Settings.FullPathInTitle := FullPathCheck.Checked;
   Settings.KeepRecent := RecentCheck.Checked;
+  Settings.CheckUpdates := UpdateCheck.Checked;
   if FClearRecent or not RecentCheck.Checked then
     Settings.RecentFiles := '';
   Settings.ConflictAction := ConflictCombo.ItemIndex;
@@ -217,6 +232,7 @@ begin
   Settings.ScanBeforeExtract := ScanCheck.Checked;
   Settings.UseRecycleBin := RecycleCheck.Checked;
   Settings.TempFolder := TempEdit.Text;
+  Settings.StoreFolder := StoreEdit.Text;
   SaveSettings;
 
   for var Item in AssociationList.Items do

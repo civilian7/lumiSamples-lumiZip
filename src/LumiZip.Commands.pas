@@ -1,7 +1,7 @@
 unit LumiZip.Commands;
 
 { The command line. Without a command the first file is opened in the main window.
-  x bx t bt c cd bc a d rn l; the switches are those of Bandizip's command line. }
+  x bx t bt c cd bc a u s d rn l; the switches are those of Bandizip's command line. }
 
 interface
 
@@ -31,7 +31,9 @@ uses
 {$ENDREGION}
 
 const
-  Commands: array[0..10] of string = ('x', 'bx', 't', 'bt', 'c', 'cd', 'bc', 'a', 'd', 'rn', 'l');
+  Commands: array[0..12] of string = ('x', 'bx', 't', 'bt', 'c', 'cd', 'bc', 'a', 'u', 's', 'd', 'rn', 'l');
+  { of stored folders: with many small files a lower one is not faster }
+  StoreLevel = 5;
 
 type
   TCommandLine = record
@@ -151,6 +153,13 @@ begin
   end;
 end;
 
+function LevelOf(const ALine: TCommandLine; ADefault: Integer): Integer;
+begin
+  Result := StrToIntDef(ALine.Value('l'), ADefault);
+  if (Result < 0) or (Result > 9) then
+    raise EArchiveProblem.Create('압축 수준은 0에서 9까지입니다.');
+end;
+
 function CreateOne(const ALine: TCommandLine; const AArchive: string; const APaths: TArray<string>): TJobOutcome;
 begin
   var Name := ExpandFileName(AArchive);
@@ -161,9 +170,7 @@ begin
     Options.Kind := KindOfName(ALine.Value('fmt'));
   if ExtractFileExt(Name) = '' then
     Options.FileName := Name + KindInfo(Options.Kind).Extension;
-  Options.Level := StrToIntDef(ALine.Value('l'), Options.Level);
-  if (Options.Level < 0) or (Options.Level > 9) then
-    raise EArchiveProblem.Create('압축 수준은 0에서 9까지입니다.');
+  Options.Level := LevelOf(ALine, Options.Level);
   Options.Password := ALine.Value('p');
   Options.VolumeSize := VolumeBytes(ALine.Value('v'));
   Options.Threads := StrToIntDef(ALine.Value('t'), Options.Threads);
@@ -178,6 +185,31 @@ begin
     begin
       CreateArchive(Options, CollectSources(Paths, Root, Excludes, KeepRoot, Recurse), AState);
     end, JobOf(ALine), var Problems);
+end;
+
+procedure RunStore(const ALine: TCommandLine; const AFolders: TArray<string>);
+begin
+  var Job := JobOf(ALine);
+  Job.KeepOpen := ALine.Has('gather') and not Job.Silent;
+  SetOutcome(StoreFolders(AFolders, ALine.Value('o', Settings.StoreFolder),
+    ALine.Value('ex', Settings.Excludes).Split([';']), LevelOf(ALine, StoreLevel), ALine.Has('sync'), Job));
+end;
+
+procedure RunUpdate(const ALine: TCommandLine; const AArchive: string; const APaths: TArray<string>);
+begin
+  if not FileExists(AArchive) then
+  begin
+    SetOutcome(CreateOne(ALine, AArchive, APaths));
+    Exit;
+  end;
+  var Options := TZipOptions.Standard;
+  Options.Level := LevelOf(ALine, Settings.Level);
+  Options.Password := ALine.Value('p');
+  Options.Utf8Names := Settings.Utf8Names;
+  Options.StoreCompressed := Settings.StoreCompressed;
+  SetOutcome(RefreshZip(ExpandFileName(AArchive), APaths, NormalizeItemPath(ALine.Value('root')),
+    ALine.Value('ex').Split([';']), not SameText(ALine.Value('storeroot'), 'no'), Options, ALine.Has('sync'),
+    JobOf(ALine)));
 end;
 
 procedure RunEdit(const ALine: TCommandLine; const AArchive: string; AAdding: Boolean; const AEdit: TZipEdit);
@@ -264,6 +296,8 @@ begin
     'bc':
       for var Path in Paths do
         SetOutcome(CreateOne(ALine, SuggestedArchiveName([Path], KindOfName(ALine.Value('fmt', 'zip'))), [Path]));
+    's': RunStore(ALine, Paths);
+    'u': RunUpdate(ALine, Paths[0], Rest);
     'a':
       if not FileExists(Paths[0]) then
         SetOutcome(CreateOne(ALine, Paths[0], Rest))

@@ -1,5 +1,5 @@
 """The program's own command line (bin/LumiZip.exe), silent (-y): what a script or Explorer's menu starts."""
-import concurrent.futures, os, shutil, subprocess, sys, zipfile
+import concurrent.futures, ctypes, os, random, shutil, subprocess, sys, time, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -161,6 +161,218 @@ def problems(d):
     run('x', ok=1)
     run('c', d / 'a.zip', d / 'missing.txt', ok=1)
     assert not (d / 'a.zip').exists()
+
+
+def undo(a):
+    return Path(str(a) + '.lumizip.undo')
+
+
+@test
+def store(d):
+    s = source(d)
+    a = d / '자료.zip'
+    rnd = random.Random(3)
+    for i in range(300):
+        p = s / f'n{i}.bin'
+        p.write_bytes(rnd.randbytes(500))
+        t = rnd.uniform(1e9, 1.7e9)
+        os.utime(p, (t, t))
+    run('s', s, '-ex:*.tmp')
+    first = a.read_bytes()
+    # nothing has changed: not a byte is written
+    run('s', s, '-ex:*.tmp')
+    assert a.read_bytes() == first
+    # what is new goes behind what is there; what is gone from the disk stays
+    (s / '하나.txt').write_bytes(b'changed')
+    (s / '새 폴더').mkdir()
+    (s / '새 폴더' / '셋.txt').write_bytes(b'three')
+    (s / 'n5.bin').unlink()
+    run('s', s, '-ex:*.tmp')
+    now = a.read_bytes()
+    assert now.startswith(first) and len(now) - len(first) < 60000 and not undo(a).exists()
+    run('x', a, f'-o:{d / "out"}')
+    got = files(d / 'out')
+    want = {'자료/' + k: v for k, v in files(s).items() if k != 'skip.tmp'}
+    assert '자료/n5.bin' in got and {k: v for k, v in got.items() if k != '자료/n5.bin'} == want
+    assert len(names(a)) == len(set(names(a)))
+    # -sync takes it out, but not what is only left out
+    run('s', s, '-ex:n6.bin', '-sync')
+    assert '자료/n5.bin' not in names(a) and '자료/n6.bin' in names(a) and '자료/skip.tmp' in names(a)
+
+
+@test
+def store_elsewhere(d):
+    """two folders of one name keep their archives apart; the settings are put back"""
+    config = Path(os.environ['APPDATA']) / 'lumiZip' / 'settings.json'
+    old = config.read_bytes() if config.exists() else None
+    try:
+        for n in '12':
+            (d / n / '같은').mkdir(parents=True)
+            (d / n / '같은' / 'a.txt').write_text(n)
+        for n in '12':
+            run('s', d / n / '같은', f'-o:{d / "to"}')
+        (d / '1' / '같은' / 'b.txt').write_text('b')
+        for n in '12':
+            run('s', d / n / '같은', f'-o:{d / "to"}')
+        assert sorted(p.name for p in (d / 'to').iterdir()) == ['같은 (2).zip', '같은.zip']
+        assert '같은/b.txt' in names(d / 'to' / '같은.zip') and '같은/b.txt' not in names(d / 'to' / '같은 (2).zip')
+    finally:
+        if old is not None:
+            config.write_bytes(old)
+
+
+@test
+def update_first_entry(d):
+    """the data at the start is replaced: still an archive that can be changed"""
+    s = source(d)
+    a = d / 'a.zip'
+    run('u', a, s / '하나.txt', s / '하위')
+    for n in range(3):
+        (s / '하나.txt').write_bytes(b'x' * (n + 1))
+        run('u', a, s / '하나.txt')
+    with zipfile.ZipFile(a) as z:
+        assert z.read('하나.txt') == b'xxx'
+    run('d', a, '하위')
+    assert names(a) == ['하나.txt']
+
+
+@test
+def update_kinds(d):
+    s = source(d)
+    a = d / 'a.zip'
+    run('u', a, s)
+    shutil.rmtree(s / '하위')
+    (s / '하위').write_bytes(b'a file now')
+    (s / '하나.txt').unlink()
+    (s / '하나.txt').mkdir()
+    run('u', a, s)
+    assert names(a) == ['자료/', '자료/skip.tmp', '자료/하나.txt/', '자료/하위']
+
+
+@test
+def update_password(d):
+    s = source(d)
+    a = d / 'a.zip'
+    run('c', a, s, '-p:비밀')
+    was = a.read_bytes()
+    run('u', a, s)
+    (s / 'new.txt').write_bytes(b'new' * 100)
+    run('u', a, s, ok=1)
+    assert a.read_bytes() == was and not undo(a).exists()
+    run('u', a, s, '-p:비밀')
+    run('x', a, '-p:비밀', f'-o:{d / "out"}')
+    assert files(d / 'out') == {'자료/' + k: v for k, v in files(s).items()}
+    with zipfile.ZipFile(a) as z:
+        assert z.getinfo('자료/new.txt').flag_bits & 1
+
+
+@test
+def update_foreign(d):
+    """an archive of another program: times of DOS, names without a mark"""
+    s = source(d)
+    a = d / 'a.zip'
+    with zipfile.ZipFile(a, 'w', zipfile.ZIP_DEFLATED) as z:
+        for p in sorted(s.rglob('*')):
+            z.write(p, p.relative_to(d))
+    was = a.read_bytes()
+    run('u', a, *s.iterdir(), '-root:자료')
+    assert a.read_bytes() == was
+
+
+@test
+def update_touched(d):
+    """only the time is another: the data is not written again, and the next time nothing is read"""
+    s = source(d)
+    a = d / 'a.zip'
+    (s / 'big.jpg').write_bytes(os.urandom(500000))
+    run('u', a, s)
+    was = a.read_bytes()
+    os.utime(s / 'big.jpg', (1.5e9, 1.5e9))
+    run('u', a, s)
+    now = a.read_bytes()
+    assert now.startswith(was) and 0 < len(now) - len(was) < 3000
+    run('u', a, s)
+    assert a.read_bytes() == now
+    # the same size and another time, but other contents
+    (s / 'big.jpg').write_bytes(os.urandom(500000))
+    run('u', a, s)
+    with zipfile.ZipFile(a) as z:
+        assert z.testzip() is None and z.read('자료/big.jpg') == (s / 'big.jpg').read_bytes()
+    seven = Path(r'C:\Program Files\7-Zip\7z.exe')
+    if seven.exists():
+        out = subprocess.run([str(seven), 't', str(a)], capture_output=True, stdin=subprocess.DEVNULL)
+        assert out.returncode == 0, out.stdout.decode('utf-8', 'replace')[-300:]
+
+
+@test
+def update_locked(d):
+    """a file that cannot be read keeps its old contents"""
+    s = source(d)
+    a = d / 'a.zip'
+    run('u', a, s)
+    (s / '하나.txt').write_bytes(b'newer')
+    (s / 'skip.tmp').write_bytes(b'newer')
+    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    k.CreateFileW.restype = ctypes.c_void_p
+    h = k.CreateFileW(str(s / '하나.txt'), 0x80000000, 0, None, 3, 0, None)
+    try:
+        run('u', a, s, ok=1)
+    finally:
+        k.CloseHandle(ctypes.c_void_p(h))
+    with zipfile.ZipFile(a) as z:
+        assert z.testzip() is None
+        assert z.read('자료/하나.txt') == b'one' * 1000 and z.read('자료/skip.tmp') == b'newer'
+    # it is open elsewhere: nothing happens to it
+    was = a.read_bytes()
+    with open(a, 'rb'):
+        h = k.CreateFileW(str(a), 0x80000000, 1, None, 3, 0, None)
+        try:
+            run('u', a, s, ok=1)
+        finally:
+            k.CloseHandle(ctypes.c_void_p(h))
+    assert a.read_bytes() == was and not undo(a).exists()
+
+
+@test
+def update_broken_off(d):
+    """the program is ended in the middle, at several places: the archive comes back as it was"""
+    s = source(d)
+    a = d / 'a.zip'
+    run('u', a, s)
+    was = a.read_bytes()
+    for n in range(40):
+        (s / f'big{n}.jpg').write_bytes(os.urandom(6_000_000))
+    ended = 0
+    for wait in (0.02, 0.06, 0.12):
+        p = subprocess.Popen([str(EXE), 'u', str(a), str(s), '-y'])
+        end = time.time() + 20
+        while p.poll() is None and not undo(a).exists() and time.time() < end:
+            time.sleep(0.002)
+        time.sleep(wait)
+        p.kill()
+        p.wait()
+        ended += undo(a).exists() and a.stat().st_size > len(was)
+        run('t', a)
+        assert not undo(a).exists() and a.read_bytes() == was, wait
+    assert ended, 'it was never caught in the middle'
+    # a journal that belongs to another file cuts nothing
+    undo(a).write_text('100 00000000')
+    run('t', a)
+    assert a.read_bytes() == was and not undo(a).exists()
+
+
+@test
+def update_slack(d):
+    """too much that is not used any more: written anew"""
+    s = d / 's'
+    s.mkdir()
+    a = d / 's.zip'
+    for n in range(4):
+        (s / 'a.jpg').write_bytes(os.urandom(12_000_000 + n))
+        run('s', s)
+    assert a.stat().st_size < 37_000_000, a.stat().st_size
+    with zipfile.ZipFile(a) as z:
+        assert z.testzip() is None and z.read('s/a.jpg') == (s / 'a.jpg').read_bytes()
 
 
 def one(t):

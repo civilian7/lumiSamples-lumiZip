@@ -14,7 +14,8 @@ uses
   LumiZip.Types,
   LumiZip.Volumes,
   LumiZip.Crypto,
-  LumiZip.Deflate;
+  LumiZip.Deflate,
+  LumiZip.ReadAhead;
 {$ENDREGION}
 
 type
@@ -25,6 +26,8 @@ type
     Folder: Boolean;
     Size: Int64;
     Modified: TDateTime;
+    { the same in seconds since 1970, UTC }
+    UnixTime: Int64;
     Attributes: Cardinal;
   end;
 
@@ -46,6 +49,8 @@ type
     RawComment: TBytes;
     { the central record's extra fields but ZIP64's }
     Extra: TBytes;
+    { 0: the archive has only DOS's time, local and in steps of two seconds }
+    UnixTime: Int64;
   end;
 
   TZipArchive = class(TArchive)
@@ -69,6 +74,8 @@ type
     class function Recognize(const AFileName: string): Boolean; static;
     procedure Extract(const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState); override;
     function PasswordFits(const APassword: string): Boolean; override;
+    { lets go of the file; only the items are left }
+    procedure CloseFile;
     { the page the names were read with }
     property NamePage: Integer read FNamePage;
     property Prefixed: Boolean read FPrefixed;
@@ -112,6 +119,7 @@ type
       Aes: TZipAes;
       Expected: Int64;
       SourcePath: string;
+      ItemPath: string;
       { of a large file: blocks in a segment, and the packed size of each segment }
       SegmentBlocks: Integer;
       BlockCount: Integer;
@@ -129,6 +137,7 @@ type
     procedure PatchLocalHeader(AEntry: TEntry);
     procedure WriteDescriptor(AEntry: TEntry);
     procedure WriteOldestBlock(AState: TJobState);
+    procedure AddFile(const ASource: TSourceEntry; const AContent: TReadFile; ARoom: Integer; AState: TJobState);
     function NewEntry(const ASource: TSourceEntry): TEntry;
   public
     constructor Create(AOutput: TVolumeWriter; const AOptions: TZipOptions);
@@ -137,6 +146,12 @@ type
     procedure WriteStub(const AProgram: string);
     procedure AddFiles(const ASources: TSourceEntries; AState: TJobState);
     procedure CopyItem(ASource: TStream; AItem: TZipItem; const ANewPath: string; AState: TJobState);
+    { an item whose data is in the file that is added to: only the directory names it anew }
+    procedure KeepItem(AItem: TZipItem);
+    { the same with another time (not for encrypted items: ZipCrypto checks the password against it) }
+    procedure KeepItemAt(AItem: TZipItem; const ASource: TSourceEntry);
+    { of AddFiles }
+    function WrittenPaths: TArray<string>;
     procedure Finish;
     property Comment: string read FComment write FComment;
   end;
@@ -653,12 +668,16 @@ begin
       var Ticks := PInt64(Data + 8)^;
       if Ticks > 0 then
       begin
-        AItem.Modified := UnixToDateTime(Ticks div 10000000 - 11644473600, False);
+        AItem.UnixTime := Ticks div 10000000 - 11644473600;
+        AItem.Modified := UnixToDateTime(AItem.UnixTime, False);
         FromNtfs := True;
       end;
     end
     else if (Id = ExtraTime) and (Size >= 5) and Odd(Data^) and not FromNtfs then
-      AItem.Modified := UnixToDateTime(PInteger(Data + 1)^, False)
+    begin
+      AItem.UnixTime := PInteger(Data + 1)^;
+      AItem.Modified := UnixToDateTime(AItem.UnixTime, False);
+    end
     else if (Id = ExtraUnicodePath) and (Size > 5) and (Data^ = 1) and
       (PCardinal(Data + 1)^ = UpdateCrc(0, PByte(AItem.RawName), Length(AItem.RawName))) then
       AUnicodeName := DecodeStrictly(BytesOf((Data + 5)^, Size - 5), CP_UTF8);
@@ -677,6 +696,11 @@ begin
   FStream := TVolumeReader.Create(AFileName);
   ReadDirectory;
   NameItems;
+end;
+
+procedure TZipArchive.CloseFile;
+begin
+  FreeAndNil(FStream);
 end;
 
 destructor TZipArchive.Destroy;
@@ -854,7 +878,11 @@ begin
   end;
   if FItems.Count < Count and $FFFF then
     raise EArchiveProblem.Create('파일의 헤더가 손상되어서 파일을 열 수 없습니다.');
-  FPrefixed := (FItems.Count > 0) and (FStream.PartCount = 1) and (First > 0);
+  { data at the start that belongs to no item may be what an update replaced (LumiZip.Update) }
+  var Head: Cardinal := 0;
+  FStream.Position := 0;
+  FStream.Read(Head, SizeOf(Head));
+  FPrefixed := (FItems.Count > 0) and (FStream.PartCount = 1) and (First > 0) and (Head <> LocalSignature);
 end;
 
 procedure TZipArchive.NameItems;
@@ -1111,14 +1139,28 @@ begin
     Result.Flags := FlagUtf8;
   Result.MadeBy := 63;
   Result.SourcePath := ASource.FullPath;
+  Result.ItemPath := ASource.ItemPath;
   Result.DosTime := TimeToDos(ASource.Modified);
-  Result.UnixTime := if ASource.Modified > 0 then DateTimeToUnix(ASource.Modified, False) else 0;
+  Result.UnixTime := ASource.UnixTime;
   Result.Attributes := ASource.Attributes and $FF;
   Result.Expected := ASource.Size;
   Result.Method := MethodStore;
   if not ASource.Folder and (ASource.Size > 0) and (FOptions.Level > 0) and
     not (FOptions.StoreCompressed and IsCompressedKind(ASource.FullPath)) then
     Result.Method := if FOptions.Zstandard then MethodZstd else MethodDeflate;
+end;
+
+{ nil when the time is none, or too late for the field }
+function TimeExtra(AUnixTime: Int64): TBytes;
+begin
+  Result := nil;
+  if (AUnixTime <= 0) or (AUnixTime > MaxInt) then
+    Exit;
+  SetLength(Result, 9);
+  PWord(@Result[0])^ := ExtraTime;
+  PWord(@Result[2])^ := 5;
+  Result[4] := 1;
+  PInteger(@Result[5])^ := AUnixTime;
 end;
 
 procedure TZipWriter.WriteLocalHeader(AEntry: TEntry; ASizesKnown: Boolean);
@@ -1139,15 +1181,7 @@ begin
     AesExtra.Method := AEntry.Method;
     AEntry.Extra := BytesOf(AesExtra, SizeOf(AesExtra));
   end;
-  if (AEntry.UnixTime > 0) and (AEntry.UnixTime <= MaxInt) then
-  begin
-    var Stamp: array[0..8] of Byte;
-    PWord(@Stamp[0])^ := ExtraTime;
-    PWord(@Stamp[2])^ := 5;
-    Stamp[4] := 1;
-    PInteger(@Stamp[5])^ := AEntry.UnixTime;
-    AEntry.Extra := AEntry.Extra + BytesOf(Stamp, SizeOf(Stamp));
-  end;
+  AEntry.Extra := AEntry.Extra + TimeExtra(AEntry.UnixTime);
   if not ASizesKnown then
   begin
     AEntry.Zip64 := AEntry.Expected >= Zip64From;
@@ -1330,80 +1364,94 @@ begin
 end;
 
 procedure TZipWriter.AddFiles(const ASources: TSourceEntries; AState: TJobState);
-const
-  DictionarySize = 32768;
 begin
   if FPool = nil then
     FPool := TDeflatePool.Create(Max(FOptions.Threads, 1), Max(FOptions.Level, 1));
   var Room := if FOptions.Zstandard then FPool.ThreadCount + 4 else FPool.ThreadCount * 3 + 1;
 
-  for var Source in ASources do
-  begin
-    AState.Check;
-    var Input: TFileStream := nil;
-    if not Source.Folder then
-      try
-        Input := TFileStream.Create(LongPath(Source.FullPath), fmOpenRead or fmShareDenyNone);
-      except
-        on Problem: Exception do
-        begin
-          AState.AddProblem(Source.FullPath + ': ' + Problem.Message);
-          Continue;
-        end;
-      end;
-
-    try
-      var Entry := NewEntry(Source);
-      var First := True;
-      var Finished := False;
-      var Dictionary: TBytes := nil;
-      var BlockIndex := 0;
-      var BlockSize := if Entry.Method = MethodZstd then ZstdBlockSize else DeflateBlockSize;
-      if (Input <> nil) and (FOptions.Password = '') then
-        Entry.SegmentBlocks := TSegmentPlan.SizeFor(Input.Size) div BlockSize;
-      while not Finished do
-      begin
-        var Block := TDeflateBlock.Create;
-        FBlocks.Enqueue(Block);
-        Block.Owner := Entry;
-        Block.First := First;
-        Block.Codec := if Entry.Method = MethodDeflate then bcDeflate else if Entry.Method = MethodZstd then bcZstd
-          else bcStore;
-        Block.Dictionary := Dictionary;
-        if Input <> nil then
-        begin
-          SetLength(Block.Input, Max(Min(BlockSize, Input.Size - Input.Position), 0));
-          while Block.InputSize < Length(Block.Input) do
-          begin
-            var Count := Input.Read(Block.Input[Block.InputSize], Length(Block.Input) - Block.InputSize);
-            if Count <= 0 then
-              Break;
-            Inc(Block.InputSize, Count);
-          end;
-          Finished := (Block.InputSize < BlockSize) or (Input.Position >= Input.Size);
-        end
-        else
-          Finished := True;
-        Block.Last := Finished;
-        if (Block.InputSize = 0) and First then
-          Block.Codec := bcStore;
-        Inc(BlockIndex);
-        Dictionary := nil;
-        { a segment starts without what came before it, so that it can be read alone }
-        if not Finished and (Block.Codec = bcDeflate) and
-          ((Entry.SegmentBlocks = 0) or (BlockIndex mod Entry.SegmentBlocks <> 0)) then
-          Dictionary := Copy(Block.Input, Block.InputSize - DictionarySize, DictionarySize);
-        First := False;
-        FPool.Submit(Block);
-        if FBlocks.Count >= Room then
-          WriteOldestBlock(AState);
-      end;
-    finally
-      Input.Free;
+  var Paths := TStringList.Create;
+  var Files: TReadAhead := nil;
+  try
+    for var Source in ASources do
+      if not Source.Folder then
+        Paths.Add(Source.FullPath);
+    Files := TReadAhead.Create(Paths.ToStringArray);
+    for var Source in ASources do
+    begin
+      AState.Check;
+      AddFile(Source, if Source.Folder then Default(TReadFile) else Files.Take, Room, AState);
     end;
+  finally
+    Files.Free;
+    Paths.Free;
   end;
   while FBlocks.Count > 0 do
     WriteOldestBlock(AState);
+end;
+
+procedure TZipWriter.AddFile(const ASource: TSourceEntry; const AContent: TReadFile; ARoom: Integer; AState: TJobState);
+const
+  DictionarySize = 32768;
+begin
+  if AContent.Failure <> '' then
+  begin
+    AState.AddProblem(ASource.FullPath + ': ' + AContent.Failure);
+    Exit;
+  end;
+  var Input := AContent.Stream;
+  try
+    var Entry := NewEntry(ASource);
+    var First := True;
+    var Finished := False;
+    var Dictionary: TBytes := nil;
+    var BlockIndex := 0;
+    var BlockSize := if Entry.Method = MethodZstd then ZstdBlockSize else DeflateBlockSize;
+    if (Input <> nil) and (FOptions.Password = '') then
+      Entry.SegmentBlocks := TSegmentPlan.SizeFor(Input.Size) div BlockSize;
+    while not Finished do
+    begin
+      var Block := TDeflateBlock.Create;
+      FBlocks.Enqueue(Block);
+      Block.Owner := Entry;
+      Block.First := First;
+      Block.Codec := if Entry.Method = MethodDeflate then bcDeflate else if Entry.Method = MethodZstd then bcZstd
+        else bcStore;
+      Block.Dictionary := Dictionary;
+      if Input <> nil then
+      begin
+        SetLength(Block.Input, Max(Min(BlockSize, Input.Size - Input.Position), 0));
+        while Block.InputSize < Length(Block.Input) do
+        begin
+          var Count := Input.Read(Block.Input[Block.InputSize], Length(Block.Input) - Block.InputSize);
+          if Count <= 0 then
+            Break;
+          Inc(Block.InputSize, Count);
+        end;
+        Finished := (Block.InputSize < BlockSize) or (Input.Position >= Input.Size);
+      end
+      else
+      begin
+        Block.Input := AContent.Data;
+        Block.InputSize := Length(Block.Input);
+        Finished := True;
+      end;
+      Block.Last := Finished;
+      if (Block.InputSize = 0) and First then
+        Block.Codec := bcStore;
+      Inc(BlockIndex);
+      Dictionary := nil;
+      { a segment starts without what came before it, so that it can be read alone }
+      if not Finished and (Block.Codec = bcDeflate) and
+        ((Entry.SegmentBlocks = 0) or (BlockIndex mod Entry.SegmentBlocks <> 0)) then
+        Dictionary := Copy(Block.Input, Block.InputSize - DictionarySize, DictionarySize);
+      First := False;
+      FPool.Submit(Block);
+      if FBlocks.Count >= ARoom then
+        WriteOldestBlock(AState);
+    end;
+  finally
+    Input.Free;
+  end;
 end;
 
 procedure TZipWriter.CopyItem(ASource: TStream; AItem: TZipItem; const ANewPath: string; AState: TJobState);
@@ -1491,6 +1539,56 @@ begin
   end;
   if Descriptor then
     WriteDescriptor(Entry);
+end;
+
+procedure TZipWriter.KeepItem(AItem: TZipItem);
+begin
+  var Entry := TEntry.Create;
+  FEntries.Add(Entry);
+  Entry.Name := AItem.RawName;
+  Entry.Flags := AItem.Flags;
+  Entry.Method := AItem.DataMethod;
+  Entry.StoredMethod := AItem.StoredMethod;
+  Entry.MadeBy := AItem.MadeBy;
+  Entry.DosTime := AItem.DosTime;
+  Entry.Crc := AItem.Crc;
+  Entry.Size := AItem.Size;
+  Entry.PackedSize := AItem.PackedSize;
+  Entry.Attributes := AItem.Attributes;
+  Entry.Extra := AItem.Extra;
+  Entry.Comment := AItem.RawComment;
+  Entry.DiskOffset := AItem.HeaderOffset;
+end;
+
+procedure TZipWriter.KeepItemAt(AItem: TZipItem; const ASource: TSourceEntry);
+begin
+  KeepItem(AItem);
+  var Entry := FEntries[FEntries.Count - 1];
+  Entry.DosTime := TimeToDos(ASource.Modified);
+  Entry.UnixTime := ASource.UnixTime;
+  Entry.Extra := TimeExtra(Entry.UnixTime);
+  var Place := 0;
+  while Place + 4 <= Length(AItem.Extra) do
+  begin
+    var Size := 4 + PWord(@AItem.Extra[Place + 2])^;
+    var Id := PWord(@AItem.Extra[Place])^;
+    if (Id <> ExtraTime) and (Id <> ExtraNtfs) then
+      Entry.Extra := Entry.Extra + Copy(AItem.Extra, Place, Size);
+    Inc(Place, Size);
+  end;
+end;
+
+function TZipWriter.WrittenPaths: TArray<string>;
+begin
+  var Paths := TStringList.Create;
+  try
+    for var Entry in FEntries do
+      if Entry.ItemPath <> '' then
+        Paths.Add(Entry.ItemPath);
+    Result := Paths.ToStringArray;
+  finally
+    Paths.Free;
+  end;
 end;
 
 procedure TZipWriter.Finish;

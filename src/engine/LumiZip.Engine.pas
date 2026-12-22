@@ -152,6 +152,8 @@ uses
   LumiZip.Volumes,
   LumiZip.Codec,
   LumiZip.Alzip,
+  LumiZip.Update,
+  LumiZip.Workers,
   LumiZip.Native;
 {$ENDREGION}
 
@@ -235,6 +237,7 @@ begin
   var Main := TVolumes.MainPart(ExpandFileName(AFileName));
   if not FileExists(Main) then
     raise EArchiveProblem.Create('파일을 찾을 수 없습니다: ' + AFileName);
+  RecoverZip(Main);
   var Signature: Cardinal := 0;
   var Source := TVolumeReader.Create(Main);
   try
@@ -650,50 +653,129 @@ begin
   Result.StoreCompressed := True;
 end;
 
+const
+  { more than processors: they wait more than they work }
+  FolderThreads = 16;
+
+type
+  { a folder while its tree is read }
+  TFolderNode = class
+  public
+    Path: string;
+    ItemPath: string;
+    Entries: TSourceEntries;
+    { beside Entries; nil for files }
+    Children: TArray<TFolderNode>;
+    destructor Destroy; override;
+    procedure Read(const AExcludes: TArray<string>);
+    procedure AddTo(ATarget: TList<TSourceEntry>);
+  end;
+
+function IsExcluded(const AName: string; const AExcludes: TArray<string>): Boolean;
+begin
+  for var Mask in AExcludes do
+    if (Mask <> '') and MatchesMask(AName, Mask) then
+      Exit(True);
+  Result := False;
+end;
+
+function SourceOf(const APath, AItemPath: string; const AData: TSearchRec): TSourceEntry;
+begin
+  Result.FullPath := APath;
+  Result.ItemPath := AItemPath;
+  Result.Folder := AData.Attr and faDirectory <> 0;
+  Result.Size := if Result.Folder then 0 else AData.Size;
+  Result.Modified := AData.TimeStamp;
+  Result.UnixTime := Int64(AData.FindData.ftLastWriteTime) div 10000000 - 11644473600;
+  Result.Attributes := AData.Attr and $37;
+end;
+
+destructor TFolderNode.Destroy;
+begin
+  for var Child in Children do
+    Child.Free;
+  inherited;
+end;
+
+procedure TFolderNode.Read(const AExcludes: TArray<string>);
+var
+  Data: TSearchRec;
+begin
+  if FindFirst(LongPath(Path + '\*'), faAnyFile, Data) <> 0 then
+    Exit;
+  var Found := TList<TSourceEntry>.Create;
+  var Below := TList<TFolderNode>.Create;
+  try
+    repeat
+      if (Data.Name = '.') or (Data.Name = '..') or IsExcluded(Data.Name, AExcludes) then
+        Continue;
+      var Source := SourceOf(Path + '\' + Data.Name, (if ItemPath = '' then '' else ItemPath + '/') + Data.Name, Data);
+      Found.Add(Source);
+      var Child: TFolderNode := nil;
+      { not into links to other places: they may lead back here }
+      if Source.Folder and (Data.Attr and FILE_ATTRIBUTE_REPARSE_POINT = 0) then
+      begin
+        Child := TFolderNode.Create;
+        Child.Path := Source.FullPath;
+        Child.ItemPath := Source.ItemPath;
+      end;
+      Below.Add(Child);
+    until FindNext(Data) <> 0;
+    Entries := Found.ToArray;
+    Children := Below.ToArray;
+  finally
+    Below.Free;
+    Found.Free;
+    System.SysUtils.FindClose(Data);
+  end;
+end;
+
+procedure TFolderNode.AddTo(ATarget: TList<TSourceEntry>);
+begin
+  for var I := 0 to High(Entries) do
+  begin
+    ATarget.Add(Entries[I]);
+    if Children[I] <> nil then
+      Children[I].AddTo(ATarget);
+  end;
+end;
+
 function CollectSources(const APaths: TArray<string>; const ABase: string; const AExcludes: TArray<string>;
   AKeepRoot: Boolean; ARecurse: Boolean): TSourceEntries;
 var
   Found: TList<TSourceEntry>;
 
-  function Excluded(const AName: string): Boolean;
-  begin
-    for var Mask in AExcludes do
-      if (Mask <> '') and MatchesMask(AName, Mask) then
-        Exit(True);
-    Result := False;
-  end;
-
-  procedure Take(const APath, AItemPath: string; const AData: TSearchRec);
-  begin
-    var Source: TSourceEntry;
-    Source.FullPath := APath;
-    Source.ItemPath := AItemPath;
-    Source.Folder := AData.Attr and faDirectory <> 0;
-    Source.Size := if Source.Folder then 0 else AData.Size;
-    Source.Modified := AData.TimeStamp;
-    Source.Attributes := AData.Attr and $37;
-    Found.Add(Source);
-  end;
-
+  { the folders of one depth are read side by side: on a network drive each answer has to be waited for }
   procedure Walk(const AFolder, AItemPath: string);
-  var
-    Data: TSearchRec;
   begin
-    if FindFirst(LongPath(AFolder + '\*'), faAnyFile, Data) = 0 then
-      try
-        repeat
-          if (Data.Name = '.') or (Data.Name = '..') or Excluded(Data.Name) then
-            Continue;
-          var Path := AFolder + '\' + Data.Name;
-          var ItemPath := (if AItemPath = '' then '' else AItemPath + '/') + Data.Name;
-          Take(Path, ItemPath, Data);
-          { not into links to other places: they may lead back here }
-          if (Data.Attr and faDirectory <> 0) and (Data.Attr and FILE_ATTRIBUTE_REPARSE_POINT = 0) then
-            Walk(Path, ItemPath);
-        until FindNext(Data) <> 0;
-      finally
-        System.SysUtils.FindClose(Data);
+    var Root := TFolderNode.Create;
+    try
+      Root.Path := AFolder;
+      Root.ItemPath := AItemPath;
+      var Level: TArray<TFolderNode> := [Root];
+      while Level <> nil do
+      begin
+        var Nodes := Level;
+        ForEachIndex(Length(Nodes), FolderThreads,
+          procedure(APlace: Integer)
+          begin
+            Nodes[APlace].Read(AExcludes);
+          end);
+        var Below := TList<TFolderNode>.Create;
+        try
+          for var Node in Nodes do
+            for var Child in Node.Children do
+              if Child <> nil then
+                Below.Add(Child);
+          Level := Below.ToArray;
+        finally
+          Below.Free;
+        end;
       end;
+      Root.AddTo(Found);
+    finally
+      Root.Free;
+    end;
   end;
 
 begin
@@ -710,12 +792,12 @@ begin
       var Mask := (Pos('*', Path) > 0) or (Pos('?', Path) > 0);
       try
         repeat
-          if (Data.Name = '.') or (Data.Name = '..') or (Mask and Excluded(Data.Name)) then
+          if (Data.Name = '.') or (Data.Name = '..') or (Mask and IsExcluded(Data.Name, AExcludes)) then
             Continue;
           var Full := if Mask then ExtractFilePath(Path) + Data.Name else Path;
           var Folder := Data.Attr and faDirectory <> 0;
           if AKeepRoot or not Folder then
-            Take(Full, Prefix + Data.Name, Data);
+            Found.Add(SourceOf(Full, Prefix + Data.Name, Data));
           if Folder and ARecurse then
             Walk(Full, if AKeepRoot then Prefix + Data.Name else ABase);
         until not Mask or (FindNext(Data) <> 0);

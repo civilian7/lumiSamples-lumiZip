@@ -12,7 +12,7 @@ pwsh native\build.ps1                       bin\lumiarc.dll (libarchive, xz, zst
 
 ## 배포와 업데이트
 
-`launcher`는 앱을 시작하고 GitHub 릴리스로 업데이트하는 런처다. 공통 코드는 lumiStudio의 `tools\launcher`에 있다. 배포 파일은 `pwsh ..\..\lumi\tools\launcher\publish.ps1 .`으로 만든다. 자세한 내용은 `lumi\tools\launcher\docs\launcher.md`에 있다.
+하루에 한 번 GitHub 릴리스를 확인하고, 새 버전이 있으면 오른쪽 위에 버전 칩을 띄운다. 칩을 누르면 변경 내용을 보고 업데이트하거나 건너뛸 수 있다. 다시 시작하면 열어 둔 압축 파일도 다시 연다. 자동 확인은 환경 설정에서 끈다. `launcher`는 새 버전을 받아 교체하는 런처다. 공통 코드는 lumiStudio의 `tools\launcher`에 있다. 배포 파일은 `pwsh ..\..\lumi\tools\launcher\publish.ps1 .`으로 만든다. 자세한 내용은 `lumi\tools\launcher\docs\launcher.md`에 있다.
 
 ## 화면
 
@@ -48,6 +48,7 @@ pwsh native\build.ps1                       bin\lumiarc.dll (libarchive, xz, zst
 | `src\LumiZip.Preview` | 미리 보기 |
 | `src\ViewerForm` | 크게 보기 창 |
 | `src\LumiZip.FileViews` | Windows 파일 아이콘이 나오는 목록과 트리 |
+| `src\engine\LumiZip.Update` | ZIP에 변경분만 덧붙이기, 끊긴 업데이트 되돌리기 |
 | `src\LumiZip.Operations` | 창과 명령줄이 함께 쓰는 작업 |
 | `src\LumiZip.Commands` | 명령줄 |
 | `src\LumiZip.Shell` | 탐색기 메뉴, 파일 연결, 클립보드, 악성코드 검사(AMSI) |
@@ -74,7 +75,20 @@ ALZ와 EGG는 알집의 압축 방식(Deflate, BZip2, LZMA, AZO)과 분할, 솔�
 
 - 압축: 파일을 1MB(Zstandard는 4MB) 블록으로 나눠 여러 코어가 함께 압축한다.
 - 풀기: 파일마다 스레드를 나눈다. 8MB가 넘는 파일은 4MB마다 앞 내용을 참조하지 않는 구간을 두고, 구간의 위치를 ZIP 중앙 디렉터리의 확장 필드(`0x4C5A`)에 적는다. 덕분에 큰 파일 하나도 여러 코어로 푼다. 이 필드를 모르는 프로그램은 건너뛰므로 보통 ZIP으로 읽힌다.
+- 작은 파일은 16개 스레드로 미리 읽는다. 백신은 처음 여는 파일을 하나씩 검사하므로 차례로 열면 압축보다 기다리는 시간이 길다. 새 파일 2,500개를 압축하는 데 20초에서 2초로 줄었다.
+- 폴더 보관은 폴더를 여러 스레드로 훑고 시각을 UTC 초로 비교한다. 바뀐 것이 없는 3만 개를 비교하는 데 0.2초가 안 걸린다(같은 PC의 공유 폴더에서 측정).
 - 다른 프로그램이 만든 ZIP에는 이 표가 없다. 큰 파일은 압축 해제와 CRC 계산·쓰기를 두 스레드로 나눈다.
+
+## 폴더 보관
+
+파일 수만 개를 NAS로 하나씩 복사하면 파일을 열고 닫는 데 시간을 다 쓴다. 탐색기에서 폴더(또는 폴더 안 빈 곳)를 오른쪽 단추로 누르고 `lumiZip 폴더 보관`을 고르면 ZIP 하나로 모은다. 같은 폴더를 다시 보관하면 변경분만 넣는다.
+
+- 위치는 보관할 폴더 옆이다. 환경 설정의 `탐색기 메뉴 > 폴더 보관 위치`에 NAS 폴더를 적으면 그곳에 만든다. 이름이 같은 폴더가 둘이면 두 번째는 `이름 (2).zip`이 된다.
+- 크기와 수정 시각이 그대로면 열어 보지 않는다. 시각만 다르면 내용을 CRC로 비교해서 같으면 ZIP의 시각만 고친다. 크기와 시각이 그대로인데 내용만 바뀐 파일은 찾지 못한다.
+- 바뀐 파일은 ZIP 끝에 덧붙이고 목록을 새로 쓴다. 기존 데이터는 다시 쓰지 않는다. 결과는 다른 프로그램도 읽는 보통 ZIP이다.
+- 바뀌기 전 내용은 보이지 않을 뿐 파일 안에 남는다. 남은 양이 16MB와 전체의 30%를 모두 넘으면 ZIP을 새로 써서 없앤다.
+- 디스크에서 지운 파일은 ZIP에 그대로 둔다. 함께 지우려면 명령줄에서 `-sync`를 쓴다.
+- 쓰는 동안 옆에 `.lumizip.undo` 파일을 둔다. 도중에 끊기면 lumiZip이 그 ZIP을 다시 열 때 보관 전 상태로 되돌린다.
 
 ## 명령줄
 
@@ -84,6 +98,8 @@ LumiZip x  <압축 파일> [항목 ...]            푼다
 LumiZip bx <압축 파일> ...                   여러 개를 푼다
 LumiZip c  <압축 파일> <파일 ...>            압축한다
 LumiZip bc <파일 ...>                        각각 압축한다
+LumiZip s  <폴더 ...>                        폴더 보관. 폴더마다 ZIP 하나, 있으면 변경분만 넣는다
+LumiZip u  <압축 파일> <파일 ...>            ZIP에 새 파일과 바뀐 파일만 넣는다
 LumiZip a | d | rn <압축 파일> ...           추가, 삭제, 이름 바꾸기
 LumiZip t | l <압축 파일>                    테스트, 목록
 LumiZip cd [파일 ...]                        압축 창을 연다
@@ -91,11 +107,12 @@ LumiZip cd [파일 ...]                        압축 창을 연다
 
 | 스위치 | 뜻 |
 |---|---|
-| `-o:폴더` | 풀 곳 |
+| `-o:폴더` | 풀 곳, `s`에서는 보관할 곳 |
 | `-target:auto\|name\|here\|dlg` | 알아서, 압축 파일명 폴더에, 여기에, 창에서 묻기 |
 | `-aoa` `-aos` `-aou` | 덮어쓰기, 건너뛰기, 이름 바꾸기 |
 | `-p:암호` `-l:0-9` `-v:크기` `-t:스레드` `-fmt:형식` | `-fmt:zstdzip`은 Zstandard ZIP |
 | `-ex:마스크;마스크` `-r-` `-root:폴더` `-storeroot:no` | 담을 것과 담을 자리 |
+| `-sync` | `s`와 `u`에서 디스크에 없는 파일을 ZIP에서도 뺀다 |
 | `-cmt:설명` `-cmtfile:파일` `-date` `-cp:코드페이지` | |
 | `-y` | 묻지 않는다. 문제가 있으면 종료 코드로만 알린다 |
 

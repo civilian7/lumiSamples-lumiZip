@@ -27,6 +27,7 @@ uses
   Vcl.Timers,
   Vcl.Breadcrumb,
   Vcl.Direct2D,
+  Launcher.Prompt,
   LumiZip.Types,
   LumiZip.Zip,
   LumiZip.Operations,
@@ -215,6 +216,9 @@ type
     { made in code: the designer does not know it }
     PathCrumbs: TBreadcrumb;
     FPreview: TFilePreview;
+    FStartChip: TUpdateChip;
+    FToolChip: TUpdateChip;
+    FToolChipItem: TToolItem;
     { lines of ShowDetails }
     FDetailCount: Integer;
     FArchive: TArchive;
@@ -255,6 +259,8 @@ type
     procedure PlaceDetails(Sender: TObject);
     procedure ShowTotals;
     procedure UpdateButtons;
+    procedure AddUpdateChips;
+    procedure PlaceUpdateChips(Sender: TObject);
     procedure ShowProblem(Sender: TObject; E: Exception);
     procedure ExtractWith(const ARequest: TExtractRequest);
     function RequestFor(ATarget: TExtractTarget): TExtractRequest;
@@ -414,7 +420,14 @@ begin
   PathCrumbs.OnItemClick := CrumbClick;
   Tree.Width := EnsureRange(Settings.TreeWidth, 80, 600);
   FillRecent;
+  AddUpdateChips;
   ApplySettings;
+  { once the window is there }
+  TThread.ForceQueue(nil,
+    procedure
+    begin
+      WatchForUpdate(Settings.CheckUpdates);
+    end);
 end;
 
 destructor TMainWindow.Destroy;
@@ -429,8 +442,6 @@ procedure TMainWindow.WindowClose(Sender: TObject);
 begin
   Settings.TreeWidth := Round(Tree.Width);
   SaveSettings;
-  { a double click on an archive starts this program without its launcher }
-  UpdateAfterExit;
 end;
 
 procedure TMainWindow.ApplySettings;
@@ -471,6 +482,8 @@ begin
   if RecentList = nil then
     Exit;
   StartMore.Left := StartPanel.Width - 44;
+  if FStartChip <> nil then
+    PlaceUpdateChips(nil);
   var Width := EnsureRange(Round(StartPanel.Width) - 96, 560, 760);
   var Height: Integer := StartRepair.Top + StartRepair.Height;
   if RecentList.Visible then
@@ -1823,20 +1836,32 @@ end;
 
 procedure TMainWindow.UpdateExecute(Sender: TObject);
 begin
-  ActUpdate.Enabled := False;
-  CheckForUpdate(
-    procedure(AState: TUpdateState; const AVersion: string)
+  AskForUpdate;
+end;
+
+{ one chip for each of the two views: the toolbar is hidden on the start page }
+procedure TMainWindow.AddUpdateChips;
+begin
+  FStartChip := TUpdateChip.Create(Self);
+  FStartChip.Parent := StartPanel;
+  FStartChip.OnChange := PlaceUpdateChips;
+  FToolChip := TUpdateChip.Create(Self);
+  FToolChipItem := CommandBar.AddControlHost(FToolChip);
+  FToolChipItem.Index := CommandBar.FindByName('more').Index;
+  FToolChipItem.Visible := False;
+  FToolChip.OnChange := PlaceUpdateChips;
+  UpdateParameters :=
+    function: string
     begin
-      ActUpdate.Enabled := True;
-      case AState of
-        usReady:
-          if Confirm('새 버전 ' + AVersion + '이 준비되었습니다. 지금 다시 시작할까요?') and RestartToUpdate then
-            Close;
-        usLatest: Tell('최신 버전입니다.');
-      else
-        Tell('업데이트를 확인하지 못했습니다.');
-      end;
-    end);
+      Result := if FArchive = nil then '' else '"' + FArchive.FileName + '"';
+    end;
+end;
+
+procedure TMainWindow.PlaceUpdateChips(Sender: TObject);
+begin
+  FToolChipItem.Visible := FToolChip.Visible;
+  FStartChip.SetBounds(StartMore.Left - FStartChip.Width - 8,
+    StartMore.Top + (StartMore.Height - FStartChip.Height) / 2, FStartChip.Width, FStartChip.Height);
 end;
 
 procedure TMainWindow.AboutExecute(Sender: TObject);
