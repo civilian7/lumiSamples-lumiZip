@@ -6,7 +6,7 @@
     "help.html"
   ],
   "prepare": "docs/make-help.ps1",
-  "keepReleases": 2,
+  "keepReleases": 1,
   "installer": {
     "id": "Lumi.lumiZip",
     "publisher": "lumiStudio"
