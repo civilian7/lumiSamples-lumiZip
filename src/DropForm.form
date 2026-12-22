@@ -1,0 +1,50 @@
+format 1
+
+form DropWindow: TDropWindow {
+  Caption = "작업 선택"
+  Width = 400
+  Height = 250
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+
+  NameLabel: TLabel {
+    Bounds = (16, 16, 368, 20)
+    Ellipsis = lePath
+  }
+  OpenButton: TButton {
+    Bounds = (20, 48, 360, 40)
+    Caption = "압축 파일 열기(&O)"
+    IconName = "folder-open"
+    Display = bdIconText
+    ModalResult = 101
+    TabOrder = 0
+  }
+  CreateButton: TButton {
+    Bounds = (20, 96, 360, 40)
+    Caption = "새로 압축하기(&N)"
+    IconName = "file-new"
+    Display = bdIconText
+    ModalResult = 102
+    TabOrder = 1
+  }
+  AddButton: TButton {
+    Bounds = (20, 144, 360, 40)
+    Caption = "현재 파일에 추가하기(&A)"
+    IconName = "add"
+    Display = bdIconText
+    ModalResult = 103
+    TabOrder = 2
+  }
+  Footer: TPanel {
+    Bounds = (0, 0, 400, 52)
+    Align = alBottom
+    CancelButton: TButton {
+      Bounds = (284, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "취소"
+      Cancel = true
+      ModalResult = 2
+      TabOrder = 3
+    }
+  }
+}

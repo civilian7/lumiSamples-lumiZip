@@ -1,0 +1,73 @@
+format 1
+
+form ChecksumWindow: TChecksumWindow {
+  Caption = "체크섬 정보"
+  Width = 720
+  Height = 332
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+  OnDropFiles = WindowDropFiles
+
+  FileLabel: TLabel {
+    Bounds = (16, 26, 64, 20)
+    Caption = "파일(&F):"
+    FocusControl = FileEdit
+  }
+  FileEdit: TEdit {
+    Bounds = (84, 22, 504, 24)
+    ReadOnly = true
+    TabOrder = 0
+  }
+  BrowseButton: TButton {
+    Bounds = (600, 20, 100, 28)
+    Caption = "찾아보기..."
+    TabOrder = 1
+    OnClick = BrowseClick
+  }
+  List: TListView {
+    Bounds = (20, 60, 680, 168)
+    Columns = [
+      {
+        Caption = "알고리즘"
+        Width = 90
+      }
+      {
+        Caption = "값"
+        Width = 570
+      }
+    ]
+    TabOrder = 2
+  }
+  CompareLabel: TLabel {
+    Bounds = (16, 246, 64, 20)
+    Caption = "비교(&C):"
+    FocusControl = CompareEdit
+  }
+  CompareEdit: TEdit {
+    Bounds = (84, 242, 504, 24)
+    TabOrder = 3
+    OnChange = CompareChange
+  }
+  ResultLabel: TLabel {
+    Bounds = (596, 246, 104, 20)
+  }
+  Footer: TPanel {
+    Bounds = (0, 0, 720, 52)
+    Align = alBottom
+    CopyButton: TButton {
+      Bounds = (500, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "복사"
+      TabOrder = 4
+      OnClick = CopyClick
+    }
+    CloseButton: TButton {
+      Bounds = (604, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "닫기"
+      Cancel = true
+      ModalResult = 2
+      TabOrder = 5
+    }
+  }
+}

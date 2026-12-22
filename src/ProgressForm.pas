@@ -1,0 +1,279 @@
+unit ProgressForm;
+
+{ A job on a thread of its own with this window in front of it. RunJob is all that the other units use. }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Diagnostics,
+  Vcl.Forms,
+  Vcl.Labels,
+  Vcl.Memo,
+  Vcl.Panel,
+  Vcl.Buttons,
+  Vcl.RangeControls,
+  Vcl.Timers,
+  LumiZip.Types,
+  LumiZip.DialogForms;
+{$ENDREGION}
+
+type
+  TJobOutcome = (joDone, joProblems, joCancelled);
+
+  TJobOptions = record
+    { stay after a job without problems until the user closes the window }
+    KeepOpen: Boolean;
+    { nobody is there to answer: no questions, no window that waits }
+    Silent: Boolean;
+    { tried before the user is asked }
+    Password: string;
+  end;
+
+  TProgressWindow = class(TDialogForm)
+  published
+    TitleLabel: TLabel;
+    CurrentLabel: TLabel;
+    Bar: TProgressBar;
+    SizeLabel: TLabel;
+    TimeLabel: TLabel;
+    ProblemMemo: TMemo;
+    PauseButton: TButton;
+    StopButton: TButton;
+    Ticker: TTimer;
+    procedure WindowShow(Sender: TObject);
+    procedure WindowCloseQuery(Sender: TObject; var CanClose: Boolean);
+    procedure PauseClick(Sender: TObject);
+    procedure StopClick(Sender: TObject);
+    procedure TickerTick(Sender: TObject);
+  private
+    FState: TJobState;
+    FWorker: TThread;
+    FWatch: TStopwatch;
+    FOptions: TJobOptions;
+    FEnded: Boolean;
+    FCancelled: Boolean;
+    procedure ShowState;
+    procedure JobEnded;
+    function AskConflict(const AQuestion: TConflictQuestion; out AForAll: Boolean): TConflictAction;
+    function AskPassword(const AArchive: string; ARetry: Boolean; var APassword: string): Boolean;
+  end;
+
+{ runs AWork and waits for it. A short job shows no window; a job with problems leaves it open to show them }
+function RunJob(const ATitle: string; const AWork: TProc<TJobState>): TJobOutcome; overload;
+function RunJob(const ATitle: string; const AWork: TProc<TJobState>; const AOptions: TJobOptions;
+  out AProblems: TArray<string>): TJobOutcome; overload;
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.Math,
+  Winapi.Windows,
+  LumiZip.Preview,
+  ConflictForm,
+  PasswordForm;
+{$ENDREGION}
+
+{$R *.form}
+
+const
+  { a job this short is over before a window could be read }
+  QuietTime = 250;
+  ProblemsHeight = 370;
+
+function RunJob(const ATitle: string; const AWork: TProc<TJobState>): TJobOutcome;
+begin
+  Result := RunJob(ATitle, AWork, Default(TJobOptions), var Problems);
+end;
+
+function RunJob(const ATitle: string; const AWork: TProc<TJobState>; const AOptions: TJobOptions;
+  out AProblems: TArray<string>): TJobOutcome;
+begin
+  { an archive is read by one at a time }
+  StopPreview;
+  var State := TJobState.Create;
+  var Window := TProgressWindow.Create(nil);
+  try
+    State.Title := ATitle;
+    Window.FState := State;
+    Window.FOptions := AOptions;
+    Window.FWatch := TStopwatch.StartNew;
+    State.OnConflict := function(const AQuestion: TConflictQuestion; out AForAll: Boolean): TConflictAction
+      begin
+        Result := Window.AskConflict(AQuestion, AForAll);
+      end;
+    State.OnPassword := function(const AArchive: string; ARetry: Boolean; var APassword: string): Boolean
+      begin
+        Result := Window.AskPassword(AArchive, ARetry, APassword);
+      end;
+
+    var WasCancelled := False;
+    Window.FWorker := TThread.CreateAnonymousThread(
+      procedure
+      begin
+        try
+          AWork(State);
+        except
+          on Problem: EJobCancelled do
+            { nobody was there to give the password: that is a problem, not a user who stopped it }
+            if Window.FOptions.Silent and not State.Cancelled then
+              State.AddProblem(Problem.Message)
+            else
+              WasCancelled := True;
+          on Problem: Exception do
+            State.AddProblem(Problem.Message);
+        end;
+      end);
+    Window.FWorker.FreeOnTerminate := False;
+    Window.FWorker.Start;
+    if (WaitForSingleObject(Window.FWorker.Handle, QuietTime) <> WAIT_OBJECT_0) or AOptions.KeepOpen or
+      ((State.ProblemCount > 0) and not AOptions.Silent) then
+      Window.ShowModal;
+    Window.FWorker.WaitFor;
+
+    AProblems := State.Problems;
+    Result := if WasCancelled then joCancelled else if AProblems <> nil then joProblems else joDone;
+  finally
+    Window.FWorker.Free;
+    Window.Free;
+    State.Free;
+  end;
+end;
+
+procedure TProgressWindow.WindowShow(Sender: TObject);
+begin
+  ShowState;
+end;
+
+procedure TProgressWindow.ShowState;
+begin
+  Caption := if FState.Total > 0 then Format('%d%% %s - lumiZip', [FState.Percent, FState.Title])
+    else FState.Title + ' - lumiZip';
+  TitleLabel.Caption := FState.Title;
+  CurrentLabel.Caption := FState.Current;
+  Bar.Indeterminate := (FState.Total <= 0) and not FEnded;
+  Bar.Position := if FEnded and not FCancelled then 100 else FState.Percent;
+
+  var Seconds := FWatch.ElapsedMilliseconds / 1000;
+  var Done := FState.Done;
+  if FState.Total > 0 then
+    SizeLabel.Caption := Format('%s / %s', [SizeText(Done), SizeText(FState.Total)]);
+  var Text := Format('경과 시간: %s', [FormatDateTime('nn:ss', Seconds / SecsPerDay)]);
+  if (Seconds > 1) and (Done > 0) then
+  begin
+    var Speed := Done / Seconds;
+    Text := Text + Format('    속도: %s/초', [SizeText(Round(Speed))]);
+    if not FEnded and (FState.Total > Done) then
+      Text := Text + Format('    남은 시간: %s', [FormatDateTime('nn:ss', (FState.Total - Done) / Speed / SecsPerDay)]);
+  end;
+  TimeLabel.Caption := Text;
+end;
+
+procedure TProgressWindow.TickerTick(Sender: TObject);
+begin
+  if FEnded or (FWorker = nil) then
+    Exit;
+  if WaitForSingleObject(FWorker.Handle, 0) = WAIT_OBJECT_0 then
+    JobEnded
+  else if not FState.Paused then
+    ShowState;
+end;
+
+procedure TProgressWindow.JobEnded;
+begin
+  FEnded := True;
+  FCancelled := FState.Cancelled;
+  FWatch.Stop;
+  ShowState;
+  var HasProblems := (FState.ProblemCount > 0) and not FCancelled;
+  if FOptions.Silent or FCancelled or not (HasProblems or FOptions.KeepOpen) then
+  begin
+    ModalResult := 1;
+    Exit;
+  end;
+
+  CurrentLabel.Caption := if HasProblems then Format('문제가 %d개 있습니다.', [FState.ProblemCount])
+    else '작업을 마쳤습니다.';
+  PauseButton.Visible := False;
+  StopButton.Caption := '닫기';
+  if HasProblems then
+  begin
+    ProblemMemo.Text := string.Join(sLineBreak, FState.Problems);
+    ProblemMemo.Visible := True;
+    ClientHeight := ProblemsHeight;
+  end;
+end;
+
+procedure TProgressWindow.PauseClick(Sender: TObject);
+begin
+  FState.Paused := not FState.Paused;
+  PauseButton.Caption := if FState.Paused then '계속' else '일시 정지';
+  if FState.Paused then
+    FWatch.Stop
+  else
+    FWatch.Start;
+end;
+
+procedure TProgressWindow.StopClick(Sender: TObject);
+begin
+  if FEnded then
+    ModalResult := 1
+  else
+    FState.Cancel;
+end;
+
+procedure TProgressWindow.WindowCloseQuery(Sender: TObject; var CanClose: Boolean);
+begin
+  CanClose := FEnded;
+  if not FEnded then
+    FState.Cancel;
+end;
+
+function TProgressWindow.AskConflict(const AQuestion: TConflictQuestion; out AForAll: Boolean): TConflictAction;
+type
+  TAnswer = record
+    Action: TConflictAction;
+    ForAll: Boolean;
+  end;
+begin
+  var Question := AQuestion;
+  var Fallback: TAnswer;
+  Fallback.Action := caSkip;
+  Fallback.ForAll := True;
+  AForAll := True;
+  if FOptions.Silent then
+    Exit(caSkip);
+  var Answer := RunOnUiAndWait<TAnswer>(
+    function: TAnswer
+    begin
+      Result.Action := ConflictForm.AskConflict(Question, Result.ForAll);
+      if Result.Action = caAsk then
+        FState.Cancel;
+    end, Fallback);
+  AForAll := Answer.ForAll;
+  Result := Answer.Action;
+end;
+
+function TProgressWindow.AskPassword(const AArchive: string; ARetry: Boolean; var APassword: string): Boolean;
+begin
+  if (FOptions.Password <> '') and not ARetry then
+  begin
+    APassword := FOptions.Password;
+    Exit(True);
+  end;
+  if FOptions.Silent then
+    Exit(False);
+  var Answer := RunOnUiAndWait<TArray<string>>(
+    function: TArray<string>
+    begin
+      Result := if PasswordForm.AskPassword(ExtractFileName(AArchive), ARetry, var Password) then [Password] else nil;
+    end, nil);
+  Result := Answer <> nil;
+  if Result then
+    APassword := Answer[0];
+end;
+
+end.

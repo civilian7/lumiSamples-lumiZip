@@ -1,0 +1,262 @@
+format 1
+
+form OptionsWindow: TOptionsWindow {
+  Caption = "환경 설정"
+  Width = 720
+  Height = 486
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+  OnShow = WindowShow
+
+  PageList: TListBox {
+    Bounds = (20, 20, 150, 400)
+    Items = [
+      {
+        Caption = "일반"
+      }
+      {
+        Caption = "파일 연결"
+      }
+      {
+        Caption = "탐색기 메뉴"
+      }
+      {
+        Caption = "압축 풀기"
+      }
+      {
+        Caption = "압축"
+      }
+      {
+        Caption = "색상"
+      }
+      {
+        Caption = "보안"
+      }
+      {
+        Caption = "고급"
+      }
+    ]
+    OnSelect = PageSelect
+  }
+  GeneralPage: TPanel {
+    Bounds = (182, 20, 518, 400)
+    Visible = true
+    OnTopCheck: TCheckBox {
+      Bounds = (16, 14, 486, 24)
+      Caption = "항상 위에 표시"
+    }
+    FullPathCheck: TCheckBox {
+      Bounds = (16, 42, 486, 24)
+      Caption = "제목 표시줄에 전체 경로 표시"
+    }
+    RecentCheck: TCheckBox {
+      Bounds = (16, 70, 486, 24)
+      Caption = "최근 파일 목록 사용"
+    }
+    ClearRecentButton: TButton {
+      Bounds = (16, 106, 170, 28)
+      Caption = "최근 파일 목록 지우기"
+      OnClick = ClearRecentClick
+    }
+  }
+  AssociationPage: TPanel {
+    Bounds = (182, 20, 518, 400)
+    Visible = false
+    AssociationList: TListView {
+      Bounds = (16, 16, 486, 328)
+      ShowCheckBoxes = true
+      Columns = [
+        {
+          Caption = "확장자"
+          Width = 120
+        }
+        {
+          Caption = "파일 종류"
+          Width = 330
+        }
+      ]
+    }
+    AllButton: TButton {
+      Bounds = (16, 356, 110, 28)
+      Caption = "모두 선택"
+      OnClick = AllClick
+    }
+    NoneButton: TButton {
+      Bounds = (134, 356, 110, 28)
+      Caption = "모두 해제"
+      OnClick = NoneClick
+    }
+  }
+  ExplorerPage: TPanel {
+    Bounds = (182, 20, 518, 400)
+    Visible = false
+    ExplorerCheck: TCheckBox {
+      Bounds = (16, 14, 486, 24)
+      Caption = "탐색기 메뉴에 lumiZip 추가"
+    }
+    VerbList: TListView {
+      Bounds = (16, 46, 486, 338)
+      Columns = [
+        {
+          Caption = "메뉴"
+          Width = 300
+        }
+        {
+          Caption = "대상"
+          Width = 160
+        }
+      ]
+    }
+  }
+  ExtractPage: TPanel {
+    Bounds = (182, 20, 518, 400)
+    Visible = false
+    ConflictLabel: TLabel {
+      Bounds = (12, 20, 200, 20)
+      Caption = "같은 이름의 파일이 있으면:"
+    }
+    ConflictCombo: TComboBox {
+      Bounds = (220, 16, 200, 24)
+      ReadOnly = true
+      Items = """
+        물어보기
+        건너뛰기
+        덮어쓰기
+        이름 변경
+        """
+    }
+    OwnFolderCheck: TCheckBox {
+      Bounds = (16, 50, 486, 24)
+      Caption = "대상 폴더 하위에 '압축 파일명' 폴더 생성 후 풀기"
+    }
+    AfterTitle: TLabel {
+      Bounds = (12, 90, 486, 20)
+      Caption = "압축 풀기 성공 후"
+      Style = "font-weight: 600"
+    }
+    OpenFolderCheck: TCheckBox {
+      Bounds = (16, 114, 486, 24)
+      Caption = "대상 폴더 열기"
+    }
+    DeleteArchiveCheck: TCheckBox {
+      Bounds = (16, 142, 486, 24)
+      Caption = "압축 파일 삭제"
+    }
+    CloseProgramCheck: TCheckBox {
+      Bounds = (16, 170, 486, 24)
+      Caption = "프로그램 종료"
+    }
+  }
+  CompressPage: TPanel {
+    Bounds = (182, 20, 518, 400)
+    Visible = false
+    FormatLabel: TLabel {
+      Bounds = (12, 20, 200, 20)
+      Caption = "압축 형식:"
+    }
+    FormatCombo: TComboBox {
+      Bounds = (220, 16, 200, 24)
+      ReadOnly = true
+    }
+    StoreCheck: TCheckBox {
+      Bounds = (16, 124, 486, 24)
+      Caption = "이미 압축된 파일(jpg, mp4, zip 등)은 다시 압축하지 않기"
+    }
+    Utf8Check: TCheckBox {
+      Bounds = (16, 152, 486, 24)
+      Caption = "ZIP 파일 이름을 유니코드(UTF-8)로 저장"
+    }
+    TestAfterCheck: TCheckBox {
+      Bounds = (16, 180, 486, 24)
+      Caption = "압축 후 테스트"
+    }
+    ExcludeLabel: TLabel {
+      Bounds = (12, 56, 200, 20)
+      Caption = "제외할 파일:"
+    }
+    ExcludeEdit: TEdit {
+      Bounds = (220, 52, 282, 24)
+    }
+    ThreadsLabel: TLabel {
+      Bounds = (12, 92, 200, 20)
+      Caption = "CPU 스레드 개수 (0: 자동):"
+    }
+    ThreadsEdit: TSpinEdit {
+      Bounds = (220, 88, 100, 24)
+      Max = 64
+    }
+  }
+  ColorPage: TPanel {
+    Bounds = (182, 20, 518, 400)
+    Visible = false
+    SchemeLabel: TLabel {
+      Bounds = (12, 20, 200, 20)
+      Caption = "색상 모드:"
+    }
+    SchemeCombo: TComboBox {
+      Bounds = (220, 16, 200, 24)
+      ReadOnly = true
+      Items = """
+        Windows 설정에 따름
+        밝게
+        어둡게
+        """
+    }
+  }
+  SecurityPage: TPanel {
+    Bounds = (182, 20, 518, 400)
+    Visible = false
+    ZoneCheck: TCheckBox {
+      Bounds = (16, 14, 486, 24)
+      Caption = "압축을 푼 파일에 Zone.Identifier 정보 복사"
+    }
+    ScanCheck: TCheckBox {
+      Bounds = (16, 42, 486, 24)
+      Caption = "압축을 풀기 전에 악성코드 검사"
+    }
+    PasswordsButton: TButton {
+      Bounds = (16, 78, 170, 28)
+      Caption = "암호 관리자..."
+      OnClick = PasswordsClick
+    }
+  }
+  AdvancedPage: TPanel {
+    Bounds = (182, 20, 518, 400)
+    Visible = false
+    RecycleCheck: TCheckBox {
+      Bounds = (16, 14, 486, 24)
+      Caption = "파일을 삭제할 때 휴지통 사용"
+    }
+    TempLabel: TLabel {
+      Bounds = (12, 54, 200, 20)
+      Caption = "임시 폴더:"
+    }
+    TempEdit: TEdit {
+      Bounds = (220, 50, 186, 24)
+    }
+    TempButton: TButton {
+      Bounds = (414, 48, 88, 28)
+      Caption = "찾아보기"
+      OnClick = TempClick
+    }
+  }
+  Footer: TPanel {
+    Bounds = (0, 0, 720, 52)
+    Align = alBottom
+    OkButton: TButton {
+      Bounds = (500, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "확인"
+      Default = true
+      Variant = bvPrimary
+      OnClick = OkClick
+    }
+    CancelButton: TButton {
+      Bounds = (604, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "취소"
+      Cancel = true
+      ModalResult = 2
+    }
+  }
+}

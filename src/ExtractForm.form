@@ -1,0 +1,106 @@
+format 1
+
+form ExtractWindow: TExtractWindow {
+  Caption = "압축 풀 폴더 선택"
+  Width = 560
+  Height = 348
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+  OnShow = WindowShow
+
+  FolderLabel: TLabel {
+    Bounds = (16, 16, 300, 20)
+    Caption = "대상 폴더(&D):"
+    FocusControl = FolderEdit
+  }
+  FolderEdit: TEdit {
+    Bounds = (20, 40, 408, 24)
+    TabOrder = 0
+  }
+  BrowseButton: TButton {
+    Bounds = (440, 38, 100, 28)
+    Caption = "찾아보기..."
+    TabOrder = 1
+    OnClick = BrowseClick
+  }
+  FilesTitle: TLabel {
+    Bounds = (16, 82, 300, 20)
+    Caption = "압축 풀 파일"
+    Style = "font-weight: 600"
+  }
+  AllRadio: TRadioButton {
+    Bounds = (20, 106, 200, 24)
+    Caption = "전체 파일(&L)"
+    GroupIndex = 1
+    Checked = true
+    TabOrder = 2
+  }
+  SelectedRadio: TRadioButton {
+    Bounds = (230, 106, 310, 24)
+    Caption = "선택된 파일(&S)"
+    GroupIndex = 1
+    TabOrder = 3
+  }
+  OwnFolderCheck: TCheckBox {
+    Bounds = (20, 134, 520, 24)
+    Caption = "대상 폴더 하위에 '압축 파일명' 폴더 생성 후 풀기(&E)"
+    TabOrder = 4
+  }
+  ConflictLabel: TLabel {
+    Bounds = (16, 172, 210, 20)
+    Caption = "같은 이름의 파일이 있으면(&W):"
+    FocusControl = ConflictCombo
+  }
+  ConflictCombo: TComboBox {
+    Bounds = (230, 168, 200, 24)
+    ReadOnly = true
+    Items = """
+      물어보기
+      건너뛰기
+      덮어쓰기
+      이름 변경
+      """
+    TabOrder = 5
+  }
+  AfterTitle: TLabel {
+    Bounds = (16, 208, 300, 20)
+    Caption = "압축 풀기 성공 후"
+    Style = "font-weight: 600"
+  }
+  OpenCheck: TCheckBox {
+    Bounds = (20, 232, 200, 24)
+    Caption = "대상 폴더 열기(&O)"
+    TabOrder = 6
+  }
+  DeleteCheck: TCheckBox {
+    Bounds = (230, 232, 310, 24)
+    Caption = "압축 파일 삭제(&R)"
+    TabOrder = 7
+  }
+  CloseCheck: TCheckBox {
+    Bounds = (20, 260, 300, 24)
+    Caption = "프로그램 종료(&X)"
+    TabOrder = 8
+  }
+  Footer: TPanel {
+    Bounds = (0, 0, 560, 52)
+    Align = alBottom
+    OkButton: TButton {
+      Bounds = (340, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "확인"
+      Default = true
+      Variant = bvPrimary
+      TabOrder = 9
+      OnClick = OkClick
+    }
+    CancelButton: TButton {
+      Bounds = (444, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "취소"
+      Cancel = true
+      ModalResult = 2
+      TabOrder = 10
+    }
+  }
+}

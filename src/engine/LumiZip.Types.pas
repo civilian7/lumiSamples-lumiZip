@@ -1,0 +1,422 @@
+unit LumiZip.Types;
+
+{ What every part of the engine shares: an archive's items, the state of a running job (progress, pause, cancel, the
+  questions it asks) and where extracted data goes. Nothing here knows the user interface: the windows and the command
+  line answer the questions through TJobState's events. }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.SyncObjs,
+  System.Generics.Collections;
+{$ENDREGION}
+
+type
+  EArchiveProblem = class(Exception);
+  { the password is missing or wrong }
+  EPasswordProblem = class(EArchiveProblem);
+  { the user stopped the job }
+  EJobCancelled = class(EArchiveProblem);
+
+  TItemKind = (ikFile, ikFolder, ikLink);
+
+  { one entry of an archive. Path: '/' between folders, none at the end }
+  TArchiveItem = class
+  public
+    Position: Integer;
+    Path: string;
+    Kind: TItemKind;
+    Size: Int64;          { -1: not known before it is read }
+    PackedSize: Int64;    { -1: the format does not tell }
+    Modified: TDateTime;  { local time, 0: none }
+    Crc: Cardinal;
+    HasCrc: Boolean;
+    Encrypted: Boolean;
+    Method: string;
+    Encryption: string;
+    Attributes: Cardinal;
+    Comment: string;
+    function Name: string;
+    function Folder: string;
+  end;
+
+  TArchiveItems = TArray<TArchiveItem>;
+
+  TConflictAction = (caAsk, caSkip, caOverwrite, caRename);
+
+  TConflictQuestion = record
+    ExistingPath: string;
+    ExistingSize: Int64;
+    ExistingModified: TDateTime;
+    ItemPath: string;
+    ItemSize: Int64;
+    ItemModified: TDateTime;
+    RenamedTo: string;
+  end;
+
+  { the answers; AForAll: the same for every later question of the job }
+  TConflictEvent = reference to function(const AQuestion: TConflictQuestion; out AForAll: Boolean): TConflictAction;
+  { False: the user gave none, the job stops. ARetry: the last one was wrong }
+  TPasswordEvent = reference to function(const AArchive: string; ARetry: Boolean; var APassword: string): Boolean;
+
+  { a running job, seen from both sides: the engine counts and checks, a window reads and commands }
+  TJobState = class
+  private
+    FLock: TCriticalSection;
+    FResume: TEvent;
+    FCancelled: Boolean;
+    FPaused: Boolean;
+    FDone: Int64;
+    FTotal: Int64;
+    FFiles: Integer;
+    FTitle: string;
+    FCurrent: string;
+    FProblems: TStringList;
+    FOnConflict: TConflictEvent;
+    FOnPassword: TPasswordEvent;
+    function GetCurrent: string;
+    procedure SetCurrent(const AValue: string);
+    function GetTitle: string;
+    procedure SetTitle(const AValue: string);
+    procedure SetPaused(AValue: Boolean);
+  public
+    constructor Create;
+    destructor Destroy; override;
+    { the engine's side: waits while paused, raises EJobCancelled once cancelled }
+    procedure Check;
+    procedure Advance(ABytes: Int64);
+    procedure Start(ATotal: Int64);
+    procedure FileDone;
+    procedure AddProblem(const AText: string);
+    { the window's side }
+    procedure Cancel;
+    function Problems: TArray<string>;
+    function ProblemCount: Integer;
+    function Percent: Integer;
+    property Cancelled: Boolean read FCancelled;
+    property Paused: Boolean read FPaused write SetPaused;
+    property Done: Int64 read FDone;
+    property Total: Int64 read FTotal;
+    property Files: Integer read FFiles;
+    property Title: string read GetTitle write SetTitle;
+    property Current: string read GetCurrent write SetCurrent;
+    property OnConflict: TConflictEvent read FOnConflict write FOnConflict;
+    property OnPassword: TPasswordEvent read FOnPassword write FOnPassword;
+  end;
+
+  { where extracted data goes. Called from several threads at once, each item by one }
+  TExtractSink = class abstract
+  public
+    { the stream to write the item to; nil: this item is not wanted }
+    function Open(AItem: TArchiveItem): TStream; virtual; abstract;
+    { AComplete False: it failed half way }
+    procedure Close(AItem: TArchiveItem; AStream: TStream; AComplete: Boolean); virtual; abstract;
+  end;
+
+  { an archive that is open for reading }
+  TArchive = class abstract
+  protected
+    FFileName: string;
+    FItems: TObjectList<TArchiveItem>;
+    FComment: string;
+    FPassword: string;
+    FCodePage: Integer;
+    FHasEncrypted: Boolean;
+    function GetFormatName: string; virtual; abstract;
+    function GetCanModify: Boolean; virtual;
+    procedure SetCodePage(AValue: Integer); virtual;
+  public
+    constructor Create(const AFileName: string);
+    destructor Destroy; override;
+    { AItems nil: every item. An item that fails is a problem of AState, the others go on }
+    procedure Extract(const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState); virtual; abstract;
+    { does the password open this archive (True too when it cannot be told without extracting) }
+    function PasswordFits(const APassword: string): Boolean; virtual;
+    { a password that fits, asking AState until there is one; no question when nothing is encrypted }
+    procedure NeedPassword(AState: TJobState; const AItems: TArchiveItems);
+    function PackedTotal: Int64;
+    function Find(const APath: string): TArchiveItem;
+    property FileName: string read FFileName;
+    property FormatName: string read GetFormatName;
+    property Items: TObjectList<TArchiveItem> read FItems;
+    property Comment: string read FComment;
+    property Password: string read FPassword write FPassword;
+    { the code page of names that do not say theirs; 0: found out from the names }
+    property CodePage: Integer read FCodePage write SetCodePage;
+    property CanModify: Boolean read GetCanModify;
+    property HasEncrypted: Boolean read FHasEncrypted;
+  end;
+
+{ '1.23MB' as Explorer rounds it }
+function SizeText(ABytes: Int64): string;
+{ an absolute path Windows takes beyond 260 characters }
+function LongPath(const APath: string): string;
+{ archive paths: '\' to '/', no './' in front, no '/' at the end }
+function NormalizeItemPath(const APath: string): string;
+
+implementation
+
+function SizeText(ABytes: Int64): string;
+const
+  Units: array[0..4] of string = ('B', 'KB', 'MB', 'GB', 'TB');
+begin
+  if ABytes < 0 then
+    Exit('');
+  if ABytes < 1024 then
+    Exit(IntToStr(ABytes) + 'B');
+
+  var Value: Double := ABytes;
+  var Step := 0;
+  while (Value >= 1024) and (Step < High(Units)) do
+  begin
+    Value := Value / 1024;
+    Inc(Step);
+  end;
+  var Digits := if Value >= 100 then 0 else if Value >= 10 then 1 else 2;
+  Result := FormatFloat(if Digits = 0 then '0' else if Digits = 1 then '0.0' else '0.00', Value) + Units[Step];
+end;
+
+function LongPath(const APath: string): string;
+begin
+  Result := APath;
+  if (Length(APath) < 240) or APath.StartsWith('\\?\') then
+    Exit;
+  Result := if APath.StartsWith('\\') then '\\?\UNC\' + Copy(APath, 3, MaxInt) else '\\?\' + APath;
+end;
+
+function NormalizeItemPath(const APath: string): string;
+begin
+  Result := StringReplace(APath, '\', '/', [rfReplaceAll]);
+  while Result.StartsWith('./') do
+    Delete(Result, 1, 2);
+  while Result.StartsWith('/') do
+    Delete(Result, 1, 1);
+  while Result.EndsWith('/') do
+    SetLength(Result, Length(Result) - 1);
+end;
+
+{ TArchiveItem }
+
+function TArchiveItem.Name: string;
+begin
+  Result := Copy(Path, Path.LastIndexOf('/') + 2, MaxInt);
+end;
+
+function TArchiveItem.Folder: string;
+begin
+  Result := Copy(Path, 1, Path.LastIndexOf('/'));
+end;
+
+{ TJobState }
+
+constructor TJobState.Create;
+begin
+  inherited Create;
+  FLock := TCriticalSection.Create;
+  FResume := TEvent.Create(nil, True, True, '');
+  FProblems := TStringList.Create;
+end;
+
+destructor TJobState.Destroy;
+begin
+  FProblems.Free;
+  FResume.Free;
+  FLock.Free;
+  inherited;
+end;
+
+procedure TJobState.Check;
+begin
+  if FPaused and not FCancelled then
+    FResume.WaitFor(INFINITE);
+  if FCancelled then
+    raise EJobCancelled.Create('사용자가 작업을 중지했습니다.');
+end;
+
+procedure TJobState.Advance(ABytes: Int64);
+begin
+  TInterlocked.Add(FDone, ABytes);
+  Check;
+end;
+
+procedure TJobState.Start(ATotal: Int64);
+begin
+  FTotal := ATotal;
+  TInterlocked.Exchange(FDone, 0);
+end;
+
+procedure TJobState.FileDone;
+begin
+  TInterlocked.Increment(FFiles);
+end;
+
+procedure TJobState.AddProblem(const AText: string);
+begin
+  FLock.Enter;
+  try
+    FProblems.Add(AText);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TJobState.Cancel;
+begin
+  FCancelled := True;
+  FResume.SetEvent;
+end;
+
+procedure TJobState.SetPaused(AValue: Boolean);
+begin
+  FPaused := AValue;
+  if AValue then
+    FResume.ResetEvent
+  else
+    FResume.SetEvent;
+end;
+
+function TJobState.Problems: TArray<string>;
+begin
+  FLock.Enter;
+  try
+    Result := FProblems.ToStringArray;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TJobState.ProblemCount: Integer;
+begin
+  FLock.Enter;
+  try
+    Result := FProblems.Count;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TJobState.Percent: Integer;
+begin
+  if FTotal <= 0 then
+    Exit(0);
+  Result := FDone * 100 div FTotal;
+  if Result > 100 then
+    Result := 100;
+end;
+
+function TJobState.GetCurrent: string;
+begin
+  FLock.Enter;
+  try
+    Result := FCurrent;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TJobState.SetCurrent(const AValue: string);
+begin
+  FLock.Enter;
+  try
+    FCurrent := AValue;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TJobState.GetTitle: string;
+begin
+  FLock.Enter;
+  try
+    Result := FTitle;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TJobState.SetTitle(const AValue: string);
+begin
+  FLock.Enter;
+  try
+    FTitle := AValue;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+{ TArchive }
+
+constructor TArchive.Create(const AFileName: string);
+begin
+  inherited Create;
+  FFileName := AFileName;
+  FItems := TObjectList<TArchiveItem>.Create(True);
+end;
+
+destructor TArchive.Destroy;
+begin
+  FItems.Free;
+  inherited;
+end;
+
+function TArchive.GetCanModify: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TArchive.SetCodePage(AValue: Integer);
+begin
+  FCodePage := AValue;
+end;
+
+function TArchive.PasswordFits(const APassword: string): Boolean;
+begin
+  Result := True;
+end;
+
+procedure TArchive.NeedPassword(AState: TJobState; const AItems: TArchiveItems);
+begin
+  if not FHasEncrypted then
+    Exit;
+  if AItems <> nil then
+  begin
+    var Needed := False;
+    for var Item in AItems do
+      Needed := Needed or Item.Encrypted;
+    if not Needed then
+      Exit;
+  end;
+
+  var Given := FPassword;
+  var Retry := Given <> '';
+  while (Given = '') or not PasswordFits(Given) do
+  begin
+    if not Assigned(AState.OnPassword) then
+      raise EPasswordProblem.Create(if Retry then '암호가 틀렸습니다.' else '암호가 필요합니다.');
+    if not AState.OnPassword(FFileName, Retry, Given) then
+      raise EJobCancelled.Create('암호를 입력하지 않아 작업을 중지했습니다.');
+    Retry := True;
+  end;
+  FPassword := Given;
+end;
+
+function TArchive.PackedTotal: Int64;
+begin
+  Result := 0;
+  for var Item in FItems do
+    if Item.PackedSize > 0 then
+      Inc(Result, Item.PackedSize);
+end;
+
+function TArchive.Find(const APath: string): TArchiveItem;
+begin
+  for var Item in FItems do
+    if SameText(Item.Path, APath) then
+      Exit(Item);
+  Result := nil;
+end;
+
+end.

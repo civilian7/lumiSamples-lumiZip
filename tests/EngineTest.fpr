@@ -1,0 +1,140 @@
+program EngineTest;
+
+{ The engine without a window, for run.py: makes, lists, extracts, tests, changes and repairs archives with the options
+  given, so that other programs' archives and ours can be checked against each other. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Diagnostics,
+  System.Generics.Collections,
+  LumiZip.Types,
+  LumiZip.Zip,
+  LumiZip.Engine;
+{$ENDREGION}
+
+function Option(const AName, ADefault: string): string;
+begin
+  Result := ADefault;
+  for var I := 1 to ParamCount do
+    if ParamStr(I).StartsWith('--' + AName + '=') then
+      Result := Copy(ParamStr(I), Length(AName) + 4, MaxInt);
+end;
+
+function Arguments: TArray<string>;
+begin
+  Result := nil;
+  for var I := 2 to ParamCount do
+    if not ParamStr(I).StartsWith('--') then
+      Result := Result + [ParamStr(I)];
+end;
+
+procedure Run(AState: TJobState);
+begin
+  var Command := ParamStr(1);
+  var Given := Arguments;
+  var Password := Option('password', '');
+  if Command = 'create' then
+  begin
+    var Options := TCreateOptions.Standard(ExpandFileName(Given[0]));
+    if Option('zstd', '0') = '1' then
+      Options.Kind := akZipZstd;
+    Options.Password := Password;
+    Options.Level := StrToInt(Option('level', '5'));
+    Options.VolumeSize := StrToInt64(Option('volume', '0'));
+    Options.Comment := Option('comment', '');
+    Options.Utf8Names := Option('utf8', '1') = '1';
+    Options.Threads := StrToInt(Option('threads', IntToStr(Options.Threads)));
+    Options.TestAfter := Option('test', '0') = '1';
+    CreateArchive(Options, CollectSources(Copy(Given, 1, MaxInt), '', [], Option('root', '1') = '1'), AState);
+    Exit;
+  end;
+  if Command = 'repair' then
+  begin
+    WriteLn('saved ', RepairZip(Given[0], Given[1], AState));
+    Exit;
+  end;
+
+  var Archive := OpenArchive(Given[0], StrToInt(Option('page', '0')), AState);
+  try
+    Archive.Password := Password;
+    if Command = 'list' then
+    begin
+      WriteLn('format=', Archive.FormatName, ' comment=', Archive.Comment);
+      for var Item in Archive.Items do
+        WriteLn(Item.Path, '|', Ord(Item.Kind), '|', Item.Size, '|', FormatDateTime('yyyy-mm-dd hh:nn:ss', Item.Modified),
+          '|', Item.Method, '|', Item.Encryption);
+    end
+    else if Command = 'extract' then
+    begin
+      var Sink := TDiskSink.Create(Given[1], '', caOverwrite, Archive.FileName, AState);
+      try
+        ExtractItems(Archive, nil, Sink, AState);
+      finally
+        Sink.Free;
+      end;
+    end
+    else if Command = 'test' then
+    begin
+      var Sink := TTestSink.Create;
+      try
+        ExtractItems(Archive, nil, Sink, AState);
+      finally
+        Sink.Free;
+      end;
+    end
+    else if Command = 'modify' then
+    begin
+      var Changes := Default(TZipChanges);
+      Changes.Rename := TDictionary<TArchiveItem, string>.Create;
+      try
+        if Option('delete', '') <> '' then
+          Changes.Delete := WithContents(Archive, [Archive.Find(Option('delete', ''))]);
+        if Option('rename', '') <> '' then
+          Changes.Rename.Add(Archive.Find(Option('rename', '')), Option('to', ''));
+        if Length(Given) > 1 then
+          Changes.Add := CollectSources(Copy(Given, 1, MaxInt), Option('into', ''), []);
+        Changes.SetComment := Option('comment', '') <> '';
+        Changes.Comment := Option('comment', '');
+        var Zip := TZipArchive(Archive);
+        Archive := nil;
+        var Options := TZipOptions.Standard;
+        Options.Password := Password;
+        ModifyZip(Zip, Changes, Options, AState);
+      finally
+        Changes.Rename.Free;
+      end;
+    end;
+  finally
+    Archive.Free;
+  end;
+end;
+
+begin
+  SetTextCodePage(Output, 65001);
+  ExitCode := 0;
+  var State := TJobState.Create;
+  try
+    var Watch := TStopwatch.StartNew;
+    try
+      Run(State);
+    except
+      on Problem: Exception do
+      begin
+        WriteLn('ERROR ', Problem.ClassName, ' ', Problem.Message);
+        ExitCode := 2;
+      end;
+    end;
+    for var Text in State.Problems do
+    begin
+      WriteLn('PROBLEM ', Text);
+      ExitCode := 1;
+    end;
+    WriteLn('ms=', Watch.ElapsedMilliseconds);
+  finally
+    State.Free;
+  end;
+end.

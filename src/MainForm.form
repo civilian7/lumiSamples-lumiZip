@@ -1,0 +1,745 @@
+format 1
+
+form MainWindow: TMainWindow {
+  Caption = "lumiZip"
+  Width = 1120
+  Height = 660
+  RememberState = true
+  OnCreate = WindowCreate
+  OnClose = WindowClose
+  OnActivate = WindowActivate
+  OnDropFiles = WindowDropFiles
+
+  CommandBar: TToolBar {
+    Bounds = (0, 0, 1116, 44)
+    Align = alTop
+    BottomLine = true
+    Indent = 4
+    ItemPadding = 10
+    Items = [
+      {
+        Name = "extract"
+        Caption = "압축 풀기"
+        IconName = "export"
+        ItemType = tisDropdown
+        DisplayStyle = dsIconAndText
+        SubItems = [
+          {
+            Caption = "여기에 풀기"
+            OnClick = ExtractHereClick
+          }
+          {
+            Caption = "폴더에 풀기"
+            OnClick = ExtractNamedClick
+          }
+          {
+            IsSeparator = true
+          }
+          {
+            Caption = "다른 위치에 풀기..."
+            OnClick = ExtractExecute
+          }
+        ]
+      }
+      {
+        ItemType = tisSeparator
+      }
+      {
+        Name = "add"
+        Caption = "추가"
+        IconName = "add"
+        DisplayStyle = dsIconAndText
+        OnClick = AddFilesExecute
+      }
+      {
+        Name = "delete"
+        Caption = "삭제"
+        IconName = "trash"
+        DisplayStyle = dsIconAndText
+        OnClick = DeleteFilesExecute
+      }
+      {
+        Name = "test"
+        Caption = "테스트"
+        IconName = "check"
+        DisplayStyle = dsIconAndText
+        OnClick = TestExecute
+      }
+      {
+        Name = "spring"
+        ItemType = tisSpacer
+      }
+      {
+        Name = "details"
+        Hint = "세부 정보"
+        IconName = "info"
+        ItemType = tisToggle
+        OnClick = ShowDetailsExecute
+      }
+      {
+        Name = "more"
+        Hint = "메뉴"
+        IconName = "more-horizontal"
+        OnClick = MoreClick
+      }
+    ]
+    SearchEdit: TEdit {
+      Bounds = (792, 9, 224, 24)
+      Placeholder = "찾기"
+      OnChange = SearchChange
+      OnKeyDown = SearchKeyDown
+    }
+  }
+  PathBar: TPanel {
+    Bounds = (0, 54, 1116, 34)
+    Align = alTop
+    UpButton: TButton {
+      Bounds = (0, 3, 28, 28)
+      IconName = "arrow-up"
+      Display = bdIcon
+      Style = "padding: 0px"
+      Variant = bvGhost
+      OnClick = GoUpExecute
+    }
+  }
+  StatusBar: TStatusBar {
+    Panels = [
+      {
+        Name = "items"
+        AutoWidth = true
+      }
+      {
+        Name = "total"
+        AutoSizeToText = true
+        PanelAlign = spaRight
+      }
+    ]
+  }
+  StartPanel: TPanel {
+    Align = alClient
+    OnResize = StartResize
+    StartBox: TPanel {
+      Bounds = (178, 60, 760, 460)
+      StartOpen: TButton {
+        Bounds = (0, 0, 374, 56)
+        Caption = "압축 파일 열기"
+        IconName = "folder-open"
+        Display = bdIconText
+        Variant = bvPrimary
+        OnClick = OpenExecute
+      }
+      StartNew: TButton {
+        Bounds = (386, 0, 374, 56)
+        Caption = "새로 압축"
+        IconName = "file-new"
+        Display = bdIconText
+        OnClick = NewExecute
+      }
+      StartRepair: TButton {
+        Bounds = (0, 68, 184, 32)
+        Caption = "압축 파일 복구"
+        IconName = "rotate-left"
+        Display = bdIconText
+        Variant = bvGhost
+        OnClick = RepairExecute
+      }
+      StartChecksum: TButton {
+        Bounds = (192, 68, 184, 32)
+        Caption = "체크섬"
+        IconName = "check-outline"
+        Display = bdIconText
+        Variant = bvGhost
+        OnClick = ChecksumExecute
+      }
+      StartPasswords: TButton {
+        Bounds = (384, 68, 184, 32)
+        Caption = "암호 관리자"
+        IconName = "key"
+        Display = bdIconText
+        Variant = bvGhost
+        OnClick = PasswordsExecute
+      }
+      StartOptions: TButton {
+        Bounds = (576, 68, 184, 32)
+        Caption = "환경 설정"
+        IconName = "settings"
+        Display = bdIconText
+        Variant = bvGhost
+        OnClick = OptionsExecute
+      }
+      RecentLabel: TLabel {
+        Bounds = (-4, 128, 300, 22)
+        Caption = "최근 파일"
+        Style = "font-size: 15px"
+      }
+      RecentList: TListView {
+        Bounds = (0, 158, 760, 286)
+        PopupMenu = RecentMenu
+        Columns = [
+          {
+            Caption = "이름"
+            Width = 220
+          }
+          {
+            Caption = "위치"
+            Width = 310
+          }
+          {
+            Caption = "크기"
+            Width = 80
+            Alignment = taRightJustify
+          }
+          {
+            Caption = "수정한 날짜"
+            Width = 130
+          }
+        ]
+        OnDrawCell = RecentDrawCell
+        OnItemDblClick = RecentDblClick
+        OnKeyDown = RecentKeyDown
+        OnMouseDown = RecentMouseDown
+      }
+    }
+    StartMore: TButton {
+      Bounds = (1072, 8, 32, 32)
+      Hint = "메뉴"
+      IconName = "more-horizontal"
+      Display = bdIcon
+      Style = "padding: 0px"
+      Variant = bvGhost
+      OnClick = MoreClick
+    }
+  }
+  WorkPanel: TPanel {
+    Align = alClient
+    Visible = false
+    Tree: TTreeView {
+      Bounds = (0, 0, 200, 400)
+      Align = alLeft
+      OnNodeSelected = TreeSelected
+    }
+    TreeSplitter: TSplitter {
+      Bounds = (200, 0, 5, 400)
+      Align = alLeft
+      LinkedControl = Tree
+    }
+    DetailsPanel: TPanel {
+      Bounds = (640, 0, 300, 500)
+      Align = alRight
+      OnResize = DetailsResize
+      DetailName: TLabel {
+        AutoSize = false
+        Bounds = (12, 176, 228, 22)
+        Style = "font-size: 15px"
+      }
+      Key1: TLabel {
+        Bounds = (12, 214, 74, 20)
+        Style = "color: token(text.secondary)"
+      }
+      Value1: TLabel {
+        Bounds = (88, 214, 150, 20)
+      }
+      Key2: TLabel {
+        Bounds = (12, 238, 74, 20)
+        Style = "color: token(text.secondary)"
+      }
+      Value2: TLabel {
+        Bounds = (88, 238, 150, 20)
+      }
+      Key3: TLabel {
+        Bounds = (12, 262, 74, 20)
+        Style = "color: token(text.secondary)"
+      }
+      Value3: TLabel {
+        Bounds = (88, 262, 150, 20)
+      }
+      Key4: TLabel {
+        Bounds = (12, 286, 74, 20)
+        Style = "color: token(text.secondary)"
+      }
+      Value4: TLabel {
+        Bounds = (88, 286, 150, 20)
+      }
+      Key5: TLabel {
+        Bounds = (12, 310, 74, 20)
+        Style = "color: token(text.secondary)"
+      }
+      Value5: TLabel {
+        Bounds = (88, 310, 150, 20)
+      }
+      Key6: TLabel {
+        Bounds = (12, 334, 74, 20)
+        Style = "color: token(text.secondary)"
+      }
+      Value6: TLabel {
+        Bounds = (88, 334, 150, 20)
+      }
+      Key7: TLabel {
+        Bounds = (12, 358, 74, 20)
+        Style = "color: token(text.secondary)"
+      }
+      Value7: TLabel {
+        Bounds = (88, 358, 150, 20)
+      }
+      Key8: TLabel {
+        Bounds = (12, 382, 74, 20)
+        Style = "color: token(text.secondary)"
+      }
+      Value8: TLabel {
+        Bounds = (88, 382, 150, 20)
+      }
+      CommentMemo: TMemo {
+        Bounds = (16, 420, 224, 80)
+        ReadOnly = true
+        ScrollBars = ssVertical
+      }
+    }
+    DetailsSplitter: TSplitter {
+      Bounds = (635, 0, 5, 500)
+      Align = alRight
+      LinkedControl = DetailsPanel
+    }
+    List: TListView {
+      Align = alClient
+      MultiSelect = true
+      PopupMenu = ListMenu
+      EmptyText = "파일이 없습니다."
+      OnSelect = ListSelect
+      OnDrawCell = ListDrawCell
+      OnItemDblClick = ListDblClick
+      OnKeyDown = ListKeyDown
+      OnMouseDown = ListMouseDown
+      OnMouseMove = ListMouseMove
+      OnMouseUp = ListMouseUp
+    }
+  }
+  SearchTimer: TTimer {
+    Enabled = false
+    Interval = 200
+    OnTimer = SearchTick
+  }
+  ListMenu: TPopupMenu {
+    Items = [
+      {
+        Name = "openItem"
+        Caption = "열기(&O)"
+        OnClick = OpenItemClick
+      }
+      {
+        Name = "extractItem"
+        Caption = "선택 항목 풀기(&E)"
+        OnClick = ExtractNowExecute
+      }
+      {
+        Action = ActView
+      }
+      {
+        Action = ActExtract
+      }
+      {
+        Caption = "-"
+      }
+      {
+        Action = ActCopy
+      }
+      {
+        Action = ActCopyPath
+      }
+      {
+        Caption = "-"
+      }
+      {
+        Action = ActRename
+      }
+      {
+        Action = ActDeleteFiles
+      }
+      {
+        Caption = "-"
+      }
+      {
+        Action = ActAddFiles
+      }
+      {
+        Action = ActPaste
+      }
+    ]
+  }
+  RecentMenu: TPopupMenu {
+    Items = [
+      {
+        Caption = "열기(&O)"
+        OnClick = RecentOpenClick
+      }
+      {
+        Caption = "폴더 열기(&F)"
+        OnClick = RecentFolderClick
+      }
+      {
+        Caption = "-"
+      }
+      {
+        Caption = "목록에서 제거(&R)"
+        OnClick = RecentRemoveClick
+      }
+    ]
+  }
+  MoreMenu: TPopupMenu {
+    Items = [
+      {
+        Action = ActOpen
+      }
+      {
+        Action = ActNew
+      }
+      {
+        Name = "recent"
+        Caption = "최근 파일(&R)"
+        Items = [
+          {
+            Caption = "-"
+          }
+        ]
+      }
+      {
+        Action = ActNewWindow
+      }
+      {
+        Action = ActNewAdmin
+      }
+      {
+        Caption = "-"
+      }
+      {
+        Caption = "압축 파일(&F)"
+        Items = [
+          {
+            Action = ActTest
+          }
+          {
+            Action = ActScan
+          }
+          {
+            Action = ActChecksum
+          }
+          {
+            Action = ActRepair
+          }
+          {
+            Caption = "-"
+          }
+          {
+            Action = ActEditComment
+          }
+          {
+            Name = "pages"
+            Caption = "파일 이름 문자 집합"
+            Items = [
+              {
+                Caption = "-"
+              }
+            ]
+          }
+          {
+            Caption = "-"
+          }
+          {
+            Action = ActShowFolder
+          }
+          {
+            Action = ActSaveAs
+          }
+          {
+            Action = ActCloseArchive
+          }
+          {
+            Caption = "-"
+          }
+          {
+            Action = ActDeleteArchive
+          }
+          {
+            Action = ActEraseArchive
+          }
+        ]
+      }
+      {
+        Caption = "편집(&E)"
+        Items = [
+          {
+            Action = ActAddFiles
+          }
+          {
+            Action = ActAddFolder
+          }
+          {
+            Action = ActDeleteFiles
+          }
+          {
+            Action = ActRename
+          }
+          {
+            Caption = "-"
+          }
+          {
+            Action = ActCopy
+          }
+          {
+            Action = ActPaste
+          }
+          {
+            Action = ActCopyPath
+          }
+          {
+            Action = ActSelectAll
+          }
+        ]
+      }
+      {
+        Caption = "보기(&V)"
+        Items = [
+          {
+            Action = ActViewReport
+          }
+          {
+            Action = ActViewList
+          }
+          {
+            Action = ActViewSmallIcon
+          }
+          {
+            Action = ActViewLargeIcon
+          }
+          {
+            Action = ActColumns
+          }
+          {
+            Caption = "-"
+          }
+          {
+            Action = ActShowTree
+          }
+          {
+            Action = ActShowDetails
+          }
+          {
+            Action = ActShowStatus
+          }
+          {
+            Caption = "-"
+          }
+          {
+            Action = ActOnTop
+          }
+        ]
+      }
+      {
+        Caption = "-"
+      }
+      {
+        Action = ActPasswords
+      }
+      {
+        Action = ActOptions
+      }
+      {
+        Action = ActAbout
+      }
+      {
+        Caption = "-"
+      }
+      {
+        Action = ActExit
+      }
+    ]
+  }
+  Actions: TActionList {
+    OnUpdate = ActionsUpdate
+    ActOpen: TAction {
+      Caption = "압축 파일 열기(&O)..."
+      ShortCut = 16463
+      OnExecute = OpenExecute
+    }
+    ActCloseArchive: TAction {
+      Caption = "압축 파일 닫기(&W)"
+      ShortCut = 115
+      OnExecute = CloseArchiveExecute
+    }
+    ActNew: TAction {
+      Caption = "새로 압축(&N)..."
+      ShortCut = 16462
+      OnExecute = NewExecute
+    }
+    ActNewWindow: TAction {
+      Caption = "새 창(&I)"
+      ShortCut = 24654
+      OnExecute = NewWindowExecute
+    }
+    ActNewAdmin: TAction {
+      Caption = "새 창 (관리자 권한)"
+      ShortCut = 49230
+      OnExecute = NewAdminExecute
+    }
+    ActSaveAs: TAction {
+      Caption = "다른 이름으로 저장(&A)..."
+      ShortCut = 24659
+      OnExecute = SaveAsExecute
+    }
+    ActDeleteArchive: TAction {
+      Caption = "압축 파일 삭제"
+      ShortCut = 16430
+      OnExecute = DeleteArchiveExecute
+    }
+    ActEraseArchive: TAction {
+      Caption = "압축 파일 완전 삭제"
+      ShortCut = 24622
+      OnExecute = EraseArchiveExecute
+    }
+    ActShowFolder: TAction {
+      Caption = "탐색기에서 보기(&L)"
+      OnExecute = ShowFolderExecute
+    }
+    ActTest: TAction {
+      Caption = "테스트(&T)"
+      ShortCut = 16468
+      OnExecute = TestExecute
+    }
+    ActScan: TAction {
+      Caption = "악성코드 검사(&M)"
+      ShortCut = 16457
+      OnExecute = ScanExecute
+    }
+    ActExtractNow: TAction {
+      Caption = "압축 풀기"
+      ShortCut = 16453
+      OnExecute = ExtractNowExecute
+    }
+    ActExtract: TAction {
+      Caption = "다른 위치에 풀기(&E)..."
+      ShortCut = 24645
+      OnExecute = ExtractExecute
+    }
+    ActExit: TAction {
+      Caption = "종료(&X)"
+      ShortCut = 16471
+      OnExecute = ExitExecute
+    }
+    ActRename: TAction {
+      Caption = "이름 바꾸기(&R)..."
+      ShortCut = 113
+      OnExecute = RenameExecute
+    }
+    ActAddFiles: TAction {
+      Caption = "파일 추가(&A)..."
+      ShortCut = 45
+      OnExecute = AddFilesExecute
+    }
+    ActAddFolder: TAction {
+      Caption = "폴더 추가(&F)..."
+      OnExecute = AddFolderExecute
+    }
+    ActDeleteFiles: TAction {
+      Caption = "삭제(&D)"
+      ShortCut = 46
+      OnExecute = DeleteFilesExecute
+    }
+    ActEditComment: TAction {
+      Caption = "설명 편집(&C)..."
+      OnExecute = EditCommentExecute
+    }
+    ActCopy: TAction {
+      Caption = "복사(&C)"
+      ShortCut = 16451
+      OnExecute = CopyExecute
+    }
+    ActPaste: TAction {
+      Caption = "붙여 넣기(&V)"
+      ShortCut = 16470
+      OnExecute = PasteExecute
+    }
+    ActCopyPath: TAction {
+      Caption = "경로 복사(&P)"
+      ShortCut = 24643
+      OnExecute = CopyPathExecute
+    }
+    ActSelectAll: TAction {
+      Caption = "모두 선택(&S)"
+      ShortCut = 16449
+      OnExecute = SelectAllExecute
+    }
+    ActFind: TAction {
+      Caption = "찾기(&F)"
+      ShortCut = 16454
+      OnExecute = FindExecute
+    }
+    ActGoUp: TAction {
+      Caption = "상위 폴더(&U)"
+      ShortCut = 32806
+      OnExecute = GoUpExecute
+    }
+    ActOptions: TAction {
+      Caption = "환경 설정(&O)..."
+      ShortCut = 116
+      OnExecute = OptionsExecute
+    }
+    ActPasswords: TAction {
+      Caption = "암호 관리자(&P)..."
+      OnExecute = PasswordsExecute
+    }
+    ActShowTree: TAction {
+      Caption = "폴더 트리(&T)"
+      ShortCut = 118
+      OnExecute = ShowTreeExecute
+    }
+    ActShowDetails: TAction {
+      Caption = "세부 정보 창(&D)"
+      ShortCut = 119
+      OnExecute = ShowDetailsExecute
+    }
+    ActShowStatus: TAction {
+      Caption = "상태 표시줄(&B)"
+      OnExecute = ShowStatusExecute
+    }
+    ActViewLargeIcon: TAction {
+      Caption = "큰 아이콘"
+      OnExecute = ViewLargeIconExecute
+    }
+    ActViewSmallIcon: TAction {
+      Caption = "작은 아이콘"
+      OnExecute = ViewSmallIconExecute
+    }
+    ActViewList: TAction {
+      Caption = "간단히"
+      OnExecute = ViewListExecute
+    }
+    ActViewReport: TAction {
+      Caption = "자세히"
+      OnExecute = ViewReportExecute
+    }
+    ActColumns: TAction {
+      Caption = "열 설정(&N)..."
+      OnExecute = ColumnsExecute
+    }
+    ActOnTop: TAction {
+      Caption = "항상 위에 표시(&A)"
+      OnExecute = OnTopExecute
+    }
+    ActRepair: TAction {
+      Caption = "손상된 압축 파일 복구(&R)..."
+      OnExecute = RepairExecute
+    }
+    ActChecksum: TAction {
+      Caption = "체크섬(&K)..."
+      OnExecute = ChecksumExecute
+    }
+    ActAbout: TAction {
+      Caption = "lumiZip 정보(&A)"
+      ShortCut = 112
+      OnExecute = AboutExecute
+    }
+    ActView: TAction {
+      Caption = "크게 보기(&W)..."
+      OnExecute = ViewExecute
+    }
+  }
+}

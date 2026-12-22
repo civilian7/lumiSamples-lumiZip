@@ -1,0 +1,164 @@
+format 1
+
+form CompressWindow: TCompressWindow {
+  Caption = "새로 압축"
+  Width = 720
+  Height = 640
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+  OnShow = WindowShow
+  OnDropFiles = WindowDropFiles
+
+  List: TListView {
+    Bounds = (20, 20, 552, 200)
+    MultiSelect = true
+    Columns = [
+      {
+        Caption = "이름"
+        Width = 190
+      }
+      {
+        Caption = "파일 크기"
+        Width = 100
+        Alignment = taRightJustify
+      }
+      {
+        Caption = "경로"
+        Width = 240
+      }
+    ]
+    TabOrder = 0
+    OnSelect = ListSelect
+  }
+  AddFilesButton: TButton {
+    Bounds = (584, 20, 116, 28)
+    Caption = "파일 추가(&A)..."
+    TabOrder = 1
+    OnClick = AddFilesClick
+  }
+  AddFolderButton: TButton {
+    Bounds = (584, 54, 116, 28)
+    Caption = "폴더 추가(&F)..."
+    TabOrder = 2
+    OnClick = AddFolderClick
+  }
+  RemoveButton: TButton {
+    Bounds = (584, 88, 116, 28)
+    Caption = "제거(&D)"
+    TabOrder = 3
+    OnClick = RemoveClick
+  }
+  TotalLabel: TLabel {
+    Bounds = (16, 226, 556, 20)
+  }
+  NameLabel: TLabel {
+    Bounds = (16, 264, 100, 20)
+    Caption = "파일 이름(&N):"
+    FocusControl = NameEdit
+  }
+  NameEdit: TEdit {
+    Bounds = (120, 260, 452, 24)
+    TabOrder = 4
+  }
+  BrowseButton: TButton {
+    Bounds = (584, 258, 116, 28)
+    Caption = "찾아보기..."
+    TabOrder = 5
+    OnClick = BrowseClick
+  }
+  FormatLabel: TLabel {
+    Bounds = (16, 300, 100, 20)
+    Caption = "압축 형식(&M):"
+    FocusControl = FormatCombo
+  }
+  FormatCombo: TComboBox {
+    Bounds = (120, 296, 180, 24)
+    ReadOnly = true
+    TabOrder = 6
+    OnChange = FormatChange
+  }
+  PasswordButton: TButton {
+    Bounds = (312, 294, 130, 28)
+    Caption = "암호 설정(&P)..."
+    TabOrder = 7
+    OnClick = PasswordClick
+  }
+  PasswordState: TLabel {
+    Bounds = (450, 300, 250, 20)
+  }
+  AdvancedButton: TButton {
+    Bounds = (16, 364, 84, 28)
+    Caption = "고급 옵션"
+    Style = "padding: 0px"
+    IconName = "chevron-down"
+    Display = bdIconText
+    Variant = bvGhost
+    OnClick = AdvancedClick
+  }
+  VolumeLabel: TLabel {
+    Bounds = (16, 408, 100, 20)
+    Caption = "분할 압축(&V):"
+    FocusControl = VolumeCombo
+  }
+  VolumeCombo: TComboBox {
+    Bounds = (120, 404, 180, 24)
+    TabOrder = 8
+  }
+  LevelLabel: TLabel {
+    Bounds = (16, 336, 100, 20)
+    Caption = "압축 수준(&L):"
+    FocusControl = LevelCombo
+  }
+  LevelCombo: TComboBox {
+    Bounds = (120, 332, 180, 24)
+    ReadOnly = true
+    TabOrder = 9
+  }
+  ExcludeLabel: TLabel {
+    Bounds = (16, 444, 100, 20)
+    Caption = "제외할 파일(&X):"
+    FocusControl = ExcludeEdit
+  }
+  ExcludeEdit: TEdit {
+    Bounds = (120, 440, 452, 24)
+    Placeholder = "*.tmp;Thumbs.db"
+    TabOrder = 10
+  }
+  TestCheck: TCheckBox {
+    Bounds = (20, 474, 150, 24)
+    Caption = "압축 후 테스트(&T)"
+    TabOrder = 11
+  }
+  DeleteCheck: TCheckBox {
+    Bounds = (180, 474, 200, 24)
+    Caption = "압축 후 원본 파일 삭제(&E)"
+    TabOrder = 12
+  }
+  EachCheck: TCheckBox {
+    Bounds = (390, 474, 310, 24)
+    Caption = "각각 파일명/폴더명으로 압축하기(&S)"
+    TabOrder = 13
+    OnClick = EachClick
+  }
+  Footer: TPanel {
+    Bounds = (0, 0, 720, 52)
+    Align = alBottom
+    StartButton: TButton {
+      Bounds = (460, 10, 116, 30)
+      Anchors = [akTop, akRight]
+      Caption = "압축 시작"
+      Default = true
+      Variant = bvPrimary
+      TabOrder = 14
+      OnClick = StartClick
+    }
+    CancelButton: TButton {
+      Bounds = (584, 10, 116, 30)
+      Anchors = [akTop, akRight]
+      Caption = "취소"
+      Cancel = true
+      ModalResult = 2
+      TabOrder = 15
+    }
+  }
+}

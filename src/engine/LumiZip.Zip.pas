@@ -1,0 +1,1865 @@
+unit LumiZip.Zip;
+
+{ ZIP, read and written here: ZIP64, split volumes, AES-256, names in old code pages, deflate on every core, extracting
+  on every core, and changes (add, delete, rename, comment) that copy what stays without compressing it again. }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.SyncObjs,
+  System.Generics.Collections,
+  LumiZip.Types,
+  LumiZip.Volumes,
+  LumiZip.Crypto,
+  LumiZip.Deflate;
+{$ENDREGION}
+
+type
+  { a file or folder to put into an archive }
+  TSourceEntry = record
+    FullPath: string;
+    ItemPath: string;
+    Folder: Boolean;
+    Size: Int64;
+    Modified: TDateTime;
+    Attributes: Cardinal;
+  end;
+
+  TSourceEntries = TArray<TSourceEntry>;
+
+  TZipItem = class(TArchiveItem)
+  public
+    MadeBy: Word;
+    Flags: Word;
+    { as stored: 99 = AES, then DataMethod is the real one }
+    StoredMethod: Word;
+    DataMethod: Word;
+    DosTime: Cardinal;
+    AesStrength: Byte;
+    AesVersion: Word;
+    { from the start of all volumes together }
+    HeaderOffset: Int64;
+    RawName: TBytes;
+    RawComment: TBytes;
+    { the central record's extra fields but ZIP64's }
+    Extra: TBytes;
+  end;
+
+  TZipArchive = class(TArchive)
+  private
+    FStream: TVolumeReader;
+    FRawComment: TBytes;
+    FNamePage: Integer;
+    FPrefixed: Boolean;
+    FWhole: TCriticalSection;
+    procedure ReadDirectory;
+    procedure NameItems;
+    procedure ExtractFrom(AStream: TStream; AItem: TZipItem; ASink: TExtractSink; AState: TJobState);
+  protected
+    function GetFormatName: string; override;
+    function GetCanModify: Boolean; override;
+    procedure SetCodePage(AValue: Integer); override;
+  public
+    constructor Create(const AFileName: string; ACodePage: Integer = 0);
+    destructor Destroy; override;
+    { does the file end like a ZIP (a program with one behind it too) }
+    class function Recognize(const AFileName: string): Boolean; static;
+    procedure Extract(const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState); override;
+    function PasswordFits(const APassword: string): Boolean; override;
+    { the page the names were read with }
+    property NamePage: Integer read FNamePage;
+    property Prefixed: Boolean read FPrefixed;
+    property Stream: TVolumeReader read FStream;
+  end;
+
+  TZipOptions = record
+    Level: Integer;             { 0 stores, 1 .. 9 }
+    Password: string;
+    Threads: Integer;
+    { names as UTF-8; else in the system's code page, where they fit }
+    Utf8Names: Boolean;
+    { files of compressed kinds (jpg, mp4, zip ...) are stored }
+    StoreCompressed: Boolean;
+    { method 93: much faster both ways, but Explorer and older programs do not know it }
+    Zstandard: Boolean;
+    class function Standard: TZipOptions; static;
+  end;
+
+  TZipWriter = class
+  private type
+    TEntry = class
+      Name: TBytes;
+      Flags: Word;
+      Method: Word;
+      StoredMethod: Word;
+      MadeBy: Word;
+      DosTime: Cardinal;
+      UnixTime: Int64;
+      Crc: Cardinal;
+      Size: Int64;
+      PackedSize: Int64;
+      Zip64: Boolean;
+      Attributes: Cardinal;
+      Extra: TBytes;
+      Comment: TBytes;
+      Disk: Integer;
+      DiskOffset: Int64;
+      HeaderPosition: Int64;
+      { while its data is read }
+      Aes: TZipAes;
+      Expected: Int64;
+      SourcePath: string;
+      { of a large file: blocks in a segment, and the packed size of each segment }
+      SegmentBlocks: Integer;
+      BlockCount: Integer;
+      Segments: TArray<Cardinal>;
+      destructor Destroy; override;
+    end;
+  private
+    FOutput: TVolumeWriter;
+    FOptions: TZipOptions;
+    FEntries: TObjectList<TEntry>;
+    FBlocks: TQueue<TDeflateBlock>;
+    FPool: TDeflatePool;
+    FComment: string;
+    procedure WriteLocalHeader(AEntry: TEntry; ASizesKnown: Boolean);
+    procedure PatchLocalHeader(AEntry: TEntry);
+    procedure WriteDescriptor(AEntry: TEntry);
+    procedure WriteOldestBlock(AState: TJobState);
+    function NewEntry(const ASource: TSourceEntry): TEntry;
+  public
+    constructor Create(AOutput: TVolumeWriter; const AOptions: TZipOptions);
+    destructor Destroy; override;
+    { a program in front of the archive that opens itself }
+    procedure WriteStub(const AProgram: string);
+    procedure AddFiles(const ASources: TSourceEntries; AState: TJobState);
+    procedure CopyItem(ASource: TStream; AItem: TZipItem; const ANewPath: string; AState: TJobState);
+    procedure Finish;
+    property Comment: string read FComment write FComment;
+  end;
+
+  { what to change in an archive }
+  TZipChanges = record
+    Delete: TArchiveItems;
+    { item -> new path }
+    Rename: TDictionary<TArchiveItem, string>;
+    Add: TSourceEntries;
+    SetComment: Boolean;
+    Comment: string;
+  end;
+
+{ writes the archive again beside itself and puts it in its place at the end; AArchive is closed (freed) by it }
+procedure ModifyZip(AArchive: TZipArchive; const AChanges: TZipChanges; const AOptions: TZipOptions; AState: TJobState);
+{ looks for files in a damaged ZIP and writes those that are whole to a new one; the number of files saved }
+function RepairZip(const ADamaged, ARepaired: string; AState: TJobState): Integer;
+
+function IsCompressedKind(const AFileName: string): Boolean;
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.Math,
+  System.DateUtils,
+  System.StrUtils,
+  System.ZLib,
+  Winapi.Windows,
+  LumiZip.Codec,
+  LumiZip.Segments;
+{$ENDREGION}
+
+const
+  LocalSignature = $04034B50;
+  CentralSignature = $02014B50;
+  EndSignature = $06054B50;
+  End64Signature = $06064B50;
+  Locator64Signature = $07064B50;
+  DescriptorSignature = $08074B50;
+
+  FlagEncrypted = 1;
+  FlagDescriptor = 8;
+  FlagStrong = $40;
+  FlagUtf8 = $800;
+
+  MethodStore = 0;
+  MethodZstd = 93;
+  MethodDeflate = 8;
+  MethodAes = 99;
+
+  ExtraZip64 = 1;
+  ExtraNtfs = $000A;
+  ExtraTime = $5455;
+  ExtraUnicodePath = $7075;
+  ExtraAes = $9901;
+  { lumiZip's own, in the central directory: where the segments of a large file start (LumiZip.Segments). Other
+    programs pass over it }
+  ExtraSegments = $4C5A;
+
+  AesStrength256 = 3;
+  AesCodeSize = 10;
+  CryptoHeaderSize = 12;
+  BufferSize = 1 shl 18;
+  { files from here on get ZIP64 sizes at once: compressing may make them a little larger }
+  Zip64From = $F0000000;
+
+type
+  TLocalHeader = packed record
+    Signature: Cardinal;
+    Version, Flags, Method: Word;
+    DosTime, Crc, PackedSize, Size: Cardinal;
+    NameSize, ExtraSize: Word;
+  end;
+
+  TCentralHeader = packed record
+    Signature: Cardinal;
+    MadeBy, Version, Flags, Method: Word;
+    DosTime, Crc, PackedSize, Size: Cardinal;
+    NameSize, ExtraSize, CommentSize, Disk, InternalAttributes: Word;
+    Attributes, Offset: Cardinal;
+  end;
+
+  TEndRecord = packed record
+    Signature: Cardinal;
+    Disk, DirectoryDisk, DiskCount, Count: Word;
+    DirectorySize, DirectoryOffset: Cardinal;
+    CommentSize: Word;
+  end;
+
+  TEnd64Record = packed record
+    Signature: Cardinal;
+    RecordSize: UInt64;
+    MadeBy, Version: Word;
+    Disk, DirectoryDisk: Cardinal;
+    DiskCount, Count, DirectorySize, DirectoryOffset: UInt64;
+  end;
+
+  TLocator64 = packed record
+    Signature: Cardinal;
+    Disk: Cardinal;
+    Offset: UInt64;
+    DiskCount: Cardinal;
+  end;
+
+  TAesExtra = packed record
+    Id, Size, Version: Word;
+    Vendor: array[0..1] of AnsiChar;
+    Strength: Byte;
+    Method: Word;
+  end;
+
+function IsCompressedKind(const AFileName: string): Boolean;
+begin
+  Result := MatchText(ExtractFileExt(AFileName), ['.zip', '.zipx', '.7z', '.rar', '.gz', '.tgz', '.xz', '.txz', '.bz2',
+    '.zst', '.br', '.lz4', '.cab', '.alz', '.egg', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif', '.heic', '.mp3',
+    '.m4a', '.aac', '.ogg', '.opus', '.flac', '.mp4', '.m4v', '.mkv', '.mov', '.avi', '.webm', '.wmv', '.docx',
+    '.xlsx', '.pptx', '.hwpx', '.odt', '.ods', '.odp', '.jar', '.apk', '.nupkg', '.woff', '.woff2']);
+end;
+
+function BytesOf(const ABuffer; ACount: Integer): TBytes;
+begin
+  SetLength(Result, ACount);
+  if ACount > 0 then
+    Move(ABuffer, Result[0], ACount);
+end;
+
+{ '' when a byte does not belong to the code page }
+function DecodeStrictly(const ABytes: TBytes; ACodePage: Integer): string;
+begin
+  Result := '';
+  if ABytes = nil then
+    Exit;
+  var Count := MultiByteToWideChar(ACodePage, MB_ERR_INVALID_CHARS, @ABytes[0], Length(ABytes), nil, 0);
+  SetLength(Result, Count);
+  if Count > 0 then
+    MultiByteToWideChar(ACodePage, MB_ERR_INVALID_CHARS, @ABytes[0], Length(ABytes), PChar(Result), Count);
+end;
+
+function DecodeLoosely(const ABytes: TBytes; ACodePage: Integer): string;
+begin
+  Result := '';
+  if ABytes = nil then
+    Exit;
+  var Count := MultiByteToWideChar(ACodePage, 0, @ABytes[0], Length(ABytes), nil, 0);
+  SetLength(Result, Count);
+  if Count > 0 then
+    MultiByteToWideChar(ACodePage, 0, @ABytes[0], Length(ABytes), PChar(Result), Count);
+end;
+
+function IsAscii(const ABytes: TBytes): Boolean;
+begin
+  for var Value in ABytes do
+    if Value > 127 then
+      Exit(False);
+  Result := True;
+end;
+
+{ the code page of names written by programs that did not say: Windows' own, Korean where that is UTF-8 }
+function LegacyPage: Integer;
+begin
+  Result := GetACP;
+  if Result = CP_UTF8 then
+    Result := 949;
+end;
+
+function DecodeFreeText(const ABytes: TBytes): string;
+begin
+  Result := DecodeStrictly(ABytes, CP_UTF8);
+  if Result = '' then
+    Result := DecodeLoosely(ABytes, LegacyPage);
+end;
+
+{ names from a Mac come with their letters taken apart ('ㅎㅏㄴ'): put together again }
+function Compose(const AText: string): string;
+begin
+  Result := AText;
+  if (AText = '') or IsNormalizedString(NormalizationC, PChar(AText), Length(AText)) then
+    Exit;
+  var Room := NormalizeString(NormalizationC, PChar(AText), Length(AText), nil, 0);
+  if Room <= 0 then
+    Exit;
+  var Composed: string;
+  SetLength(Composed, Room);
+  var Count := NormalizeString(NormalizationC, PChar(AText), Length(AText), PChar(Composed), Room);
+  if Count > 0 then
+    Result := Copy(Composed, 1, Count);
+end;
+
+function DosToTime(ADosTime: Cardinal): TDateTime;
+begin
+  Result := 0;
+  var Days: TDateTime := 0;
+  var Clock: TDateTime := 0;
+  if TryEncodeDate(1980 + (ADosTime shr 25), (ADosTime shr 21) and 15, (ADosTime shr 16) and 31, Days) and
+    TryEncodeTime((ADosTime shr 11) and 31, (ADosTime shr 5) and 63, Min((ADosTime and 31) * 2, 59), 0, Clock) then
+    Result := Days + Clock;
+end;
+
+function TimeToDos(AValue: TDateTime): Cardinal;
+begin
+  if YearOf(AValue) < 1980 then
+    Exit((1 shl 21) or (1 shl 16));
+  Result := Cardinal(Min(YearOf(AValue) - 1980, 127)) shl 25 or Cardinal(MonthOf(AValue)) shl 21 or
+    Cardinal(DayOf(AValue)) shl 16 or Cardinal(HourOf(AValue)) shl 11 or Cardinal(MinuteOf(AValue)) shl 5 or
+    Cardinal(SecondOf(AValue) div 2);
+end;
+
+function MethodText(AMethod: Word): string;
+begin
+  case AMethod of
+    0: Result := 'Store';
+    8: Result := 'Deflate';
+    9: Result := 'Deflate64';
+    12: Result := 'BZip2';
+    14: Result := 'LZMA';
+    93: Result := 'Zstandard';
+    95: Result := 'XZ';
+    98: Result := 'PPMd';
+  else
+    Result := IntToStr(AMethod);
+  end;
+end;
+
+{ the password in the system's code page: what the format's other programs use, for ZipCrypto and AES alike }
+function LegacyPassword(const APassword: string): TBytes;
+begin
+  Result := nil;
+  var Count := WideCharToMultiByte(LegacyPage, 0, PChar(APassword), Length(APassword), nil, 0, nil, nil);
+  SetLength(Result, Count);
+  if Count > 0 then
+    WideCharToMultiByte(LegacyPage, 0, PChar(APassword), Length(APassword), @Result[0], Count, nil, nil);
+end;
+
+{ for writing: UTF-8 only for what the code page does not have }
+function StoredPassword(const APassword: string): TBytes;
+begin
+  Result := LegacyPassword(APassword);
+  if DecodeLoosely(Result, LegacyPage) <> APassword then
+    Result := TEncoding.UTF8.GetBytes(APassword);
+end;
+
+{ takes the item's data, from the source's position on, decrypts, inflates and checks it.
+  APackedSize -1: not known, the deflate stream tells its end. The bytes taken from the source }
+function DecodeItem(ASource: TStream; AItem: TZipItem; APackedSize: Int64; AOutput: TStream; const APassword: string;
+  AState: TJobState): Int64;
+var
+  Inflater: z_stream;
+begin
+  var Known := APackedSize >= 0;
+  var Left := if Known then APackedSize else High(Int64);
+  var Aes: TZipAes := nil;
+  var Crypto: TZipCrypto := nil;
+  var Side: TSideWriter := nil;
+  var Zstd: Pointer := nil;
+  var FrameEnded := True;
+  var Inflating := False;
+  var Crc: Cardinal := 0;
+  var Written: Int64 := 0;
+  var Input: TBytes;
+  var Output: TBytes;
+  var Deliver: TProc<Integer> := procedure(ACount: Integer)
+    begin
+      if Side <> nil then
+        Side.Write(Output, ACount)
+      else
+      begin
+        Crc := UpdateCrc(Crc, @Output[0], ACount);
+        AOutput.WriteBuffer(Output[0], ACount);
+      end;
+      Inc(Written, ACount);
+      AState.Advance(ACount);
+    end;
+  Result := 0;
+  SetLength(Input, BufferSize);
+
+  try
+    if AItem.StoredMethod = MethodAes then
+    begin
+      var SaltSize := TZipAes.SaltSize(AItem.AesStrength);
+      if Left < SaltSize + 2 + AesCodeSize then
+        raise EArchiveProblem.Create('데이터가 손상되었습니다.');
+      var Salt: TBytes;
+      SetLength(Salt, SaltSize);
+      ASource.ReadBuffer(Salt[0], SaltSize);
+      var Verifier: UInt16 := 0;
+      ASource.ReadBuffer(Verifier, 2);
+      Aes := TZipAes.Create(LegacyPassword(APassword), Salt, AItem.AesStrength);
+      { the format does not say which bytes a password like '비밀' is: some programs take UTF-8 }
+      if (Aes.Verifier <> Verifier) and not IsAscii(TEncoding.UTF8.GetBytes(APassword)) then
+      begin
+        Aes.Free;
+        Aes := TZipAes.Create(TEncoding.UTF8.GetBytes(APassword), Salt, AItem.AesStrength);
+      end;
+      if Aes.Verifier <> Verifier then
+        raise EPasswordProblem.Create('암호가 틀렸습니다.');
+      Dec(Left, SaltSize + 2 + AesCodeSize);
+    end
+    else if AItem.Flags and FlagStrong <> 0 then
+      raise EArchiveProblem.Create('지원하지 않는 암호 알고리즘입니다.')
+    else if AItem.Flags and FlagEncrypted <> 0 then
+    begin
+      if APassword = '' then
+        raise EPasswordProblem.Create('암호가 필요합니다.');
+      Crypto := TZipCrypto.Create(LegacyPassword(APassword));
+      var Header: array[0..CryptoHeaderSize - 1] of Byte;
+      ASource.ReadBuffer(Header, CryptoHeaderSize);
+      Crypto.Decrypt(@Header, CryptoHeaderSize);
+      var Expected := if AItem.Flags and FlagDescriptor <> 0 then Byte(AItem.DosTime shr 8) else Byte(AItem.Crc shr 24);
+      if Header[CryptoHeaderSize - 1] <> Expected then
+        raise EPasswordProblem.Create('암호가 틀렸습니다.');
+      if Known then
+        Dec(Left, CryptoHeaderSize);
+      Inc(Result, CryptoHeaderSize);
+    end;
+
+    if AItem.DataMethod = MethodDeflate then
+    begin
+      if StartInflate(Inflater) <> Z_OK then
+        raise EArchiveProblem.Create('inflateInit2');
+      Inflating := True;
+      { a large file: its checksum and writing go on beside the inflating }
+      if AItem.Size >= TSideWriter.WorthSize then
+        Side := TSideWriter.Create(AOutput);
+      SetLength(Output, TSideWriter.BufferSize);
+    end
+    else if (AItem.DataMethod = MethodZstd) and HasZstd and Known then
+    begin
+      Zstd := OpenZstd(False);
+      if AItem.Size >= TSideWriter.WorthSize then
+        Side := TSideWriter.Create(AOutput);
+      SetLength(Output, TSideWriter.BufferSize);
+    end
+    else if AItem.DataMethod <> MethodStore then
+      raise EArchiveProblem.CreateFmt('지원하지 않는 압축 방식입니다(%s).', [MethodText(AItem.DataMethod)])
+    else if not Known then
+      raise EArchiveProblem.Create('크기를 알 수 없습니다.');
+
+    var Finished := False;
+    while (Left > 0) and not Finished do
+    begin
+      var Count := ASource.Read(Input[0], Min(Left, Length(Input)));
+      if Count <= 0 then
+        raise EArchiveProblem.Create('파일이 중간에 끝났습니다.');
+      Dec(Left, Count);
+      Inc(Result, Count);
+      if Aes <> nil then
+        Aes.Decrypt(@Input[0], Count)
+      else if Crypto <> nil then
+        Crypto.Decrypt(@Input[0], Count);
+
+      if Zstd <> nil then
+      begin
+        var Used: Int64 := 0;
+        var Produced: Int64 := 0;
+        repeat
+          var Taken: Int64;
+          var Step := StepZstd(Zstd, @Output[0], Length(Output), Produced, PByte(@Input[0]) + Used, Count - Used, Taken);
+          if Step < 0 then
+            raise EArchiveProblem.Create('압축 데이터가 손상되었습니다.');
+          { several frames may stand one after the other }
+          FrameEnded := Step = 0;
+          Inc(Used, Taken);
+          if Produced > 0 then
+            Deliver(Produced);
+          { a full buffer may have more behind it, but not at the end of a frame }
+        until (Used >= Count) and (FrameEnded or (Produced < Length(Output)));
+        Continue;
+      end;
+
+      if not Inflating then
+      begin
+        Crc := UpdateCrc(Crc, @Input[0], Count);
+        AOutput.WriteBuffer(Input[0], Count);
+        Inc(Written, Count);
+        AState.Advance(Count);
+        Continue;
+      end;
+
+      Inflater.next_in := @Input[0];
+      Inflater.avail_in := Count;
+      var Status := Z_OK;
+      repeat
+        Inflater.next_out := @Output[0];
+        Inflater.avail_out := Length(Output);
+        Status := StepInflate(Inflater, Z_NO_FLUSH);
+        if (Status <> Z_OK) and (Status <> Z_STREAM_END) and (Status <> Z_BUF_ERROR) then
+          raise EArchiveProblem.Create('압축 데이터가 손상되었습니다.');
+        var Produced := Length(Output) - Integer(Inflater.avail_out);
+        if Produced > 0 then
+          Deliver(Produced);
+        Finished := Status = Z_STREAM_END;
+      until Finished or ((Inflater.avail_in = 0) and (Inflater.avail_out > 0)) or (Status = Z_BUF_ERROR);
+      if Finished and not Known then
+        Dec(Result, Inflater.avail_in);
+      { the code covers all the encrypted bytes, also those after the end of the deflate stream }
+      if Finished and (Aes <> nil) then
+        while Left > 0 do
+        begin
+          var More := ASource.Read(Input[0], Min(Left, Length(Input)));
+          if More <= 0 then
+            Break;
+          Dec(Left, More);
+          Aes.Decrypt(@Input[0], More);
+        end;
+    end;
+    if Inflating and not Finished or not FrameEnded then
+      raise EArchiveProblem.Create('압축 데이터가 손상되었습니다.');
+    if Side <> nil then
+      Crc := Side.Finish;
+
+    if Aes <> nil then
+    begin
+      var Stored: TBytes;
+      SetLength(Stored, AesCodeSize);
+      ASource.ReadBuffer(Stored[0], AesCodeSize);
+      var Computed := Aes.Code;
+      if not CompareMem(@Stored[0], @Computed[0], AesCodeSize) then
+        raise EArchiveProblem.Create('암호화된 데이터가 손상되었습니다.');
+    end;
+    if AItem.HasCrc and (Crc <> AItem.Crc) then
+      raise EArchiveProblem.Create(
+        if Crypto <> nil then 'CRC 가 다릅니다. 암호가 틀렸거나 파일이 손상되었습니다.'
+        else 'CRC 가 다릅니다. 파일이 손상되었습니다.');
+    if (AItem.Size >= 0) and (Written <> AItem.Size) then
+      raise EArchiveProblem.Create('파일 크기가 다릅니다. 파일이 손상되었습니다.');
+    if not Known then
+    begin
+      AItem.Size := Written;
+      AItem.Crc := Crc;
+      AItem.PackedSize := Result;
+    end;
+  finally
+    if Inflating then
+      EndInflate(Inflater);
+    { before the caller closes the stream it writes to }
+    Side.Free;
+    CloseZstd(Zstd, False);
+    Aes.Free;
+    Crypto.Free;
+  end;
+end;
+
+{ the source is moved to the item's data }
+procedure SeekToData(ASource: TStream; AItem: TZipItem);
+var
+  Header: TLocalHeader;
+begin
+  ASource.Position := AItem.HeaderOffset;
+  if (ASource.Read(Header, SizeOf(Header)) <> SizeOf(Header)) or (Header.Signature <> LocalSignature) then
+    raise EArchiveProblem.Create('파일 정보가 손상되었습니다.');
+  ASource.Position := AItem.HeaderOffset + SizeOf(Header) + Header.NameSize + Header.ExtraSize;
+end;
+
+{ reads the extra fields: ZIP64 sizes, AES, times, a Unicode name. AOffset: the record's offset field, nil without one }
+procedure ApplyExtra(AItem: TZipItem; const AExtra: TBytes; ALongSize, ALongPacked: Boolean; AOffset: PInt64;
+  ALongOffset: Boolean; ADisk: PInteger; ALongDisk: Boolean; out AUnicodeName: string);
+begin
+  AUnicodeName := '';
+  AItem.Extra := nil;
+  var FromNtfs := False;
+  var Place := 0;
+  while Place + 4 <= Length(AExtra) do
+  begin
+    var Id := PWord(@AExtra[Place])^;
+    var Size: Integer := PWord(@AExtra[Place + 2])^;
+    if Place + 4 + Size > Length(AExtra) then
+      Break;
+    var Data := if Size > 0 then PByte(@AExtra[Place + 4]) else nil;
+
+    if Id = ExtraZip64 then
+    begin
+      var Used := 0;
+      if ALongSize and (Used + 8 <= Size) then
+      begin
+        AItem.Size := PInt64(Data + Used)^;
+        Inc(Used, 8);
+      end;
+      if ALongPacked and (Used + 8 <= Size) then
+      begin
+        AItem.PackedSize := PInt64(Data + Used)^;
+        Inc(Used, 8);
+      end;
+      if ALongOffset and (AOffset <> nil) and (Used + 8 <= Size) then
+      begin
+        AOffset^ := PInt64(Data + Used)^;
+        Inc(Used, 8);
+      end;
+      if ALongDisk and (ADisk <> nil) and (Used + 4 <= Size) then
+        ADisk^ := PInteger(Data + Used)^;
+    end
+    else
+      AItem.Extra := AItem.Extra + Copy(AExtra, Place, 4 + Size);
+
+    if (Id = ExtraAes) and (Size >= 7) and (AItem.StoredMethod = MethodAes) then
+    begin
+      AItem.AesVersion := PWord(Data)^;
+      AItem.AesStrength := (Data + 4)^;
+      AItem.DataMethod := PWord(Data + 5)^;
+    end
+    else if (Id = ExtraNtfs) and (Size >= 32) and (PWord(Data + 4)^ = 1) and (PWord(Data + 6)^ >= 24) then
+    begin
+      var Ticks := PInt64(Data + 8)^;
+      if Ticks > 0 then
+      begin
+        AItem.Modified := UnixToDateTime(Ticks div 10000000 - 11644473600, False);
+        FromNtfs := True;
+      end;
+    end
+    else if (Id = ExtraTime) and (Size >= 5) and Odd(Data^) and not FromNtfs then
+      AItem.Modified := UnixToDateTime(PInteger(Data + 1)^, False)
+    else if (Id = ExtraUnicodePath) and (Size > 5) and (Data^ = 1) and
+      (PCardinal(Data + 1)^ = UpdateCrc(0, PByte(AItem.RawName), Length(AItem.RawName))) then
+      AUnicodeName := DecodeStrictly(BytesOf((Data + 5)^, Size - 5), CP_UTF8);
+
+    Inc(Place, 4 + Size);
+  end;
+end;
+
+{ TZipArchive }
+
+constructor TZipArchive.Create(const AFileName: string; ACodePage: Integer);
+begin
+  inherited Create(AFileName);
+  FCodePage := ACodePage;
+  FWhole := TCriticalSection.Create;
+  FStream := TVolumeReader.Create(AFileName);
+  ReadDirectory;
+  NameItems;
+end;
+
+destructor TZipArchive.Destroy;
+begin
+  FStream.Free;
+  FWhole.Free;
+  inherited;
+end;
+
+{ the place of the end record in the stream, -1: none }
+function FindEnd(AStream: TStream; out ARecord: TEndRecord): Int64;
+begin
+  Result := -1;
+  FillChar(ARecord, SizeOf(ARecord), 0);
+  var Count := Min(AStream.Size, SizeOf(TEndRecord) + 65535);
+  if Count < SizeOf(TEndRecord) then
+    Exit;
+  var Tail: TBytes;
+  SetLength(Tail, Count);
+  AStream.Position := AStream.Size - Count;
+  AStream.ReadBuffer(Tail[0], Count);
+  for var I := Integer(Count) - SizeOf(TEndRecord) downto 0 do
+    if PCardinal(@Tail[I])^ = EndSignature then
+    begin
+      Move(Tail[I], ARecord, SizeOf(ARecord));
+      if I + SizeOf(TEndRecord) + ARecord.CommentSize <= Count then
+        Exit(AStream.Size - Count + I);
+    end;
+end;
+
+class function TZipArchive.Recognize(const AFileName: string): Boolean;
+var
+  Last: TEndRecord;
+begin
+  Result := False;
+  try
+    var Source := TVolumeReader.Create(AFileName);
+    try
+      Result := FindEnd(Source, Last) >= 0;
+    finally
+      Source.Free;
+    end;
+  except
+    on EStreamError do;
+  end;
+end;
+
+procedure TZipArchive.ReadDirectory;
+var
+  Last: TEndRecord;
+  Locator: TLocator64;
+  Last64: TEnd64Record;
+begin
+  var EndPlace := FindEnd(FStream, Last);
+  if EndPlace < 0 then
+    raise EArchiveProblem.Create('ZIP 파일이 아니거나 끝부분이 손상되었습니다. 도구 메뉴의 복구를 사용해 보세요.');
+  if Last.CommentSize > 0 then
+  begin
+    SetLength(FRawComment, Last.CommentSize);
+    FStream.Position := EndPlace + SizeOf(Last);
+    FStream.ReadBuffer(FRawComment[0], Last.CommentSize);
+    FComment := DecodeFreeText(FRawComment);
+  end;
+
+  var Count: Int64 := Last.Count;
+  var DirectorySize: Int64 := Last.DirectorySize;
+  var DirectoryOffset: Int64 := Last.DirectoryOffset;
+  var DirectoryDisk: Integer := Last.DirectoryDisk;
+  var DirectoryEnd := EndPlace;
+  if EndPlace >= SizeOf(Locator) then
+  begin
+    FStream.Position := EndPlace - SizeOf(Locator);
+    FStream.ReadBuffer(Locator, SizeOf(Locator));
+    if Locator.Signature = Locator64Signature then
+    begin
+      { right before the locator, but for what is in the record beyond its fixed part (nobody writes that) }
+      var Place := EndPlace - SizeOf(Locator) - SizeOf(Last64);
+      if Place >= 0 then
+      begin
+        FStream.Position := Place;
+        FStream.ReadBuffer(Last64, SizeOf(Last64));
+        if Last64.Signature = End64Signature then
+        begin
+          Count := Last64.Count;
+          DirectorySize := Last64.DirectorySize;
+          DirectoryOffset := Last64.DirectoryOffset;
+          DirectoryDisk := Last64.DirectoryDisk;
+          DirectoryEnd := Place;
+        end;
+      end;
+    end;
+  end;
+
+  { a program in front that was put there later: every offset is too small by its size }
+  var Shift: Int64 := 0;
+  var Start := DirectoryOffset;
+  if (FStream.PartCount > 1) and (DirectoryDisk < FStream.PartCount) then
+    Start := FStream.PartStart(DirectoryDisk) + DirectoryOffset
+  else
+  begin
+    Shift := DirectoryEnd - DirectorySize - DirectoryOffset;
+    var Signature: Cardinal := 0;
+    FStream.Position := Start;
+    if (Shift <> 0) and (Count > 0) and (FStream.Read(Signature, 4) = 4) and (Signature = CentralSignature) then
+      Shift := 0;
+    Inc(Start, Shift);
+  end;
+  if (Start < 0) or (DirectorySize < 0) or (Start + DirectorySize > FStream.Size) then
+    raise EArchiveProblem.Create('파일의 헤더가 손상되어서 파일을 열 수 없습니다.');
+
+  var Directory: TBytes;
+  SetLength(Directory, DirectorySize);
+  FStream.Position := Start;
+  if DirectorySize > 0 then
+    FStream.ReadBuffer(Directory[0], DirectorySize);
+  var First := FStream.Size;
+  var Place: Int64 := 0;
+  while Place + SizeOf(TCentralHeader) <= DirectorySize do
+  begin
+    var Header: TCentralHeader;
+    Move(Directory[Place], Header, SizeOf(Header));
+    if Header.Signature <> CentralSignature then
+      Break;
+    Inc(Place, SizeOf(Header));
+    if Place + Header.NameSize + Header.ExtraSize + Header.CommentSize > DirectorySize then
+      Break;
+
+    var Item := TZipItem.Create;
+    FItems.Add(Item);
+    Item.Position := FItems.Count - 1;
+    Item.MadeBy := Header.MadeBy;
+    Item.Flags := Header.Flags;
+    Item.StoredMethod := Header.Method;
+    Item.DataMethod := Header.Method;
+    Item.DosTime := Header.DosTime;
+    Item.Modified := DosToTime(Header.DosTime);
+    Item.Crc := Header.Crc;
+    Item.PackedSize := Header.PackedSize;
+    Item.Size := Header.Size;
+    Item.Attributes := Header.Attributes;
+    Item.RawName := Copy(Directory, Place, Header.NameSize);
+    Inc(Place, Header.NameSize);
+    var Offset: Int64 := Header.Offset;
+    var Disk: Integer := Header.Disk;
+    var UnicodeName: string;
+    ApplyExtra(Item, Copy(Directory, Place, Header.ExtraSize), Header.Size = $FFFFFFFF, Header.PackedSize = $FFFFFFFF,
+      @Offset, Header.Offset = $FFFFFFFF, @Disk, Header.Disk = $FFFF, UnicodeName);
+    Inc(Place, Header.ExtraSize);
+    Item.RawComment := Copy(Directory, Place, Header.CommentSize);
+    Item.Comment := DecodeFreeText(Item.RawComment);
+    Inc(Place, Header.CommentSize);
+
+    Item.Path := UnicodeName;
+    Item.HeaderOffset := Offset + Shift;
+    if (FStream.PartCount > 1) and (Disk < FStream.PartCount) then
+      Item.HeaderOffset := FStream.PartStart(Disk) + Offset;
+    First := Min(First, Item.HeaderOffset);
+    Item.Encrypted := Item.Flags and FlagEncrypted <> 0;
+    FHasEncrypted := FHasEncrypted or Item.Encrypted;
+    Item.HasCrc := (Item.StoredMethod <> MethodAes) or (Item.AesVersion = 1);
+    Item.Method := MethodText(Item.DataMethod);
+    if Item.StoredMethod = MethodAes then
+      Item.Encryption := 'AES-' + IntToStr(64 + 64 * Item.AesStrength)
+    else if Item.Encrypted then
+      Item.Encryption := if Item.Flags and FlagStrong <> 0 then 'PKWARE' else 'ZipCrypto';
+    { a name that ends in '/' is a folder; and what a system marks as one }
+    var EndsAsFolder := (Item.RawName <> nil) and (Item.RawName[High(Item.RawName)] in [Ord('/'), Ord('\')]);
+    var Unix := (Header.MadeBy shr 8 = 3) or (Header.MadeBy shr 8 = 19);
+    if EndsAsFolder or (Item.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0) then
+      Item.Kind := ikFolder
+    else if Unix and ((Item.Attributes shr 16) and $F000 = $A000) then
+      Item.Kind := ikLink;
+    if Unix then
+      Item.Attributes := Item.Attributes and $FF;
+  end;
+  if FItems.Count < Count and $FFFF then
+    raise EArchiveProblem.Create('파일의 헤더가 손상되어서 파일을 열 수 없습니다.');
+  FPrefixed := (FItems.Count > 0) and (FStream.PartCount = 1) and (First > 0);
+end;
+
+procedure TZipArchive.NameItems;
+begin
+  FNamePage := FCodePage;
+  if FNamePage = 0 then
+  begin
+    { one page for all: UTF-8 when every name is, else the system's when every name is }
+    var AllUtf8 := True;
+    var AllLegacy := True;
+    for var Item in FItems do
+    begin
+      var ZipItem := TZipItem(Item);
+      if (ZipItem.Flags and FlagUtf8 <> 0) or IsAscii(ZipItem.RawName) then
+        Continue;
+      AllUtf8 := AllUtf8 and (DecodeStrictly(ZipItem.RawName, CP_UTF8) <> '');
+      AllLegacy := AllLegacy and (DecodeStrictly(ZipItem.RawName, LegacyPage) <> '');
+    end;
+    FNamePage := if AllUtf8 then CP_UTF8 else if AllLegacy then LegacyPage else GetOEMCP;
+  end;
+
+  for var Item in FItems do
+  begin
+    var ZipItem := TZipItem(Item);
+    { a name given in Unicode beside the old one (ApplyExtra) stays }
+    if (ZipItem.Path <> '') and (FCodePage = 0) then
+      Item.Path := NormalizeItemPath(ZipItem.Path)
+    else
+    begin
+      var Page := if ZipItem.Flags and FlagUtf8 <> 0 then CP_UTF8 else FNamePage;
+      Item.Path := NormalizeItemPath(Compose(DecodeLoosely(ZipItem.RawName, Page)));
+    end;
+  end;
+end;
+
+procedure TZipArchive.SetCodePage(AValue: Integer);
+begin
+  inherited;
+  for var Item in FItems do
+    Item.Path := '';
+  NameItems;
+end;
+
+function TZipArchive.GetFormatName: string;
+begin
+  Result := if SameText(ExtractFileExt(FFileName), '.exe') then 'EXE (ZIP)' else 'ZIP';
+end;
+
+function TZipArchive.GetCanModify: Boolean;
+begin
+  Result := (FStream.PartCount = 1) and not FPrefixed and not SameText(ExtractFileExt(FFileName), '.001');
+end;
+
+type
+  { takes everything and keeps nothing }
+  TNullStream = class(TStream)
+  public
+    function Read(var ABuffer; ACount: Longint): Longint; override;
+    function Write(const ABuffer; ACount: Longint): Longint; override;
+    function Seek(const AOffset: Int64; AOrigin: TSeekOrigin): Int64; override;
+  end;
+
+function TNullStream.Read(var ABuffer; ACount: Longint): Longint;
+begin
+  Result := 0;
+end;
+
+function TNullStream.Write(const ABuffer; ACount: Longint): Longint;
+begin
+  Result := ACount;
+end;
+
+function TNullStream.Seek(const AOffset: Int64; AOrigin: TSeekOrigin): Int64;
+begin
+  Result := 0;
+end;
+
+{ the smallest encrypted file is taken out: the check bytes alone let 1 wrong password of 256 (ZipCrypto) through }
+function TZipArchive.PasswordFits(const APassword: string): Boolean;
+begin
+  Result := True;
+  var Smallest: TZipItem := nil;
+  for var Item in FItems do
+    if Item.Encrypted and (Item.Kind = ikFile) and
+      ((Smallest = nil) or (Item.PackedSize < Smallest.PackedSize)) then
+      Smallest := TZipItem(Item);
+  if Smallest = nil then
+    Exit;
+
+  var Trial := TJobState.Create;
+  var Nothing := TNullStream.Create;
+  try
+    try
+      SeekToData(FStream, Smallest);
+      DecodeItem(FStream, Smallest, Smallest.PackedSize, Nothing, APassword, Trial);
+    except
+      on EPasswordProblem do
+        Result := False;
+      { damaged data, or an old-style password that passed its one check byte by chance }
+      on EArchiveProblem do
+        Result := Smallest.StoredMethod = MethodAes;
+    end;
+  finally
+    Nothing.Free;
+    Trial.Free;
+  end;
+end;
+
+{ the parts of an item that can be read independently of each other; none: it has to be read from its start }
+function PlanOf(AItem: TZipItem): TSegmentPlan;
+begin
+  Result := Default(TSegmentPlan);
+  if AItem.Encrypted or not AItem.HasCrc or (AItem.Size < 2 * SegmentSize) then
+    Exit;
+  if AItem.DataMethod = MethodStore then
+  begin
+    if AItem.Size = AItem.PackedSize then
+      Result := TSegmentPlan.ForStored(AItem.Size);
+    Exit;
+  end;
+  if (AItem.DataMethod <> MethodDeflate) and ((AItem.DataMethod <> MethodZstd) or not HasZstd) then
+    Exit;
+  var Place := 0;
+  while Place + 4 <= Length(AItem.Extra) do
+  begin
+    var Size := PWord(@AItem.Extra[Place + 2])^;
+    if PWord(@AItem.Extra[Place])^ = ExtraSegments then
+      Exit(TSegmentPlan.FromBytes(Copy(AItem.Extra, Place + 4, Size), AItem.DataMethod, AItem.Size, AItem.PackedSize));
+    Inc(Place, 4 + Size);
+  end;
+end;
+
+procedure TZipArchive.ExtractFrom(AStream: TStream; AItem: TZipItem; ASink: TExtractSink; AState: TJobState);
+begin
+  AState.Check;
+  AState.Current := AItem.Path;
+  var Target := ASink.Open(AItem);
+  if Target = nil then
+  begin
+    { skipped, or a folder: its size counts as done }
+    if AItem.Kind <> ikFolder then
+      AState.Advance(Max(AItem.Size, 0));
+    Exit;
+  end;
+  var Complete := False;
+  try
+    SeekToData(AStream, AItem);
+    var Plan := PlanOf(AItem);
+    if Plan.Segments <> nil then
+    begin
+      { it takes all processors: one such file at a time }
+      FWhole.Enter;
+      try
+        if DecodeSegments(FFileName, AStream.Position, Plan, Target, AState) <> AItem.Crc then
+          raise EArchiveProblem.Create('CRC 가 다릅니다. 파일이 손상되었습니다.');
+      finally
+        FWhole.Leave;
+      end;
+    end
+    else
+      DecodeItem(AStream, AItem, AItem.PackedSize, Target, FPassword, AState);
+    Complete := True;
+    AState.FileDone;
+  finally
+    ASink.Close(AItem, Target, Complete);
+  end;
+end;
+
+procedure TZipArchive.Extract(const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState);
+begin
+  var Wanted := if AItems = nil then FItems.ToArray else AItems;
+  NeedPassword(AState, Wanted);
+  var Total: Int64 := 0;
+  for var Item in Wanted do
+    Inc(Total, Max(Item.Size, 0));
+  AState.Start(Total);
+
+  var Next := -1;
+  var Guard := TCriticalSection.Create;
+  var Failure := '';
+  { every thread reads through a stream of its own and takes the next item until none is left }
+  var Work: TProc := procedure
+    begin
+      try
+        var Source := TVolumeReader.Create(FFileName);
+        try
+          while not AState.Cancelled do
+          begin
+            var Index := TInterlocked.Increment(Next);
+            if Index > High(Wanted) then
+              Break;
+            try
+              ExtractFrom(Source, TZipItem(Wanted[Index]), ASink, AState);
+            except
+              on EJobCancelled do
+                Break;
+              on Problem: Exception do
+                AState.AddProblem(Wanted[Index].Path + ': ' + Problem.Message);
+            end;
+          end;
+        finally
+          Source.Free;
+        end;
+      except
+        on Problem: Exception do
+        begin
+          Guard.Enter;
+          Failure := Problem.Message;
+          Guard.Leave;
+        end;
+      end;
+    end;
+
+  var Threads: TArray<TThread>;
+  SetLength(Threads, Min(Min(TThread.ProcessorCount, 16), Length(Wanted)) - 1);
+  try
+    for var I := 0 to High(Threads) do
+    begin
+      Threads[I] := TThread.CreateAnonymousThread(Work);
+      Threads[I].FreeOnTerminate := False;
+      Threads[I].Start;
+    end;
+    Work();
+  finally
+    for var Worker in Threads do
+      if Worker <> nil then
+      begin
+        Worker.WaitFor;
+        Worker.Free;
+      end;
+    Guard.Free;
+  end;
+  if Failure <> '' then
+    raise EArchiveProblem.Create(Failure);
+  AState.Check;
+end;
+
+{ TZipOptions }
+
+class function TZipOptions.Standard: TZipOptions;
+begin
+  Result.Level := 5;
+  Result.Password := '';
+  Result.Threads := Min(TThread.ProcessorCount, 64);
+  Result.Utf8Names := True;
+  Result.StoreCompressed := True;
+end;
+
+{ TZipWriter }
+
+destructor TZipWriter.TEntry.Destroy;
+begin
+  Aes.Free;
+  inherited;
+end;
+
+constructor TZipWriter.Create(AOutput: TVolumeWriter; const AOptions: TZipOptions);
+begin
+  inherited Create;
+  FOutput := AOutput;
+  FOptions := AOptions;
+  FEntries := TObjectList<TEntry>.Create(True);
+  FBlocks := TQueue<TDeflateBlock>.Create;
+  if FOutput.Split then
+  begin
+    { the mark of a split archive }
+    var Mark: Cardinal := DescriptorSignature;
+    FOutput.Write(Mark, 4);
+  end;
+end;
+
+destructor TZipWriter.Destroy;
+begin
+  { the pool first: its threads may still work on the blocks }
+  FPool.Free;
+  while FBlocks.Count > 0 do
+    FBlocks.Dequeue.Free;
+  FBlocks.Free;
+  FEntries.Free;
+  inherited;
+end;
+
+procedure TZipWriter.WriteStub(const AProgram: string);
+begin
+  var Source := TFileStream.Create(AProgram, fmOpenRead or fmShareDenyNone);
+  try
+    var Buffer: TBytes;
+    SetLength(Buffer, BufferSize);
+    while True do
+    begin
+      var Count := Source.Read(Buffer[0], Length(Buffer));
+      if Count <= 0 then
+        Break;
+      FOutput.Write(Buffer[0], Count);
+    end;
+  finally
+    Source.Free;
+  end;
+end;
+
+{ the name as it is stored, and whether that is UTF-8 }
+function EncodeName(const APath: string; AUtf8: Boolean; out AMarkUtf8: Boolean): TBytes;
+begin
+  AMarkUtf8 := False;
+  Result := TEncoding.UTF8.GetBytes(APath);
+  if IsAscii(Result) then
+    Exit;
+  if not AUtf8 then
+  begin
+    var Lost: BOOL := False;
+    var Count := WideCharToMultiByte(LegacyPage, WC_NO_BEST_FIT_CHARS, PChar(APath), Length(APath), nil, 0, nil, @Lost);
+    if (Count > 0) and not Lost then
+    begin
+      SetLength(Result, Count);
+      WideCharToMultiByte(LegacyPage, WC_NO_BEST_FIT_CHARS, PChar(APath), Length(APath), @Result[0], Count, nil, nil);
+      Exit;
+    end;
+  end;
+  AMarkUtf8 := True;
+end;
+
+function TZipWriter.NewEntry(const ASource: TSourceEntry): TEntry;
+begin
+  Result := TEntry.Create;
+  FEntries.Add(Result);
+  var MarkUtf8 := False;
+  Result.Name := EncodeName(ASource.ItemPath + (if ASource.Folder then '/' else ''), FOptions.Utf8Names, MarkUtf8);
+  if Length(Result.Name) > $FFFF then
+    raise EArchiveProblem.Create('파일 이름이 너무 깁니다: ' + ASource.ItemPath);
+  if MarkUtf8 then
+    Result.Flags := FlagUtf8;
+  Result.MadeBy := 63;
+  Result.SourcePath := ASource.FullPath;
+  Result.DosTime := TimeToDos(ASource.Modified);
+  Result.UnixTime := if ASource.Modified > 0 then DateTimeToUnix(ASource.Modified, False) else 0;
+  Result.Attributes := ASource.Attributes and $FF;
+  Result.Expected := ASource.Size;
+  Result.Method := MethodStore;
+  if not ASource.Folder and (ASource.Size > 0) and (FOptions.Level > 0) and
+    not (FOptions.StoreCompressed and IsCompressedKind(ASource.FullPath)) then
+    Result.Method := if FOptions.Zstandard then MethodZstd else MethodDeflate;
+end;
+
+procedure TZipWriter.WriteLocalHeader(AEntry: TEntry; ASizesKnown: Boolean);
+var
+  Header: TLocalHeader;
+  AesExtra: TAesExtra;
+begin
+  AEntry.StoredMethod := AEntry.Method;
+  AEntry.Extra := nil;
+  if AEntry.Aes <> nil then
+  begin
+    AEntry.StoredMethod := MethodAes;
+    AesExtra.Id := ExtraAes;
+    AesExtra.Size := 7;
+    AesExtra.Version := 2;
+    AesExtra.Vendor := 'AE';
+    AesExtra.Strength := AesStrength256;
+    AesExtra.Method := AEntry.Method;
+    AEntry.Extra := BytesOf(AesExtra, SizeOf(AesExtra));
+  end;
+  if (AEntry.UnixTime > 0) and (AEntry.UnixTime <= MaxInt) then
+  begin
+    var Stamp: array[0..8] of Byte;
+    PWord(@Stamp[0])^ := ExtraTime;
+    PWord(@Stamp[2])^ := 5;
+    Stamp[4] := 1;
+    PInteger(@Stamp[5])^ := AEntry.UnixTime;
+    AEntry.Extra := AEntry.Extra + BytesOf(Stamp, SizeOf(Stamp));
+  end;
+  if not ASizesKnown then
+  begin
+    AEntry.Zip64 := AEntry.Expected >= Zip64From;
+    if FOutput.Split then
+      AEntry.Flags := AEntry.Flags or FlagDescriptor;
+  end;
+
+  var Zip64Extra: TBytes := nil;
+  if AEntry.Zip64 then
+  begin
+    SetLength(Zip64Extra, 20);
+    PWord(@Zip64Extra[0])^ := ExtraZip64;
+    PWord(@Zip64Extra[2])^ := 16;
+    PInt64(@Zip64Extra[4])^ := AEntry.Size;
+    PInt64(@Zip64Extra[12])^ := AEntry.PackedSize;
+  end;
+  FillChar(Header, SizeOf(Header), 0);
+  Header.Signature := LocalSignature;
+  Header.Version := if AEntry.Method = MethodZstd then 63 else if AEntry.Aes <> nil then 51 else if AEntry.Zip64 then 45 else 20;
+  Header.Flags := AEntry.Flags;
+  Header.Method := AEntry.StoredMethod;
+  Header.DosTime := AEntry.DosTime;
+  Header.NameSize := Length(AEntry.Name);
+  Header.ExtraSize := Length(Zip64Extra) + Length(AEntry.Extra);
+  if ASizesKnown then
+  begin
+    Header.Crc := AEntry.Crc;
+    Header.PackedSize := if AEntry.Zip64 then $FFFFFFFF else AEntry.PackedSize;
+    Header.Size := if AEntry.Zip64 then $FFFFFFFF else AEntry.Size;
+  end;
+
+  { the header stays in one volume }
+  var Whole := BytesOf(Header, SizeOf(Header)) + AEntry.Name + Zip64Extra + AEntry.Extra;
+  FOutput.Reserve(Length(Whole));
+  AEntry.Disk := FOutput.Part;
+  AEntry.DiskOffset := FOutput.PartPosition;
+  AEntry.HeaderPosition := FOutput.Position;
+  FOutput.Write(Whole[0], Length(Whole));
+end;
+
+procedure TZipWriter.PatchLocalHeader(AEntry: TEntry);
+var
+  Sizes: packed record
+    Crc, PackedSize, Size: Cardinal;
+  end;
+  Long: packed record
+    Size, PackedSize: Int64;
+  end;
+begin
+  if not AEntry.Zip64 and ((AEntry.Size >= $FFFFFFFF) or (AEntry.PackedSize >= $FFFFFFFF)) then
+    raise EArchiveProblem.Create('압축하는 동안 파일이 커졌습니다: ' + AEntry.SourcePath);
+  Sizes.Crc := AEntry.Crc;
+  Sizes.PackedSize := if AEntry.Zip64 then $FFFFFFFF else AEntry.PackedSize;
+  Sizes.Size := if AEntry.Zip64 then $FFFFFFFF else AEntry.Size;
+  { after the signature, version, flags, method and time }
+  FOutput.Patch(AEntry.HeaderPosition + 14, Sizes, SizeOf(Sizes));
+  if AEntry.Zip64 then
+  begin
+    Long.Size := AEntry.Size;
+    Long.PackedSize := AEntry.PackedSize;
+    FOutput.Patch(AEntry.HeaderPosition + SizeOf(TLocalHeader) + Length(AEntry.Name) + 4, Long, SizeOf(Long));
+  end;
+end;
+
+procedure TZipWriter.WriteDescriptor(AEntry: TEntry);
+begin
+  var Whole: TBytes;
+  SetLength(Whole, if AEntry.Zip64 then 24 else 16);
+  PCardinal(@Whole[0])^ := DescriptorSignature;
+  PCardinal(@Whole[4])^ := AEntry.Crc;
+  if AEntry.Zip64 then
+  begin
+    PInt64(@Whole[8])^ := AEntry.PackedSize;
+    PInt64(@Whole[16])^ := AEntry.Size;
+  end
+  else
+  begin
+    PCardinal(@Whole[8])^ := AEntry.PackedSize;
+    PCardinal(@Whole[12])^ := AEntry.Size;
+  end;
+  FOutput.Reserve(Length(Whole));
+  FOutput.Write(Whole[0], Length(Whole));
+end;
+
+procedure TZipWriter.WriteOldestBlock(AState: TJobState);
+begin
+  var Block := FBlocks.Peek;
+  FPool.Finish(Block);
+  FBlocks.Dequeue;
+  try
+    var Entry := TEntry(Block.Owner);
+    var AesSize := 0;
+    if Block.First then
+    begin
+      AState.Current := Entry.SourcePath;
+      var Single := Block.Last;
+      if Single and (Block.Codec <> bcStore) and (Block.OutputSize >= Block.InputSize) then
+      begin
+        { it did not get smaller }
+        Entry.Method := MethodStore;
+        Block.Output := Block.Input;
+        Block.OutputSize := Block.InputSize;
+      end;
+      var Salt: TBytes := nil;
+      if (FOptions.Password <> '') and (Block.InputSize > 0) then
+      begin
+        Salt := TZipAes.RandomSalt(AesStrength256);
+        Entry.Aes := TZipAes.Create(StoredPassword(FOptions.Password), Salt, AesStrength256);
+        Entry.Flags := Entry.Flags or FlagEncrypted;
+        AesSize := Length(Salt) + 2 + AesCodeSize;
+      end;
+      if Single then
+      begin
+        Entry.Size := Block.InputSize;
+        Entry.PackedSize := Block.OutputSize + AesSize;
+        { AE-2 leaves the checksum out: it would tell about the contents }
+        Entry.Crc := if Entry.Aes <> nil then 0 else Block.Crc;
+      end;
+      WriteLocalHeader(Entry, Single);
+      if Entry.Aes <> nil then
+      begin
+        FOutput.Write(Salt[0], Length(Salt));
+        var Verifier := Entry.Aes.Verifier;
+        FOutput.Write(Verifier, 2);
+        if not Single then
+          Entry.PackedSize := AesSize;
+      end;
+    end;
+
+    if Block.OutputSize > 0 then
+    begin
+      if Entry.Aes <> nil then
+        Entry.Aes.Encrypt(@Block.Output[0], Block.OutputSize);
+      FOutput.Write(Block.Output[0], Block.OutputSize);
+    end;
+    if not (Block.First and Block.Last) then
+    begin
+      Inc(Entry.Size, Block.InputSize);
+      Inc(Entry.PackedSize, Block.OutputSize);
+      if (Entry.SegmentBlocks > 0) and (Entry.Aes = nil) then
+      begin
+        if Entry.BlockCount mod Entry.SegmentBlocks = 0 then
+          Entry.Segments := Entry.Segments + [0];
+        Inc(Entry.Segments[High(Entry.Segments)], Block.OutputSize);
+        Inc(Entry.BlockCount);
+      end;
+      if Entry.Aes = nil then
+        Entry.Crc := CombineCrc(Entry.Crc, Block.Crc, Block.InputSize);
+    end;
+
+    if Block.Last then
+    begin
+      if Entry.Aes <> nil then
+      begin
+        var Code := Entry.Aes.Code;
+        FOutput.Write(Code[0], Length(Code));
+        FreeAndNil(Entry.Aes);
+      end;
+      if not Block.First then
+        if FOutput.Split then
+          WriteDescriptor(Entry)
+        else
+          PatchLocalHeader(Entry);
+      { known only now: in the directory, not in the header in front of the data }
+      if (Length(Entry.Segments) > 1) and (Entry.Method <> MethodStore) then
+      begin
+        var Table := TSegmentPlan.ToBytes(Entry.SegmentBlocks *
+          (if Entry.Method = MethodZstd then ZstdBlockSize else DeflateBlockSize), Entry.Segments);
+        var Head: array[0..1] of Word;
+        Head[0] := ExtraSegments;
+        Head[1] := Length(Table);
+        Entry.Extra := Entry.Extra + BytesOf(Head, SizeOf(Head)) + Table;
+      end;
+      AState.FileDone;
+    end;
+    AState.Advance(Block.InputSize);
+  finally
+    Block.Free;
+  end;
+end;
+
+procedure TZipWriter.AddFiles(const ASources: TSourceEntries; AState: TJobState);
+const
+  DictionarySize = 32768;
+begin
+  if FPool = nil then
+    FPool := TDeflatePool.Create(Max(FOptions.Threads, 1), Max(FOptions.Level, 1));
+  var Room := if FOptions.Zstandard then FPool.ThreadCount + 4 else FPool.ThreadCount * 3 + 1;
+
+  for var Source in ASources do
+  begin
+    AState.Check;
+    var Input: TFileStream := nil;
+    if not Source.Folder then
+      try
+        Input := TFileStream.Create(LongPath(Source.FullPath), fmOpenRead or fmShareDenyNone);
+      except
+        on Problem: Exception do
+        begin
+          AState.AddProblem(Source.FullPath + ': ' + Problem.Message);
+          Continue;
+        end;
+      end;
+
+    try
+      var Entry := NewEntry(Source);
+      var First := True;
+      var Finished := False;
+      var Dictionary: TBytes := nil;
+      var BlockIndex := 0;
+      var BlockSize := if Entry.Method = MethodZstd then ZstdBlockSize else DeflateBlockSize;
+      if (Input <> nil) and (FOptions.Password = '') then
+        Entry.SegmentBlocks := TSegmentPlan.SizeFor(Input.Size) div BlockSize;
+      while not Finished do
+      begin
+        var Block := TDeflateBlock.Create;
+        FBlocks.Enqueue(Block);
+        Block.Owner := Entry;
+        Block.First := First;
+        Block.Codec := if Entry.Method = MethodDeflate then bcDeflate else if Entry.Method = MethodZstd then bcZstd
+          else bcStore;
+        Block.Dictionary := Dictionary;
+        if Input <> nil then
+        begin
+          SetLength(Block.Input, Max(Min(BlockSize, Input.Size - Input.Position), 0));
+          while Block.InputSize < Length(Block.Input) do
+          begin
+            var Count := Input.Read(Block.Input[Block.InputSize], Length(Block.Input) - Block.InputSize);
+            if Count <= 0 then
+              Break;
+            Inc(Block.InputSize, Count);
+          end;
+          Finished := (Block.InputSize < BlockSize) or (Input.Position >= Input.Size);
+        end
+        else
+          Finished := True;
+        Block.Last := Finished;
+        if (Block.InputSize = 0) and First then
+          Block.Codec := bcStore;
+        Inc(BlockIndex);
+        Dictionary := nil;
+        { a segment starts without what came before it, so that it can be read alone }
+        if not Finished and (Block.Codec = bcDeflate) and
+          ((Entry.SegmentBlocks = 0) or (BlockIndex mod Entry.SegmentBlocks <> 0)) then
+          Dictionary := Copy(Block.Input, Block.InputSize - DictionarySize, DictionarySize);
+        First := False;
+        FPool.Submit(Block);
+        if FBlocks.Count >= Room then
+          WriteOldestBlock(AState);
+      end;
+    finally
+      Input.Free;
+    end;
+  end;
+  while FBlocks.Count > 0 do
+    WriteOldestBlock(AState);
+end;
+
+procedure TZipWriter.CopyItem(ASource: TStream; AItem: TZipItem; const ANewPath: string; AState: TJobState);
+begin
+  AState.Current := AItem.Path;
+  var Entry := TEntry.Create;
+  FEntries.Add(Entry);
+  Entry.Name := AItem.RawName;
+  Entry.Flags := AItem.Flags;
+  var Extra := AItem.Extra;
+  if ANewPath <> '' then
+  begin
+    var MarkUtf8 := False;
+    Entry.Name := EncodeName(ANewPath + (if AItem.Kind = ikFolder then '/' else ''), FOptions.Utf8Names, MarkUtf8);
+    Entry.Flags := (Entry.Flags and not FlagUtf8) or (if MarkUtf8 then FlagUtf8 else 0);
+    { the other name in Unicode is the old one }
+    Extra := nil;
+    var Place := 0;
+    while Place + 4 <= Length(AItem.Extra) do
+    begin
+      var Size := 4 + PWord(@AItem.Extra[Place + 2])^;
+      if PWord(@AItem.Extra[Place])^ <> ExtraUnicodePath then
+        Extra := Extra + Copy(AItem.Extra, Place, Size);
+      Inc(Place, Size);
+    end;
+  end;
+  { ZipCrypto checks the password against the time when this flag is set: it stays then, with its descriptor }
+  var Descriptor := (Entry.Flags and FlagDescriptor <> 0) and (Entry.Flags and FlagEncrypted <> 0) and
+    (AItem.StoredMethod <> MethodAes);
+  if not Descriptor then
+    Entry.Flags := Entry.Flags and not FlagDescriptor;
+  Entry.Method := AItem.DataMethod;
+  Entry.StoredMethod := AItem.StoredMethod;
+  Entry.MadeBy := AItem.MadeBy;
+  Entry.DosTime := AItem.DosTime;
+  Entry.Crc := AItem.Crc;
+  Entry.Size := AItem.Size;
+  Entry.PackedSize := AItem.PackedSize;
+  Entry.Attributes := AItem.Attributes;
+  Entry.Comment := AItem.RawComment;
+  Entry.Zip64 := (Entry.Size >= $FFFFFFFF) or (Entry.PackedSize >= $FFFFFFFF);
+
+  var Header: TLocalHeader;
+  FillChar(Header, SizeOf(Header), 0);
+  Header.Signature := LocalSignature;
+  Header.Version := if Entry.Method = MethodZstd then 63 else if Entry.StoredMethod = MethodAes then 51 else if Entry.Zip64 then 45 else 20;
+  Header.Flags := Entry.Flags;
+  Header.Method := Entry.StoredMethod;
+  Header.DosTime := Entry.DosTime;
+  Header.Crc := Entry.Crc;
+  Header.PackedSize := if Entry.Zip64 then $FFFFFFFF else Entry.PackedSize;
+  Header.Size := if Entry.Zip64 then $FFFFFFFF else Entry.Size;
+  Header.NameSize := Length(Entry.Name);
+  var LocalExtra := Extra;
+  if Entry.Zip64 then
+  begin
+    var Zip64Extra: TBytes;
+    SetLength(Zip64Extra, 20);
+    PWord(@Zip64Extra[0])^ := ExtraZip64;
+    PWord(@Zip64Extra[2])^ := 16;
+    PInt64(@Zip64Extra[4])^ := Entry.Size;
+    PInt64(@Zip64Extra[12])^ := Entry.PackedSize;
+    LocalExtra := Zip64Extra + LocalExtra;
+  end;
+  Header.ExtraSize := Length(LocalExtra);
+  Entry.Extra := Extra;
+
+  SeekToData(ASource, AItem);
+  var Whole := BytesOf(Header, SizeOf(Header)) + Entry.Name + LocalExtra;
+  FOutput.Reserve(Length(Whole));
+  Entry.Disk := FOutput.Part;
+  Entry.DiskOffset := FOutput.PartPosition;
+  FOutput.Write(Whole[0], Length(Whole));
+  var Buffer: TBytes;
+  SetLength(Buffer, BufferSize * 4);
+  var Left := Entry.PackedSize;
+  while Left > 0 do
+  begin
+    var Count := ASource.Read(Buffer[0], Min(Left, Length(Buffer)));
+    if Count <= 0 then
+      raise EArchiveProblem.Create('파일이 중간에 끝났습니다: ' + AItem.Path);
+    FOutput.Write(Buffer[0], Count);
+    Dec(Left, Count);
+    AState.Advance(Count);
+  end;
+  if Descriptor then
+    WriteDescriptor(Entry);
+end;
+
+procedure TZipWriter.Finish;
+var
+  Last: TEndRecord;
+  Last64: TEnd64Record;
+  Locator: TLocator64;
+begin
+  var DirectoryDisk := -1;
+  var DirectoryOffset: Int64 := 0;
+  var DirectoryStart: Int64 := 0;
+  var OnDisk := 0;
+  var OnDiskPart := -1;
+  for var Entry in FEntries do
+  begin
+    var Header: TCentralHeader;
+    FillChar(Header, SizeOf(Header), 0);
+    var Long: TBytes := nil;
+    if Entry.Size >= $FFFFFFFF then
+      Long := Long + BytesOf(Entry.Size, 8);
+    if Entry.PackedSize >= $FFFFFFFF then
+      Long := Long + BytesOf(Entry.PackedSize, 8);
+    if Entry.DiskOffset >= $FFFFFFFF then
+      Long := Long + BytesOf(Entry.DiskOffset, 8);
+    if Long <> nil then
+    begin
+      var Head: array[0..1] of Word;
+      Head[0] := ExtraZip64;
+      Head[1] := Length(Long);
+      Long := BytesOf(Head, 4) + Long;
+    end;
+    Header.Signature := CentralSignature;
+    Header.MadeBy := Entry.MadeBy;
+    Header.Version := if Entry.Method = MethodZstd then 63 else if Entry.StoredMethod = MethodAes then 51 else if Long <> nil then 45 else 20;
+    Header.Flags := Entry.Flags;
+    Header.Method := Entry.StoredMethod;
+    Header.DosTime := Entry.DosTime;
+    Header.Crc := Entry.Crc;
+    Header.PackedSize := Min(Entry.PackedSize, Int64($FFFFFFFF));
+    Header.Size := Min(Entry.Size, Int64($FFFFFFFF));
+    Header.NameSize := Length(Entry.Name);
+    Header.ExtraSize := Length(Long) + Length(Entry.Extra);
+    Header.CommentSize := Length(Entry.Comment);
+    Header.Disk := Entry.Disk;
+    Header.Attributes := Entry.Attributes;
+    Header.Offset := Min(Entry.DiskOffset, Int64($FFFFFFFF));
+    var Whole := BytesOf(Header, SizeOf(Header)) + Entry.Name + Long + Entry.Extra + Entry.Comment;
+    FOutput.Reserve(Length(Whole));
+    if DirectoryDisk < 0 then
+    begin
+      DirectoryDisk := FOutput.Part;
+      DirectoryOffset := FOutput.PartPosition;
+      DirectoryStart := FOutput.Position;
+    end;
+    if OnDiskPart <> FOutput.Part then
+    begin
+      OnDiskPart := FOutput.Part;
+      OnDisk := 0;
+    end;
+    Inc(OnDisk);
+    FOutput.Write(Whole[0], Length(Whole));
+  end;
+  if DirectoryDisk < 0 then
+  begin
+    DirectoryDisk := FOutput.Part;
+    DirectoryOffset := FOutput.PartPosition;
+    DirectoryStart := FOutput.Position;
+  end;
+
+  var DirectorySize := FOutput.Position - DirectoryStart;
+  var RawComment := TEncoding.UTF8.GetBytes(FComment);
+  if Length(RawComment) > $FFFF then
+    raise EArchiveProblem.Create('압축 파일 설명이 너무 깁니다.');
+  { the end records go together into the last volume }
+  FOutput.Reserve(SizeOf(Last64) + SizeOf(Locator) + SizeOf(Last) + Length(RawComment));
+  if OnDiskPart <> FOutput.Part then
+    OnDisk := 0;
+  if (FEntries.Count >= $FFFF) or (DirectorySize >= $FFFFFFFF) or (DirectoryOffset >= $FFFFFFFF) then
+  begin
+    FillChar(Last64, SizeOf(Last64), 0);
+    Last64.Signature := End64Signature;
+    Last64.RecordSize := SizeOf(Last64) - 12;
+    Last64.MadeBy := 63;
+    Last64.Version := 45;
+    Last64.Disk := FOutput.Part;
+    Last64.DirectoryDisk := DirectoryDisk;
+    Last64.DiskCount := OnDisk;
+    Last64.Count := FEntries.Count;
+    Last64.DirectorySize := DirectorySize;
+    Last64.DirectoryOffset := DirectoryOffset;
+    Locator.Signature := Locator64Signature;
+    Locator.Disk := FOutput.Part;
+    Locator.Offset := FOutput.PartPosition;
+    Locator.DiskCount := FOutput.Part + 1;
+    FOutput.Write(Last64, SizeOf(Last64));
+    FOutput.Write(Locator, SizeOf(Locator));
+  end;
+  Last.Signature := EndSignature;
+  Last.Disk := FOutput.Part;
+  Last.DirectoryDisk := DirectoryDisk;
+  Last.DiskCount := Min(OnDisk, $FFFF);
+  Last.Count := Min(FEntries.Count, $FFFF);
+  Last.DirectorySize := Min(DirectorySize, Int64($FFFFFFFF));
+  Last.DirectoryOffset := Min(DirectoryOffset, Int64($FFFFFFFF));
+  Last.CommentSize := Length(RawComment);
+  FOutput.Write(Last, SizeOf(Last));
+  if RawComment <> nil then
+    FOutput.Write(RawComment[0], Length(RawComment));
+end;
+
+{ changes }
+
+procedure ModifyZip(AArchive: TZipArchive; const AChanges: TZipChanges; const AOptions: TZipOptions; AState: TJobState);
+begin
+  var Original := AArchive.FileName;
+  var Temporary := Original + '.lumizip.tmp';
+  var Output: TVolumeWriter := nil;
+  var Writer: TZipWriter := nil;
+  try
+    try
+      if not AArchive.CanModify then
+        raise EArchiveProblem.Create('이 압축 파일은 수정할 수 없습니다. 분할되지 않은 ZIP 파일만 수정할 수 있습니다.');
+      var Gone := TDictionary<TArchiveItem, Boolean>.Create;
+      try
+        for var Item in AChanges.Delete do
+          Gone.AddOrSetValue(Item, True);
+        { a file that is added takes the place of the one with its name }
+        var Added := TDictionary<string, Boolean>.Create;
+        try
+          for var Source in AChanges.Add do
+            Added.AddOrSetValue(Source.ItemPath.ToLower, True);
+          for var Item in AArchive.Items do
+            if Added.ContainsKey(Item.Path.ToLower) then
+              Gone.AddOrSetValue(Item, True);
+        finally
+          Added.Free;
+        end;
+
+        var Total: Int64 := 0;
+        for var Item in AArchive.Items do
+          if not Gone.ContainsKey(Item) then
+            Inc(Total, Item.PackedSize);
+        for var Source in AChanges.Add do
+          Inc(Total, Source.Size);
+        AState.Start(Total);
+
+        Output := TVolumeWriter.Create(Temporary, 0, vsZip);
+        Writer := TZipWriter.Create(Output, AOptions);
+        for var Item in AArchive.Items do
+        begin
+          if Gone.ContainsKey(Item) then
+            Continue;
+          var NewPath := '';
+          if AChanges.Rename <> nil then
+            if not AChanges.Rename.TryGetValue(Item, NewPath) then
+              NewPath := '';
+          Writer.CopyItem(AArchive.Stream, TZipItem(Item), NewPath, AState);
+        end;
+        Writer.AddFiles(AChanges.Add, AState);
+        Writer.Comment := if AChanges.SetComment then AChanges.Comment else AArchive.Comment;
+        Writer.Finish;
+      finally
+        Gone.Free;
+      end;
+      Output.Finish;
+    except
+      FreeAndNil(Writer);
+      if Output <> nil then
+        Output.Discard;
+      raise;
+    end;
+  finally
+    Writer.Free;
+    Output.Free;
+    AArchive.Free;
+  end;
+
+  if not MoveFileEx(PChar(LongPath(Temporary)), PChar(LongPath(Original)),
+    MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then
+  begin
+    var Reason := SysErrorMessage(GetLastError);
+    System.SysUtils.DeleteFile(LongPath(Temporary));
+    raise EArchiveProblem.Create('압축 파일을 바꿀 수 없습니다. ' + Reason);
+  end;
+end;
+
+{ the next local header from AFrom on, -1: none }
+function FindHeader(AStream: TStream; AFrom: Int64): Int64;
+begin
+  var Buffer: TBytes;
+  SetLength(Buffer, BufferSize);
+  while True do
+  begin
+    AStream.Position := AFrom;
+    var Count := AStream.Read(Buffer[0], Length(Buffer));
+    if Count < 4 then
+      Exit(-1);
+    for var I := 0 to Count - 4 do
+      if (Buffer[I] = $50) and (PCardinal(@Buffer[I])^ = LocalSignature) then
+        Exit(AFrom + I);
+    Inc(AFrom, Count - 3);
+  end;
+end;
+
+function RepairZip(const ADamaged, ARepaired: string; AState: TJobState): Integer;
+begin
+  Result := 0;
+  var Source := TVolumeReader.Create(ADamaged);
+  var Output: TVolumeWriter := nil;
+  var Writer: TZipWriter := nil;
+  var Nothing := TNullStream.Create;
+  var Trial := TJobState.Create;
+  var Item: TZipItem := nil;
+  try
+    try
+      Output := TVolumeWriter.Create(ARepaired, 0, vsZip);
+      Writer := TZipWriter.Create(Output, TZipOptions.Standard);
+      AState.Start(Source.Size);
+      var Seen: Int64 := 0;
+      var Place := FindHeader(Source, 0);
+      while Place >= 0 do
+      begin
+        AState.Advance(Place - Seen);
+        Seen := Place;
+        var Header: TLocalHeader;
+        Source.Position := Place;
+        if Source.Read(Header, SizeOf(Header)) < SizeOf(Header) then
+          Break;
+        FreeAndNil(Item);
+        Item := TZipItem.Create;
+        Item.HeaderOffset := Place;
+        Item.MadeBy := 20;
+        Item.Flags := Header.Flags;
+        Item.StoredMethod := Header.Method;
+        Item.DataMethod := Header.Method;
+        Item.DosTime := Header.DosTime;
+        Item.Crc := Header.Crc;
+        Item.Size := Header.Size;
+        Item.PackedSize := Header.PackedSize;
+        SetLength(Item.RawName, Header.NameSize);
+        var Extra: TBytes;
+        SetLength(Extra, Header.ExtraSize);
+        var Next := Place + 4;
+        if (Header.NameSize > 0) and (Source.Read(Item.RawName[0], Header.NameSize) = Header.NameSize) and
+          ((Header.ExtraSize = 0) or (Source.Read(Extra[0], Header.ExtraSize) = Header.ExtraSize)) then
+        begin
+          var UnicodeName: string;
+          ApplyExtra(Item, Extra, Header.Size = $FFFFFFFF, Header.PackedSize = $FFFFFFFF, nil, False, nil, False,
+            UnicodeName);
+          Item.Path := DecodeFreeText(Item.RawName);
+          if Item.Path.EndsWith('/') then
+            Item.Kind := ikFolder;
+          Item.Encrypted := Item.Flags and FlagEncrypted <> 0;
+          AState.Current := Item.Path;
+          var Data := Source.Position;
+          var Known := (Item.Flags and FlagDescriptor = 0) or (Item.PackedSize > 0);
+          Item.HasCrc := Known;
+          if not Known then
+            Item.Size := -1;
+          try
+            if Item.Encrypted then
+            begin
+              { without the password only its frame can be checked: what comes after it must be a record }
+              Item.HasCrc := False;
+              var After: Word := 0;
+              Source.Position := Data + Item.PackedSize;
+              if not Known or (Source.Read(After, 2) <> 2) or (After <> $4B50) then
+                raise EArchiveProblem.Create('손상되었거나 확인할 수 없는 암호화된 파일입니다.');
+            end
+            else
+              DecodeItem(Source, Item, if Known then Item.PackedSize else -1, Nothing, '', Trial);
+            Item.HasCrc := True;
+            Writer.CopyItem(Source, Item, '', Trial);
+            Inc(Result);
+            Next := Data + Item.PackedSize;
+          except
+            on Problem: EArchiveProblem do
+              AState.AddProblem(Item.Path + ': ' + Problem.Message);
+            on Problem: EStreamError do
+              AState.AddProblem(Item.Path + ': ' + Problem.Message);
+          end;
+        end;
+        Place := FindHeader(Source, Next);
+      end;
+      if Result = 0 then
+        raise EArchiveProblem.Create('복구할 수 있는 파일이 없습니다.');
+      Writer.Finish;
+      Output.Finish;
+      AState.Advance(Source.Size - Seen);
+    except
+      if Output <> nil then
+        Output.Discard;
+      raise;
+    end;
+  finally
+    Item.Free;
+    Trial.Free;
+    Nothing.Free;
+    Writer.Free;
+    Output.Free;
+    Source.Free;
+  end;
+end;
+
+end.

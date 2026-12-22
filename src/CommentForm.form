@@ -1,0 +1,41 @@
+format 1
+
+form CommentWindow: TCommentWindow {
+  Caption = "압축 파일 설명 편집"
+  Width = 560
+  Height = 392
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+
+  Editor: TMemo {
+    Bounds = (20, 20, 520, 306)
+    ScrollBars = ssVertical
+    TabOrder = 0
+  }
+  Footer: TPanel {
+    Bounds = (0, 0, 560, 52)
+    Align = alBottom
+    LoadButton: TButton {
+      Bounds = (20, 10, 180, 30)
+      Caption = "문서 파일에서 불러오기..."
+      TabOrder = 1
+      OnClick = LoadClick
+    }
+    OkButton: TButton {
+      Bounds = (340, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "확인"
+      Variant = bvPrimary
+      ModalResult = 1
+      TabOrder = 2
+    }
+    CancelButton: TButton {
+      Bounds = (444, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "취소"
+      Cancel = true
+      ModalResult = 2
+      TabOrder = 3
+    }
+  }
+}

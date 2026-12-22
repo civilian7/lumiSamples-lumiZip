@@ -1,0 +1,19 @@
+program LumiZip;
+
+{$APPTYPE GUI}
+
+uses
+  Vcl.Base.Forms,
+  LumiZip.Commands,
+  MainForm;
+
+begin
+  Application.Initialize;
+  if RunCommandLine(var FileName) then
+    Exit;
+  Application.CreateForm(TMainWindow, MainWindow);
+  MainWindow.Show;
+  if FileName <> '' then
+    MainWindow.OpenFile(FileName);
+  Application.Run;
+end.

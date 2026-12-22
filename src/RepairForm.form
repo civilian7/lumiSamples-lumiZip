@@ -1,0 +1,65 @@
+format 1
+
+form RepairWindow: TRepairWindow {
+  Caption = "압축 파일 복구"
+  Width = 560
+  Height = 178
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+  OnDropFiles = WindowDropFiles
+
+  DamagedLabel: TLabel {
+    Bounds = (16, 26, 108, 20)
+    Caption = "복구할 파일(&D):"
+    FocusControl = DamagedEdit
+  }
+  DamagedEdit: TEdit {
+    Bounds = (124, 22, 304, 24)
+    TabOrder = 0
+  }
+  DamagedButton: TButton {
+    Bounds = (440, 20, 100, 28)
+    Caption = "찾아보기..."
+    TabOrder = 1
+    OnClick = DamagedClick
+  }
+  RepairedLabel: TLabel {
+    Bounds = (16, 62, 108, 20)
+    Caption = "복구된 파일(&R):"
+    FocusControl = RepairedEdit
+  }
+  RepairedEdit: TEdit {
+    Bounds = (124, 58, 304, 24)
+    TabOrder = 2
+  }
+  RepairedButton: TButton {
+    Bounds = (440, 56, 100, 28)
+    Caption = "찾아보기..."
+    TabOrder = 3
+    OnClick = RepairedClick
+  }
+  ResultLabel: TLabel {
+    Bounds = (16, 94, 528, 20)
+  }
+  Footer: TPanel {
+    Bounds = (0, 0, 560, 52)
+    Align = alBottom
+    StartButton: TButton {
+      Bounds = (340, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "복구 시작"
+      Default = true
+      Variant = bvPrimary
+      TabOrder = 4
+      OnClick = StartClick
+    }
+    CloseButton: TButton {
+      Bounds = (444, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "닫기"
+      Cancel = true
+      ModalResult = 2
+      TabOrder = 5
+    }
+  }
+}

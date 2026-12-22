@@ -1,0 +1,66 @@
+format 1
+
+form ViewerWindow: TViewerWindow {
+  Caption = "lumiZip"
+  Width = 1100
+  Height = 760
+  StartPosition = spScreenCenter
+  OnShow = WindowShow
+  OnClose = WindowClose
+
+  Bar: TToolBar {
+    Bounds = (0, 0, 1100, 44)
+    Align = alTop
+    BottomLine = true
+    Indent = 4
+    ItemPadding = 10
+    Items = [
+      {
+        Name = "previous"
+        IconName = "chevron-left"
+        OnClick = PreviousExecute
+      }
+      {
+        Name = "next"
+        IconName = "chevron-right"
+        OnClick = NextExecute
+      }
+      {
+        Name = "name"
+        ItemType = tisText
+      }
+      {
+        ItemType = tisSpacer
+      }
+      {
+        Name = "state"
+        ItemType = tisText
+      }
+      {
+        Name = "open"
+        Caption = "프로그램으로 열기"
+        IconName = "folder-open"
+        DisplayStyle = dsIconAndText
+        OnClick = OpenClick
+      }
+    ]
+  }
+  Actions: TActionList {
+    ActPrevious: TAction {
+      ShortCut = 37
+      OnExecute = PreviousExecute
+    }
+    ActNext: TAction {
+      ShortCut = 39
+      OnExecute = NextExecute
+    }
+    ActClose: TAction {
+      ShortCut = 27
+      OnExecute = CloseExecute
+    }
+    ActCloseToo: TAction {
+      ShortCut = 32
+      OnExecute = CloseExecute
+    }
+  }
+}

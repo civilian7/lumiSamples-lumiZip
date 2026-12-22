@@ -1,0 +1,72 @@
+format 1
+
+form ConflictWindow: TConflictWindow {
+  Caption = "파일 덮어쓰기 확인"
+  Width = 560
+  Height = 294
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+
+  Message: TLabel {
+    AutoSize = false
+    Bounds = (16, 16, 528, 24)
+    Caption = "이미 같은 이름의 파일이 존재합니다."
+    Style = "font-size: 15px; font-weight: 600"
+  }
+  ExistingTitle: TLabel {
+    Bounds = (16, 52, 528, 20)
+    Caption = "기존 파일"
+    Style = "font-weight: 600"
+  }
+  ExistingPath: TLabel {
+    Bounds = (16, 74, 528, 20)
+    Ellipsis = lePath
+  }
+  ExistingInfo: TLabel {
+    Bounds = (16, 96, 528, 20)
+  }
+  NewTitle: TLabel {
+    Bounds = (16, 128, 528, 20)
+    Caption = "압축 풀 파일"
+    Style = "font-weight: 600"
+  }
+  NewPath: TLabel {
+    Bounds = (16, 150, 528, 20)
+    Ellipsis = lePath
+  }
+  NewInfo: TLabel {
+    Bounds = (16, 172, 528, 20)
+  }
+  ForAllCheck: TCheckBox {
+    Bounds = (20, 204, 300, 24)
+    Caption = "모든 파일에 적용(&A)"
+  }
+  Footer: TPanel {
+    Bounds = (0, 0, 560, 52)
+    Align = alBottom
+    SkipButton: TButton {
+      Bounds = (20, 10, 112, 30)
+      Caption = "건너뛰기(&1)"
+      ModalResult = 101
+    }
+    OverwriteButton: TButton {
+      Bounds = (140, 10, 112, 30)
+      Caption = "덮어쓰기(&2)"
+      Variant = bvPrimary
+      Default = true
+      ModalResult = 102
+    }
+    RenameButton: TButton {
+      Bounds = (260, 10, 112, 30)
+      Caption = "이름 변경(&3)"
+      ModalResult = 103
+    }
+    StopButton: TButton {
+      Bounds = (428, 10, 112, 30)
+      Anchors = [akTop, akRight]
+      Caption = "취소"
+      Cancel = true
+      ModalResult = 2
+    }
+  }
+}

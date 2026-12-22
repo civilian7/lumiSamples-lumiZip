@@ -1,0 +1,58 @@
+format 1
+
+form ProgressWindow: TProgressWindow {
+  Caption = "lumiZip"
+  Width = 560
+  Height = 208
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+  OnShow = WindowShow
+  OnCloseQuery = WindowCloseQuery
+
+  TitleLabel: TLabel {
+    AutoSize = false
+    Bounds = (16, 16, 528, 24)
+    Style = "font-size: 15px; font-weight: 600"
+  }
+  CurrentLabel: TLabel {
+    Bounds = (16, 46, 528, 20)
+    Ellipsis = lePath
+  }
+  Bar: TProgressBar {
+    Bounds = (20, 74, 520, 20)
+    ShowText = true
+  }
+  SizeLabel: TLabel {
+    Bounds = (16, 102, 528, 20)
+  }
+  TimeLabel: TLabel {
+    Bounds = (16, 124, 528, 20)
+  }
+  ProblemMemo: TMemo {
+    Bounds = (20, 154, 520, 150)
+    ReadOnly = true
+    ScrollBars = ssBoth
+    Visible = false
+  }
+  Footer: TPanel {
+    Bounds = (0, 0, 560, 52)
+    Align = alBottom
+    PauseButton: TButton {
+      Bounds = (340, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "일시 정지"
+      OnClick = PauseClick
+    }
+    StopButton: TButton {
+      Bounds = (444, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "중지"
+      Cancel = true
+      OnClick = StopClick
+    }
+  }
+  Ticker: TTimer {
+    Interval = 100
+    OnTimer = TickerTick
+  }
+}

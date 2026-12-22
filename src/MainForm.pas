@@ -1,0 +1,1824 @@
+unit MainForm;
+
+{ The main window: the start screen, and an open archive as a tree of folders and a list of files. }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Types,
+  System.UITypes,
+  System.Actions,
+  System.Generics.Collections,
+  Vcl.Forms,
+  Vcl.ActionList,
+  Vcl.Bar,
+  Vcl.StatusBar,
+  Vcl.Panel,
+  Vcl.Buttons,
+  Vcl.TreeView,
+  Vcl.ListView,
+  Vcl.Splitter,
+  Vcl.Memo,
+  Vcl.Labels,
+  Vcl.Edit,
+  Vcl.Timers,
+  Vcl.Breadcrumb,
+  Vcl.Direct2D,
+  LumiZip.Types,
+  LumiZip.Zip,
+  LumiZip.Operations,
+  LumiZip.Preview,
+  LumiZip.FileViews;
+{$ENDREGION}
+
+type
+  { a line of the list. A folder need not have an item of its own in the archive }
+  TRow = class
+    Path: string;
+    Item: TArchiveItem;
+    Folder: Boolean;
+    function Name: string;
+  end;
+
+  { a file from the archive that was opened in its program; when it is changed there, it can be put back }
+  TOpenedFile = record
+    DiskPath: string;
+    ItemPath: string;
+    Age: TDateTime;
+  end;
+
+  TMainWindow = class(TForm)
+  published
+    CommandBar: TToolBar;
+    SearchEdit: TEdit;
+    PathBar: TPanel;
+    UpButton: TButton;
+    StatusBar: TStatusBar;
+    StartPanel: TPanel;
+    StartBox: TPanel;
+    StartOpen: TButton;
+    StartNew: TButton;
+    StartMore: TButton;
+    StartRepair: TButton;
+    StartChecksum: TButton;
+    StartPasswords: TButton;
+    StartOptions: TButton;
+    RecentLabel: TLabel;
+    RecentList: TListView;
+    WorkPanel: TPanel;
+    Tree: TTreeView;
+    TreeSplitter: TSplitter;
+    DetailsPanel: TPanel;
+    DetailsSplitter: TSplitter;
+    DetailName: TLabel;
+    Key1: TLabel;
+    Value1: TLabel;
+    Key2: TLabel;
+    Value2: TLabel;
+    Key3: TLabel;
+    Value3: TLabel;
+    Key4: TLabel;
+    Value4: TLabel;
+    Key5: TLabel;
+    Value5: TLabel;
+    Key6: TLabel;
+    Value6: TLabel;
+    Key7: TLabel;
+    Value7: TLabel;
+    Key8: TLabel;
+    Value8: TLabel;
+    CommentMemo: TMemo;
+    List: TListView;
+    SearchTimer: TTimer;
+    ListMenu: TPopupMenu;
+    MoreMenu: TPopupMenu;
+    RecentMenu: TPopupMenu;
+    Actions: TActionList;
+    ActOpen: TAction;
+    ActView: TAction;
+    ActCloseArchive: TAction;
+    ActNew: TAction;
+    ActNewWindow: TAction;
+    ActNewAdmin: TAction;
+    ActSaveAs: TAction;
+    ActDeleteArchive: TAction;
+    ActEraseArchive: TAction;
+    ActShowFolder: TAction;
+    ActTest: TAction;
+    ActScan: TAction;
+    ActExtractNow: TAction;
+    ActExtract: TAction;
+    ActExit: TAction;
+    ActRename: TAction;
+    ActAddFiles: TAction;
+    ActAddFolder: TAction;
+    ActDeleteFiles: TAction;
+    ActEditComment: TAction;
+    ActCopy: TAction;
+    ActPaste: TAction;
+    ActCopyPath: TAction;
+    ActSelectAll: TAction;
+    ActFind: TAction;
+    ActGoUp: TAction;
+    ActOptions: TAction;
+    ActPasswords: TAction;
+    ActShowTree: TAction;
+    ActShowDetails: TAction;
+    ActShowStatus: TAction;
+    ActViewLargeIcon: TAction;
+    ActViewSmallIcon: TAction;
+    ActViewList: TAction;
+    ActViewReport: TAction;
+    ActColumns: TAction;
+    ActOnTop: TAction;
+    ActRepair: TAction;
+    ActChecksum: TAction;
+    ActAbout: TAction;
+    procedure OpenExecute(Sender: TObject);
+    procedure CloseArchiveExecute(Sender: TObject);
+    procedure NewExecute(Sender: TObject);
+    procedure NewWindowExecute(Sender: TObject);
+    procedure NewAdminExecute(Sender: TObject);
+    procedure SaveAsExecute(Sender: TObject);
+    procedure DeleteArchiveExecute(Sender: TObject);
+    procedure EraseArchiveExecute(Sender: TObject);
+    procedure ShowFolderExecute(Sender: TObject);
+    procedure TestExecute(Sender: TObject);
+    procedure ScanExecute(Sender: TObject);
+    procedure ExtractNowExecute(Sender: TObject);
+    procedure ExtractExecute(Sender: TObject);
+    procedure ExitExecute(Sender: TObject);
+    procedure RenameExecute(Sender: TObject);
+    procedure AddFilesExecute(Sender: TObject);
+    procedure AddFolderExecute(Sender: TObject);
+    procedure DeleteFilesExecute(Sender: TObject);
+    procedure EditCommentExecute(Sender: TObject);
+    procedure CopyExecute(Sender: TObject);
+    procedure PasteExecute(Sender: TObject);
+    procedure CopyPathExecute(Sender: TObject);
+    procedure SelectAllExecute(Sender: TObject);
+    procedure FindExecute(Sender: TObject);
+    procedure GoUpExecute(Sender: TObject);
+    procedure OptionsExecute(Sender: TObject);
+    procedure PasswordsExecute(Sender: TObject);
+    procedure ShowTreeExecute(Sender: TObject);
+    procedure ShowDetailsExecute(Sender: TObject);
+    procedure ShowStatusExecute(Sender: TObject);
+    procedure ViewLargeIconExecute(Sender: TObject);
+    procedure ViewSmallIconExecute(Sender: TObject);
+    procedure ViewListExecute(Sender: TObject);
+    procedure ViewReportExecute(Sender: TObject);
+    procedure ColumnsExecute(Sender: TObject);
+    procedure OnTopExecute(Sender: TObject);
+    procedure RepairExecute(Sender: TObject);
+    procedure ChecksumExecute(Sender: TObject);
+    procedure AboutExecute(Sender: TObject);
+    procedure WindowCreate(Sender: TObject);
+    procedure WindowClose(Sender: TObject);
+    procedure WindowActivate(Sender: TObject);
+    procedure WindowDropFiles(Sender: TObject; const AFiles: TArray<string>; X, Y: Single);
+    procedure StartResize(Sender: TObject);
+    procedure ActionsUpdate(Action: TBasicAction; var Handled: Boolean);
+    procedure MoreClick(Sender: TObject);
+    procedure ViewExecute(Sender: TObject);
+    procedure DetailsResize(Sender: TObject);
+    procedure SearchChange(Sender: TObject);
+    procedure SearchKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure SearchTick(Sender: TObject);
+    procedure CrumbClick(ASender: TObject; AIndex: Integer; AItem: TBreadcrumbItem);
+    procedure RecentDblClick(ASender: TObject; AIndex: Integer);
+    procedure RecentDrawCell(ASender: TObject; AD2D: TD2DCanvas; ARow, AColumn: Integer; const ARect: TRect;
+      const AText: string; AAlignment: TAlignment; AColor: TColor; var AHandled: Boolean);
+    procedure RecentKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure RecentMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure RecentOpenClick(Sender: TObject);
+    procedure RecentFolderClick(Sender: TObject);
+    procedure RecentRemoveClick(Sender: TObject);
+    procedure ListDrawCell(ASender: TObject; AD2D: TD2DCanvas; ARow, AColumn: Integer; const ARect: TRect;
+      const AText: string; AAlignment: TAlignment; AColor: TColor; var AHandled: Boolean);
+    procedure ExtractHereClick(Sender: TObject);
+    procedure ExtractNamedClick(Sender: TObject);
+    procedure TreeSelected(ANode: TTreeNode);
+    procedure ListSelect(Sender: TObject);
+    procedure ListDblClick(ASender: TObject; AIndex: Integer);
+    procedure ListKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure ListMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure ListMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure ListMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure OpenItemClick(Sender: TObject);
+  private
+    { made in code: the designer does not know it }
+    PathCrumbs: TBreadcrumb;
+    FPreview: TFilePreview;
+    { lines of ShowDetails }
+    FDetailCount: Integer;
+    FArchive: TArchive;
+    FFolder: string;
+    { find results in place of a folder }
+    FFinding: Boolean;
+    FFindText: string;
+    FCodePage: Integer;
+    FNodes: TDictionary<string, TTreeNode>;
+    FFilling: Boolean;
+    { the column of each place in the list }
+    FColumns: TArray<Integer>;
+    FSortColumn: Integer;
+    FSortDown: Boolean;
+    { the selection before the button went down: a click makes it a single item, but a drag takes all of it }
+    FSettled: TArray<string>;
+    FPressed: string;
+    FPressPoint: TPointF;
+    FDragging: Boolean;
+    FOpened: TList<TOpenedFile>;
+    FAskingBack: Boolean;
+    procedure ApplySettings;
+    procedure ApplyColumns;
+    procedure ApplyView;
+    procedure FillRecent;
+    function SelectedRecent: string;
+    function RecentClick(const AFileName: string): TMenuClickEvent;
+    procedure AddPageItem(AMenu: TMenuItem; const ACaption: string; ACodePage: Integer);
+    procedure FillTree;
+    function NodeOf(const AFolder: string): TTreeNode;
+    procedure GoToFolder(const AFolder: string);
+    procedure FillList;
+    procedure SortList;
+    function ColumnText(ARow: TRow; AColumn: Integer): string;
+    procedure ShowPath;
+    { of the selected file; with none selected, of the archive }
+    procedure ShowDetails;
+    procedure PlaceDetails(Sender: TObject);
+    procedure ShowTotals;
+    procedure UpdateButtons;
+    procedure ShowProblem(Sender: TObject; E: Exception);
+    procedure ExtractWith(const ARequest: TExtractRequest);
+    function RequestFor(ATarget: TExtractTarget): TExtractRequest;
+    procedure CloseArchive;
+    function LoadArchive(const AFileName, APassword, AFolder: string): Boolean;
+    procedure Reload(const AName, APassword: string);
+    function Selection: TArray<string>;
+    { of the items of ABase that were selected; '' while finding }
+    function SelectionBase: string;
+    procedure OpenRow(ARow: TRow);
+    procedure Edit(AAdding: Boolean; const AEdit: TZipEdit);
+    procedure AddPaths(const APaths: TArray<string>);
+    procedure ExtractTo(ATarget: TExtractTarget);
+    procedure DeleteWholeArchive(ARecycle: Boolean);
+    procedure SetViewStyle(AStyle: TListViewStyle);
+  public
+    destructor Destroy; override;
+    procedure OpenFile(const AFileName: string);
+  end;
+
+var
+  MainWindow: TMainWindow;
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.StrUtils,
+  System.Math,
+  System.IOUtils,
+  System.Generics.Defaults,
+  Winapi.Windows,
+  Winapi.ShellAPI,
+  Vcl.Styles,
+  Vcl.Themes,
+  Vcl.WinControls,
+  Vcl.Svg,
+  Vcl.Clipbrd,
+  Vcl.Dialogs,
+  Vcl.InputDialog,
+  Vcl.SelectDirectory,
+  Vcl.Shell.DragFiles,
+  LumiZip.Volumes,
+  LumiZip.Engine,
+  LumiZip.Settings,
+  LumiZip.Shell,
+  ProgressForm,
+  CompressForm,
+  ViewerForm,
+  ExtractForm,
+  OptionsForm,
+  PasswordListForm,
+  CommentForm,
+  ChecksumForm,
+  RepairForm,
+  ItemsForm,
+  DropForm;
+{$ENDREGION}
+
+{$R *.form}
+
+const
+  ProgramName = 'lumiZip';
+  ProgramVersion = '0.1.0';
+  { the largest picture the preview reads }
+
+  ColumnName = 0;
+  ColumnSize = 1;
+  ColumnPacked = 2;
+  ColumnRatio = 3;
+  ColumnType = 4;
+  ColumnModified = 5;
+  ColumnMethod = 6;
+  ColumnEncryption = 7;
+  ColumnCrc = 8;
+  ColumnAttributes = 9;
+  ColumnComment = 10;
+  ColumnFolder = 11;
+  ColumnNames: array[0..11] of string = ('이름', '크기', '압축 크기', '압축률', '종류', '수정한 날짜', '압축 방식',
+    '암호 방식', 'CRC', '속성', '파일 설명', '폴더');
+  ColumnWidths: array[0..11] of Integer = (236, 80, 80, 64, 104, 126, 90, 90, 80, 60, 140, 160);
+
+type
+  { what is under the pointer is not public }
+  TListAccess = class(TListView);
+
+function TRow.Name: string;
+begin
+  Result := Copy(Path, LastDelimiter('/', Path) + 1);
+end;
+
+function ParentOf(const APath: string): string;
+begin
+  Result := Copy(APath, 1, LastDelimiter('/', APath) - 1);
+end;
+
+procedure StartProgram(const AVerb, AParameters: string);
+begin
+  ShellExecute(0, PChar(AVerb), PChar(ParamStr(0)), PChar(AParameters), nil, SW_SHOWNORMAL);
+end;
+
+procedure Tell(const AText: string);
+begin
+  MessageDlg(AText, mtInformation, [mbOK], 0);
+end;
+
+function Confirm(const AText: string): Boolean;
+begin
+  Result := MessageDlg(AText, mtConfirmation, [mbYes, mbNo], 0) = mrYes;
+end;
+
+{ ---- the window ---- }
+
+{ what the user can do something about, without the stack trace }
+procedure TMainWindow.ShowProblem(Sender: TObject; E: Exception);
+begin
+  if E is EArchiveProblem then
+  begin
+    MessageDlg(E.Message, mtError, [mbOK], 0);
+    Exit;
+  end;
+  { the usual report is only for errors nobody handles }
+  Application.OnException := nil;
+  try
+    Application.HandleException(E);
+  finally
+    Application.OnException := ShowProblem;
+  end;
+end;
+
+procedure TMainWindow.WindowCreate(Sender: TObject);
+begin
+  Application.OnException := ShowProblem;
+  FNodes := TDictionary<string, TTreeNode>.Create;
+  FOpened := TList<TOpenedFile>.Create;
+  FSortColumn := ColumnName;
+  CommandBar.Padding.Left := 4;
+  CommandBar.Padding.Top := 6;
+  CommandBar.Padding.Right := 4;
+  CommandBar.Padding.Bottom := 6;
+  CommandBar.AddControlHost(SearchEdit).Index := CommandBar.FindByName('details').Index;
+  { OnExecute, not OnClick: with it the bar draws the line before the arrow }
+  CommandBar.FindByName('extract').OnExecute :=
+    procedure
+    begin
+      ExtractNowExecute(nil);
+    end;
+  FPreview := TFilePreview.Create(Self);
+  FPreview.Parent := DetailsPanel;
+  FPreview.OnLoaded := PlaceDetails;
+  DetailsPanel.Width := EnsureRange(Settings.DetailsWidth, 200, 900);
+  PathCrumbs := TBreadcrumb.Create(Self);
+  PathCrumbs.Parent := PathBar;
+  PathCrumbs.SetBounds(32, 3, Round(PathBar.Width) - 44, 28);
+  PathCrumbs.Anchors := [akLeft, akTop, akRight];
+  PathCrumbs.OnItemClick := CrumbClick;
+  Tree.Width := EnsureRange(Settings.TreeWidth, 80, 600);
+  FillRecent;
+  ApplySettings;
+end;
+
+destructor TMainWindow.Destroy;
+begin
+  FArchive.Free;
+  FNodes.Free;
+  FOpened.Free;
+  inherited;
+end;
+
+procedure TMainWindow.WindowClose(Sender: TObject);
+begin
+  Settings.TreeWidth := Round(Tree.Width);
+  SaveSettings;
+end;
+
+procedure TMainWindow.ApplySettings;
+begin
+  Application.ColorScheme := TColorScheme(EnsureRange(Settings.ColorScheme, 0, 2));
+  FormStyle := if Settings.AlwaysOnTop then fsStayOnTop else fsNormal;
+  ApplyColumns;
+  ApplyView;
+  if FArchive <> nil then
+    FillList;
+end;
+
+procedure TMainWindow.ApplyView;
+begin
+  var Working := FArchive <> nil;
+  StartPanel.Visible := not Working;
+  WorkPanel.Visible := Working;
+  PathBar.Visible := Working;
+  CommandBar.Visible := Working;
+  CommandBar.FindByName('details').Checked := Settings.ShowDetails;
+  Tree.Visible := Settings.ShowTree;
+  TreeSplitter.Visible := Settings.ShowTree;
+  DetailsPanel.Visible := Settings.ShowDetails;
+  DetailsSplitter.Visible := Settings.ShowDetails;
+  StatusBar.Visible := Settings.ShowStatusBar and Working;
+  List.ViewStyle := TListViewStyle(EnsureRange(Settings.ViewStyle, 0, 3));
+  Caption := if not Working then ProgramName
+    else (if Settings.FullPathInTitle then FArchive.FileName else ExtractFileName(FArchive.FileName)) + ' - ' +
+      ProgramName;
+  ShowTotals;
+end;
+
+procedure TMainWindow.StartResize(Sender: TObject);
+const
+  Gap = 12;
+  RowHeight = 24;
+begin
+  if RecentList = nil then
+    Exit;
+  StartMore.Left := StartPanel.Width - 44;
+  var Width := EnsureRange(Round(StartPanel.Width) - 96, 560, 760);
+  var Height: Integer := StartRepair.Top + StartRepair.Height;
+  if RecentList.Visible then
+    Height := RecentList.Top + EnsureRange((RecentList.Items.Count + 2) * RowHeight, 120,
+      Max(120, Round(StartPanel.Height) - RecentList.Top - 96));
+  StartBox.SetBounds(Max(16, (Round(StartPanel.Width) - Width) div 2),
+    Max(48, (Round(StartPanel.Height) - Height) * 2 div 5), Width, Height);
+
+  var Half := (Width - Gap) div 2;
+  StartOpen.SetBounds(0, 0, Half, StartOpen.Height);
+  StartNew.SetBounds(Half + Gap, 0, Width - Half - Gap, StartNew.Height);
+  var Tools: TArray<TButton> := [StartRepair, StartChecksum, StartPasswords, StartOptions];
+  for var I := 0 to High(Tools) do
+    Tools[I].SetBounds(I * Width div 4, Tools[I].Top, Width div 4 - 8, Tools[I].Height);
+
+  RecentList.SetBounds(0, RecentList.Top, Width, Height - RecentList.Top);
+  { the folder takes what the other columns leave }
+  RecentList.Columns[1].Width := Width - RecentList.Columns[0].Width - RecentList.Columns[2].Width -
+    RecentList.Columns[3].Width - 16;
+end;
+
+{ ---- what can be done now ---- }
+
+{ of the buttons: they have no action, for theirs are shorter captions }
+procedure TMainWindow.UpdateButtons;
+begin
+  if FArchive = nil then
+    Exit;
+  CommandBar.FindByName('add').Enabled := FArchive.CanModify;
+  CommandBar.FindByName('delete').Enabled := FArchive.CanModify and (List.SelectedCount > 0);
+  UpButton.Enabled := FFinding or (FFolder <> '');
+  var ExtractItem := CommandBar.FindByName('extract');
+  ExtractItem.Caption := if List.SelectedCount > 0 then '선택 항목 풀기' else '압축 풀기';
+  ExtractItem.SubItems[1].Caption := '"' + ArchiveStem(FArchive.FileName) + '" 폴더에 풀기';
+end;
+
+procedure TMainWindow.ActionsUpdate(Action: TBasicAction; var Handled: Boolean);
+begin
+  Handled := True;
+  var Working := FArchive <> nil;
+  var Selected := if Working then List.SelectedCount else 0;
+  var Item := TAction(Action);
+  { these keys are those of the preview while it has the focus }
+  if FPreview.HasFocus and ((Item = ActDeleteFiles) or (Item = ActCopy) or (Item = ActPaste) or
+    (Item = ActSelectAll)) then
+    Item.Enabled := False
+  else if (Item = ActCloseArchive) or (Item = ActSaveAs) or (Item = ActDeleteArchive) or (Item = ActEraseArchive) or
+    (Item = ActShowFolder) or (Item = ActTest) or (Item = ActScan) or (Item = ActExtract) or (Item = ActFind) or
+    (Item = ActExtractNow) or (Item = ActSelectAll) then
+    Item.Enabled := Working
+  else if (Item = ActAddFiles) or (Item = ActAddFolder) or (Item = ActEditComment) or (Item = ActPaste) then
+    Item.Enabled := Working and FArchive.CanModify
+  else if Item = ActDeleteFiles then
+    Item.Enabled := Working and FArchive.CanModify and (Selected > 0)
+  else if Item = ActRename then
+    Item.Enabled := Working and FArchive.CanModify and (Selected = 1)
+  else if Item = ActView then
+    Item.Enabled := (Selected = 1) and not TRow(List.Items[List.SelectedIndices[0]].Data).Folder
+  else if (Item = ActCopy) or (Item = ActCopyPath) then
+    Item.Enabled := Selected > 0
+  else if Item = ActGoUp then
+    Item.Enabled := Working and (FFinding or (FFolder <> ''))
+  else if Item = ActShowTree then
+    Item.Checked := Settings.ShowTree
+  else if Item = ActShowDetails then
+    Item.Checked := Settings.ShowDetails
+  else if Item = ActShowStatus then
+    Item.Checked := Settings.ShowStatusBar
+  else if Item = ActOnTop then
+    Item.Checked := Settings.AlwaysOnTop
+  else if Item = ActViewLargeIcon then
+    Item.Checked := List.ViewStyle = lvsLargeIcon
+  else if Item = ActViewSmallIcon then
+    Item.Checked := List.ViewStyle = lvsSmallIcon
+  else if Item = ActViewList then
+    Item.Checked := List.ViewStyle = lvsList
+  else if Item = ActViewReport then
+    Item.Checked := List.ViewStyle = lvsReport;
+end;
+
+{ ---- opening ---- }
+
+procedure TMainWindow.CloseArchive;
+begin
+  StopPreview;
+  { the rows and nodes point into it }
+  List.Items.Clear;
+  Tree.RootNodes.Clear;
+  FNodes.Clear;
+  FPreview.Clear;
+  FreeAndNil(FArchive);
+  FFolder := '';
+  FFinding := False;
+  FFindText := '';
+  SearchTimer.Enabled := False;
+  SearchEdit.Text := '';
+  SearchTimer.Enabled := False;
+  FSettled := nil;
+  FOpened.Clear;
+end;
+
+function TMainWindow.LoadArchive(const AFileName, APassword, AFolder: string): Boolean;
+begin
+  var Name := AFileName;
+  var CodePage := FCodePage;
+  var Loaded: TArchive := nil;
+  RunJob(ExtractFileName(Name) + ' 열기',
+    procedure(AState: TJobState)
+    begin
+      Loaded := OpenArchive(Name, CodePage, AState);
+    end);
+  Result := Loaded <> nil;
+  if not Result then
+    Exit;
+  var Opened := FOpened.ToArray;
+  var Same := (FArchive <> nil) and SameText(FArchive.FileName, Loaded.FileName);
+  CloseArchive;
+  FArchive := Loaded;
+  FArchive.Password := APassword;
+  if Same then
+    FOpened.AddRange(Opened);
+  FillTree;
+  ApplyView;
+  GoToFolder(AFolder);
+  if Visible then
+    List.SetFocus;
+end;
+
+procedure TMainWindow.OpenFile(const AFileName: string);
+begin
+  FCodePage := 0;
+  if LoadArchive(ExpandFileName(AFileName), '', '') then
+  begin
+    Settings.AddRecent(FArchive.FileName);
+    SaveSettings;
+    FillRecent;
+  end;
+end;
+
+{ after the archive was changed on disk }
+procedure TMainWindow.Reload(const AName, APassword: string);
+begin
+  var Folder := FFolder;
+  var Opened := FOpened.ToArray;
+  if not LoadArchive(AName, APassword, Folder) then
+  begin
+    CloseArchive;
+    ApplyView;
+  end
+  else if FOpened.Count = 0 then
+    FOpened.AddRange(Opened);
+end;
+
+procedure TMainWindow.OpenExecute(Sender: TObject);
+begin
+  var Dialog := TOpenDialog.Create(Self);
+  try
+    Dialog.Filter := '압축 파일|*' + string.Join(';*', ArchiveExtensions) + '|모든 파일|*.*';
+    if Dialog.Execute then
+      OpenFile(Dialog.FileName);
+  finally
+    Dialog.Free;
+  end;
+end;
+
+function TMainWindow.RecentClick(const AFileName: string): TMenuClickEvent;
+begin
+  var Name := AFileName;
+  Result := procedure(Sender: TObject)
+    begin
+      OpenFile(Name);
+    end;
+end;
+
+procedure TMainWindow.FillRecent;
+begin
+  var Menu := MoreMenu.FindByName('recent');
+  Menu.Items.Clear;
+  for var Name in Settings.Recent do
+    Menu.AddItem(MenuText(Name), RecentClick(Name));
+
+  RecentList.Items.Clear;
+  for var Name in Settings.Recent do
+  begin
+    var Line := RecentList.Items.Add(ExtractFileName(Name));
+    Line.SubItems.Add(ExtractFileDir(Name));
+    Line.ImageIndex := FileIconIndex(Name, False);
+    { a file of a network that is away would hold up the window }
+    if IsNetworkPath(Name) then
+      Continue;
+    var Info: TWin32FileAttributeData;
+    if GetFileAttributesEx(PChar(Name), GetFileExInfoStandard, @Info) then
+    begin
+      Line.SubItems.Add(SizeText(Int64(Info.nFileSizeHigh) shl 32 or Info.nFileSizeLow));
+      var Modified: TDateTime;
+      if FileAge(Name, Modified) then
+        Line.SubItems.Add(FormatDateTime('yyyy-mm-dd hh:nn', Modified));
+    end
+    else
+      { the mark of a file that is gone }
+      Line.Data := RecentList;
+  end;
+  RecentList.Visible := RecentList.Items.Count > 0;
+  RecentLabel.Visible := RecentList.Visible;
+  StartResize(nil);
+end;
+
+procedure TMainWindow.RecentDblClick(ASender: TObject; AIndex: Integer);
+begin
+  var Names := Settings.Recent;
+  if (AIndex >= 0) and (AIndex < Length(Names)) then
+    OpenFile(Names[AIndex]);
+end;
+
+function TMainWindow.SelectedRecent: string;
+begin
+  var Names := Settings.Recent;
+  var Index := RecentList.SelectedIndex;
+  Result := if (Index >= 0) and (Index < Length(Names)) then Names[Index] else '';
+end;
+
+{ a file that is gone is pale }
+procedure TMainWindow.RecentDrawCell(ASender: TObject; AD2D: TD2DCanvas; ARow, AColumn: Integer; const ARect: TRect;
+  const AText: string; AAlignment: TAlignment; AColor: TColor; var AHandled: Boolean);
+begin
+  if RecentList.Items[ARow].Data = nil then
+    Exit;
+  AHandled := True;
+  AD2D.DrawTextRect(ARect, AText, AAlignment, Theme('text.disabled'));
+end;
+
+procedure TMainWindow.RecentKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Key <> VK_DELETE then
+    Exit;
+  Key := 0;
+  RecentRemoveClick(nil);
+end;
+
+procedure TMainWindow.RecentMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Button = mbRight then
+    RecentList.SelectedIndex := TListAccess(RecentList).IndexAt(X, Y);
+end;
+
+procedure TMainWindow.RecentOpenClick(Sender: TObject);
+begin
+  var Name := SelectedRecent;
+  if Name <> '' then
+    OpenFile(Name);
+end;
+
+procedure TMainWindow.RecentFolderClick(Sender: TObject);
+begin
+  var Name := SelectedRecent;
+  if Name <> '' then
+    ShowInFolder(Name);
+end;
+
+procedure TMainWindow.RecentRemoveClick(Sender: TObject);
+begin
+  var Name := SelectedRecent;
+  if Name = '' then
+    Exit;
+  var Index := RecentList.SelectedIndex;
+  Settings.RemoveRecent(Name);
+  SaveSettings;
+  FillRecent;
+  RecentList.SelectedIndex := Index;
+end;
+
+procedure TMainWindow.MoreClick(Sender: TObject);
+begin
+  var Pages := MoreMenu.FindByName('pages');
+  Pages.Items.Clear;
+  AddPageItem(Pages, '자동', 0);
+  AddPageItem(Pages, '유니코드 (UTF-8)', 65001);
+  AddPageItem(Pages, '한국어 (949)', 949);
+  AddPageItem(Pages, '일본어 (932)', 932);
+  AddPageItem(Pages, '중국어 간체 (936)', 936);
+  AddPageItem(Pages, '중국어 번체 (950)', 950);
+  AddPageItem(Pages, '서유럽어 (1252)', 1252);
+  AddPageItem(Pages, '키릴 문자 (1251)', 1251);
+  var Button := CommandBar.FindByName('more').Bounds;
+  var Place := if FArchive <> nil then CommandBar.ClientToScreen(Point(Button.Left, Button.Bottom))
+    else StartMore.ClientToScreen(Point(0, Round(StartMore.Height)));
+  MoreMenu.Popup(Place.X, Place.Y);
+end;
+
+procedure TMainWindow.CloseArchiveExecute(Sender: TObject);
+begin
+  CloseArchive;
+  ApplyView;
+end;
+
+procedure TMainWindow.NewWindowExecute(Sender: TObject);
+begin
+  StartProgram('open', '');
+end;
+
+procedure TMainWindow.NewAdminExecute(Sender: TObject);
+begin
+  StartProgram('runas', if FArchive = nil then '' else '"' + FArchive.FileName + '"');
+end;
+
+procedure TMainWindow.ExitExecute(Sender: TObject);
+begin
+  Close;
+end;
+
+procedure TMainWindow.WindowDropFiles(Sender: TObject; const AFiles: TArray<string>; X, Y: Single);
+begin
+  if FDragging or (AFiles = nil) then
+    Exit;
+  var CanOpen := (Length(AFiles) = 1) and FileExists(AFiles[0]) and IsArchiveName(AFiles[0]);
+  var CanAdd := (FArchive <> nil) and FArchive.CanModify;
+  var Answer := if CanOpen and not CanAdd then daOpen
+    else if not CanOpen and not CanAdd then daCreate
+    else AskDrop(AFiles, CanOpen, CanAdd);
+  case Answer of
+    daOpen: OpenFile(AFiles[0]);
+    daAdd: AddPaths(AFiles);
+    daCreate:
+      begin
+        var Made := CompressFiles(AFiles);
+        if (Made <> '') and (FArchive = nil) then
+          OpenFile(Made);
+      end;
+    daNone: ;
+  end;
+end;
+
+{ ---- the tree ---- }
+
+function TMainWindow.NodeOf(const AFolder: string): TTreeNode;
+begin
+  if FNodes.TryGetValue(AFolder, Result) then
+    Exit;
+  Result := NodeOf(ParentOf(AFolder)).AddChild(Copy(AFolder, LastDelimiter('/', AFolder) + 1));
+  Result.ImageIndex := FileIconIndex('', True);
+  FNodes.Add(AFolder, Result);
+end;
+
+procedure TMainWindow.FillTree;
+begin
+  FFilling := True;
+  Tree.BeginUpdate;
+  try
+    Tree.RootNodes.Clear;
+    FNodes.Clear;
+    var Folders := THashSet<string>.Create;
+    try
+      for var Item in FArchive.Items do
+      begin
+        var Folder := if Item.Kind = ikFolder then Item.Path else ParentOf(Item.Path);
+        while (Folder <> '') and Folders.Add(Folder) do
+          Folder := ParentOf(Folder);
+      end;
+      var Sorted := Folders.ToArray;
+      TArray.Sort<string>(Sorted, TComparer<string>.Construct(
+        function(const ALeft, ARight: string): Integer
+        begin
+          Result := CompareText(ALeft, ARight);
+        end));
+      var Root := Tree.RootNodes.Add(ExtractFileName(FArchive.FileName));
+      Root.ImageIndex := FileIconIndex(FArchive.FileName, False);
+      FNodes.Add('', Root);
+      for var Folder in Sorted do
+        NodeOf(Folder);
+      Root.Expanded := True;
+    finally
+      Folders.Free;
+    end;
+  finally
+    Tree.EndUpdate;
+    FFilling := False;
+  end;
+end;
+
+procedure TMainWindow.TreeSelected(ANode: TTreeNode);
+begin
+  if FFilling or (ANode = nil) then
+    Exit;
+  for var Pair in FNodes do
+    if Pair.Value = ANode then
+    begin
+      if (Pair.Key <> FFolder) or FFinding then
+        GoToFolder(Pair.Key);
+      Exit;
+    end;
+end;
+
+procedure TMainWindow.GoToFolder(const AFolder: string);
+begin
+  FFinding := False;
+  FFolder := AFolder;
+  { a folder that is gone }
+  while (FFolder <> '') and not FNodes.ContainsKey(FFolder) do
+    FFolder := ParentOf(FFolder);
+  FillList;
+  ShowPath;
+  FFilling := True;
+  try
+    var Node := FNodes[FFolder];
+    var Above := Node.Parent;
+    while Above <> nil do
+    begin
+      Above.Expanded := True;
+      Above := Above.Parent;
+    end;
+    Tree.SelectNode(Node);
+  finally
+    FFilling := False;
+  end;
+end;
+
+procedure TMainWindow.ShowPath;
+begin
+  PathCrumbs.Items.Clear;
+  PathCrumbs.Items.Add(MenuText(ExtractFileName(FArchive.FileName))).Key := '';
+  if FFinding then
+  begin
+    PathCrumbs.Items.Add('찾기: ' + MenuText(FFindText)).Key := FFolder;
+    Exit;
+  end;
+  var Path := '';
+  for var Part in FFolder.Split(['/']) do
+    if Part <> '' then
+    begin
+      Path := (if Path = '' then '' else Path + '/') + Part;
+      PathCrumbs.Items.Add(MenuText(Part)).Key := Path;
+    end;
+end;
+
+procedure TMainWindow.CrumbClick(ASender: TObject; AIndex: Integer; AItem: TBreadcrumbItem);
+begin
+  { the items are made anew by it }
+  var Folder := AItem.Key;
+  RunOnUi(
+    procedure
+    begin
+      SearchEdit.Text := '';
+      GoToFolder(Folder);
+    end);
+end;
+
+procedure TMainWindow.GoUpExecute(Sender: TObject);
+begin
+  if FFinding then
+  begin
+    SearchEdit.Text := '';
+    GoToFolder(FFolder);
+  end
+  else
+    GoToFolder(ParentOf(FFolder));
+end;
+
+{ ---- the list ---- }
+
+procedure TMainWindow.ApplyColumns;
+begin
+  List.Items.Clear;
+  List.Columns.Clear;
+  FColumns := nil;
+  for var I := 0 to High(ColumnNames) do
+    if (I = ColumnName) or (I < Length(Settings.Columns)) and (Settings.Columns[I + 1] = '1') then
+    begin
+      List.Columns.Add(ColumnNames[I], ColumnWidths[I],
+        if I in [ColumnPacked, ColumnSize, ColumnRatio] then taRightJustify else taLeftJustify);
+      FColumns := FColumns + [I];
+    end;
+end;
+
+{ how much smaller it got }
+function RatioText(ASize, APackedSize: Int64): string;
+begin
+  Result := if (ASize <= 0) or (APackedSize < 0) then ''
+    else IntToStr(Max(0, Round(100 - APackedSize * 100 / ASize))) + '%';
+end;
+
+function AttributeText(AAttributes: Cardinal): string;
+begin
+  Result := '';
+  if AAttributes and FILE_ATTRIBUTE_READONLY <> 0 then
+    Result := Result + 'R';
+  if AAttributes and FILE_ATTRIBUTE_HIDDEN <> 0 then
+    Result := Result + 'H';
+  if AAttributes and FILE_ATTRIBUTE_SYSTEM <> 0 then
+    Result := Result + 'S';
+  if AAttributes and FILE_ATTRIBUTE_ARCHIVE <> 0 then
+    Result := Result + 'A';
+end;
+
+function TMainWindow.ColumnText(ARow: TRow; AColumn: Integer): string;
+begin
+  Result := '';
+  if AColumn = ColumnType then
+    Exit(FileTypeName(ARow.Name, ARow.Folder));
+  var Item := ARow.Item;
+  if Item = nil then
+    Exit;
+  case AColumn of
+    ColumnPacked:
+      if not ARow.Folder and (Item.PackedSize >= 0) then
+        Result := SizeText(Item.PackedSize);
+    ColumnSize:
+      if not ARow.Folder and (Item.Size >= 0) then
+        Result := SizeText(Item.Size);
+    ColumnRatio: Result := RatioText(Item.Size, if ARow.Folder then -1 else Item.PackedSize);
+    ColumnModified:
+      if Item.Modified > 0 then
+        Result := FormatDateTime('yyyy-mm-dd hh:nn', Item.Modified);
+    ColumnMethod: Result := Item.Method;
+    ColumnEncryption: Result := Item.Encryption;
+    ColumnCrc:
+      if Item.HasCrc and not ARow.Folder then
+        Result := IntToHex(Item.Crc, 8);
+    ColumnAttributes: Result := AttributeText(Item.Attributes);
+    ColumnComment: Result := Item.Comment;
+    ColumnFolder: Result := ParentOf(Item.Path);
+  end;
+end;
+
+procedure TMainWindow.FillList;
+var
+  Folders: THashSet<string>;
+
+  procedure AddRow(const APath: string; AItem: TArchiveItem; AFolder: Boolean);
+  begin
+    var Row := TRow.Create;
+    Row.Path := APath;
+    Row.Item := AItem;
+    Row.Folder := AFolder;
+    var Line := List.Items.Add(if FFinding then APath else Row.Name);
+    Line.Data := Row;
+    Line.OwnsData := True;
+    Line.ImageIndex := FileIconIndex(Row.Name, AFolder);
+    for var I := 1 to High(FColumns) do
+      Line.SubItems.Add(ColumnText(Row, FColumns[I]));
+  end;
+
+begin
+  if FArchive = nil then
+    Exit;
+  Folders := THashSet<string>.Create;
+  List.BeginUpdate;
+  try
+    List.ClearSelection;
+    List.Items.Clear;
+    if FFinding then
+    begin
+      for var Item in FArchive.Items do
+        if ContainsText(Item.Name, FFindText) then
+          AddRow(Item.Path, Item, Item.Kind = ikFolder);
+    end
+    else
+    begin
+      var Prefix := if FFolder = '' then '' else FFolder + '/';
+      var Waiting := TDictionary<string, TArchiveItem>.Create;
+      try
+        for var Item in FArchive.Items do
+        begin
+          if (Prefix <> '') and not StartsStr(Prefix, Item.Path) then
+            Continue;
+          var Slash := Pos('/', Item.Path, Length(Prefix) + 1);
+          if Slash > 0 then
+            Folders.Add(Copy(Item.Path, 1, Slash - 1))
+          else if Item.Kind = ikFolder then
+          begin
+            Folders.Add(Item.Path);
+            Waiting.AddOrSetValue(Item.Path, Item);
+          end
+          else
+            AddRow(Item.Path, Item, False);
+        end;
+        for var Folder in Folders do
+        begin
+          var Item: TArchiveItem := nil;
+          Waiting.TryGetValue(Folder, Item);
+          AddRow(Folder, Item, True);
+        end;
+      finally
+        Waiting.Free;
+      end;
+    end;
+    SortList;
+  finally
+    List.EndUpdate;
+    Folders.Free;
+  end;
+  FSettled := nil;
+  ListSelect(nil);
+  ShowTotals;
+end;
+
+{ a lock at the end of the name of an encrypted file }
+procedure TMainWindow.ListDrawCell(ASender: TObject; AD2D: TD2DCanvas; ARow, AColumn: Integer; const ARect: TRect;
+  const AText: string; AAlignment: TAlignment; AColor: TColor; var AHandled: Boolean);
+begin
+  if AColumn <> 0 then
+    Exit;
+  var Row := TRow(List.Items[ARow].Data);
+  if (Row.Item = nil) or not Row.Item.Encrypted then
+    Exit;
+  AHandled := True;
+  var Size := MulDiv(14, CurrentPPI, 96);
+  var TextRect := ARect;
+  TextRect.Right := ARect.Right - Size - 6;
+  TSvgIconRegistry.Draw('lock', AD2D, ARect.Right - Size - 2, ARect.Top + (ARect.Height - Size) div 2, Size, AColor,
+    0.6);
+  AD2D.DrawTextRect(TextRect, AText, AAlignment, AColor);
+end;
+
+procedure TMainWindow.SortList;
+begin
+  var Column := FSortColumn;
+  var Down := FSortDown;
+  List.Items.Sort(TComparer<TListItem>.Construct(
+    function(const ALeft, ARight: TListItem): Integer
+    begin
+      var Left := TRow(ALeft.Data);
+      var Right := TRow(ARight.Data);
+      if Left.Folder <> Right.Folder then
+        Exit(if Left.Folder then -1 else 1);
+      Result := 0;
+      if (Left.Item <> nil) and (Right.Item <> nil) then
+        case Column of
+          ColumnPacked: Result := CompareValue(Left.Item.PackedSize, Right.Item.PackedSize);
+          ColumnSize: Result := CompareValue(Left.Item.Size, Right.Item.Size);
+          ColumnRatio: Result := CompareValue(Left.Item.PackedSize / Max(1, Left.Item.Size),
+            Right.Item.PackedSize / Max(1, Right.Item.Size));
+          ColumnModified: Result := CompareValue(Left.Item.Modified, Right.Item.Modified);
+          ColumnName: ;
+        else
+          Result := CompareText(ColumnText(Left, Column), ColumnText(Right, Column));
+        end;
+      if Result = 0 then
+        Result := CompareText(Left.Path, Right.Path);
+      if Down then
+        Result := -Result;
+    end));
+end;
+
+procedure TMainWindow.ShowTotals;
+begin
+  if FArchive = nil then
+    Exit;
+  UpdateButtons;
+  var Indices := List.SelectedIndices;
+  var Size: Int64 := 0;
+  for var Index in Indices do
+  begin
+    var Row := TRow(List.Items[Index].Data);
+    if (Row.Item <> nil) and (Row.Item.Size > 0) then
+      Inc(Size, Row.Item.Size);
+  end;
+  StatusBar.Panels.Find('items').Text := Format('항목 %d개', [List.Items.Count]) +
+    (if Indices = nil then '' else Format('   선택 %d개, %s', [Length(Indices), SizeText(Size)]));
+  StatusBar.Panels.Find('total').Text := FArchive.FormatName;
+end;
+
+function TMainWindow.Selection: TArray<string>;
+begin
+  Result := nil;
+  if FArchive = nil then
+    Exit;
+  var Indices := List.SelectedIndices;
+  SetLength(Result, Length(Indices));
+  for var I := 0 to High(Indices) do
+    Result[I] := TRow(List.Items[Indices[I]].Data).Path;
+end;
+
+function TMainWindow.SelectionBase: string;
+begin
+  Result := if FFinding then '' else FFolder;
+end;
+
+procedure TMainWindow.ListSelect(Sender: TObject);
+begin
+  if FArchive = nil then
+    Exit;
+  { not while the button is down: a press on one of several may begin to drag them all }
+  if GetKeyState(VK_LBUTTON) >= 0 then
+    FSettled := Selection;
+  ShowTotals;
+  ShowDetails;
+end;
+
+procedure TMainWindow.ShowDetails;
+var
+  Line: Integer;
+
+  procedure Add(const AKey, AValue: string);
+  begin
+    if (AValue = '') or (Line > 8) then
+      Exit;
+    TLabel(FindComponent('Key' + IntToStr(Line))).Caption := AKey;
+    var Value := TLabel(FindComponent('Value' + IntToStr(Line)));
+    Value.Caption := MenuText(AValue);
+    Value.Hint := AValue;
+    Inc(Line);
+  end;
+
+begin
+  if not Settings.ShowDetails or (FArchive = nil) then
+    Exit;
+  Line := 1;
+  var Comment := '';
+  var Shown: TArchiveItem := nil;
+  if List.SelectedCount = 1 then
+  begin
+    var Row := TRow(List.Items[List.SelectedIndices[0]].Data);
+    DetailName.Caption := MenuText(Row.Name);
+    Shown := Row.Item;
+    Add('종류', ColumnText(Row, ColumnType));
+    if FFinding then
+      Add('폴더', ParentOf(Row.Path));
+    for var Column in [ColumnSize, ColumnPacked, ColumnRatio, ColumnModified, ColumnMethod, ColumnEncryption,
+      ColumnCrc] do
+      Add(ColumnNames[Column], ColumnText(Row, Column));
+    if Row.Item <> nil then
+      Comment := Row.Item.Comment;
+  end
+  else
+  begin
+    DetailName.Caption := MenuText(ExtractFileName(FArchive.FileName));
+    var Files := 0;
+    var Total: Int64 := 0;
+    for var Item in FArchive.Items do
+      if Item.Kind <> ikFolder then
+      begin
+        Inc(Files);
+        Inc(Total, Max(0, Item.Size));
+      end;
+    var Disk: Int64 := 0;
+    for var Part in TVolumes.PartsOf(FArchive.FileName) do
+      if FileExists(Part) then
+        Inc(Disk, TFile.GetSize(Part));
+    Add('형식', FArchive.FormatName);
+    Add('파일', IntToStr(Files) + '개');
+    Add('폴더', IntToStr(FNodes.Count - 1) + '개');
+    Add('원본 크기', SizeText(Total));
+    Add('파일 크기', SizeText(Disk));
+    Add('압축률', RatioText(Total, Disk));
+    if FArchive.HasEncrypted then
+      Add('암호', '있음');
+    Comment := FArchive.Comment;
+  end;
+  { what the last one had more }
+  for var I := Line to 8 do
+  begin
+    TLabel(FindComponent('Key' + IntToStr(I))).Caption := '';
+    TLabel(FindComponent('Value' + IntToStr(I))).Caption := '';
+  end;
+
+  FDetailCount := Line - 1;
+  CommentMemo.Text := Comment;
+  { PlaceDetails follows }
+  FPreview.ShowItem(FArchive, Shown);
+end;
+
+{ the preview above, as high as the lines and the comment leave room for; without one they begin at the top }
+procedure TMainWindow.PlaceDetails(Sender: TObject);
+begin
+  if (FArchive = nil) or not Settings.ShowDetails then
+    Exit;
+  var Room := Round(DetailsPanel.Width) - 32;
+  var HasComment := CommentMemo.Text <> '';
+  var Below := 60 + FDetailCount * 24 + (if HasComment then 110 else 0);
+  var Height := Max(120, Round(DetailsPanel.Height) - Below - 16);
+  if FPreview.Kind = pkPicture then
+    Height := Min(Height, Room * 3 div 4 + 20);
+  FPreview.Visible := FPreview.Kind <> pkNone;
+  FPreview.SetBounds(16, 12, Room, Height);
+
+  var Top := if FPreview.Visible then Height + 24 else 16;
+  DetailName.SetBounds(12, Top, Room + 4, 22);
+  for var I := 1 to 8 do
+  begin
+    TLabel(FindComponent('Key' + IntToStr(I))).Top := Top + 10 + I * 24;
+    var Value := TLabel(FindComponent('Value' + IntToStr(I)));
+    Value.Top := Top + 10 + I * 24;
+    Value.Width := Room - 72;
+  end;
+  CommentMemo.Visible := HasComment;
+  CommentMemo.SetBounds(16, Top + 44 + FDetailCount * 24, Room, 90);
+end;
+
+procedure TMainWindow.DetailsResize(Sender: TObject);
+begin
+  if FPreview = nil then
+    Exit;
+  Settings.DetailsWidth := Round(DetailsPanel.Width);
+  PlaceDetails(nil);
+end;
+
+procedure TMainWindow.ViewExecute(Sender: TObject);
+begin
+  if (FArchive = nil) or (List.SelectedCount <> 1) then
+    Exit;
+  var Chosen := TRow(List.Items[List.SelectedIndices[0]].Data);
+  if Chosen.Folder then
+    Exit;
+  { the password is asked for before: the viewer only reads }
+  if Chosen.Item.Encrypted and (FArchive.Password = '') then
+    if not ExtractForUse(FArchive, [Chosen.Path], ParentOf(Chosen.Path), var Files) then
+      Exit;
+
+  var Items: TArray<TArchiveItem> := nil;
+  var Lines: TArray<Integer> := nil;
+  var Index := 0;
+  for var I := 0 to List.Items.Count - 1 do
+  begin
+    var Row := TRow(List.Items[I].Data);
+    if Row.Folder then
+      Continue;
+    if Row = Chosen then
+      Index := Length(Items);
+    Items := Items + [Row.Item];
+    Lines := Lines + [I];
+  end;
+  var OpenIt := ViewFiles(FArchive, Items, Index);
+  List.ClearSelection;
+  List.SelectedIndex := Lines[Index];
+  ListSelect(nil);
+  if OpenIt then
+    OpenRow(TRow(List.Items[Lines[Index]].Data));
+end;
+
+procedure TMainWindow.OpenRow(ARow: TRow);
+begin
+  if ARow.Folder then
+  begin
+    GoToFolder(ARow.Path);
+    Exit;
+  end;
+  var Path := ARow.Path;
+  if not ExtractForUse(FArchive, [Path], ParentOf(Path), var Files) or (Files = nil) then
+    Exit;
+  if IsArchiveName(Files[0]) and not EndsText('.exe', Files[0]) then
+  begin
+    StartProgram('open', '"' + Files[0] + '"');
+    Exit;
+  end;
+  var Opened: TOpenedFile;
+  Opened.DiskPath := Files[0];
+  Opened.ItemPath := Path;
+  FileAge(Files[0], Opened.Age);
+  FOpened.Add(Opened);
+  OpenWithShell(Files[0]);
+end;
+
+procedure TMainWindow.ListDblClick(ASender: TObject; AIndex: Integer);
+begin
+  if (AIndex >= 0) and (AIndex < List.Items.Count) then
+    OpenRow(TRow(List.Items[AIndex].Data));
+end;
+
+procedure TMainWindow.OpenItemClick(Sender: TObject);
+begin
+  if List.SelectedCount > 0 then
+    OpenRow(TRow(List.Items[List.SelectedIndices[0]].Data));
+end;
+
+procedure TMainWindow.ListKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if FArchive = nil then
+    Exit;
+  if Key = VK_SPACE then
+  begin
+    Key := 0;
+    ViewExecute(nil);
+    Exit;
+  end;
+  if Key <> VK_BACK then
+    Exit;
+  Key := 0;
+  if FFinding or (FFolder <> '') then
+    GoUpExecute(nil);
+end;
+
+procedure TMainWindow.ListMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  FPressed := '';
+  if (Button <> mbLeft) or (ssDouble in Shift) then
+    Exit;
+  var Index := TListAccess(List).IndexAt(Round(X), Round(Y));
+  if Index < 0 then
+    Exit;
+  FPressed := TRow(List.Items[Index].Data).Path;
+  FPressPoint := TPointF.Create(X, Y);
+end;
+
+procedure TMainWindow.ListMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+begin
+  if (FPressed = '') or not (ssLeft in Shift) or FDragging or
+    (Abs(X - FPressPoint.X) + Abs(Y - FPressPoint.Y) < 6) then
+    Exit;
+  var Paths := if IndexStr(FPressed, FSettled) >= 0 then FSettled else [FPressed];
+  FPressed := '';
+  FDragging := True;
+  try
+    if ExtractForUse(FArchive, Paths, SelectionBase, var Files) and (Files <> nil) then
+      DragFilesOut(Files);
+  finally
+    FDragging := False;
+  end;
+end;
+
+{ the list has sorted itself by the text of the column that was clicked: sizes and folders need more }
+procedure TMainWindow.ListMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  FPressed := '';
+  if FArchive = nil then
+    Exit;
+  FSettled := Selection;
+  var Column := if (List.SortDirection = lsdNone) or (List.SortColumn < 0) or (List.SortColumn > High(FColumns))
+    then ColumnName else FColumns[List.SortColumn];
+  var Down := List.SortDirection = lsdDescending;
+  if (Column = FSortColumn) and (Down = FSortDown) and (Y > TListAccess(List).GetHeaderHeight) then
+    Exit;
+  FSortColumn := Column;
+  FSortDown := Down;
+  SortList;
+end;
+
+{ ---- making and extracting ---- }
+
+procedure TMainWindow.NewExecute(Sender: TObject);
+begin
+  var Made := CompressFiles(nil);
+  if (Made <> '') and (FArchive = nil) then
+    OpenFile(Made);
+end;
+
+{ the selection, or everything }
+function TMainWindow.RequestFor(ATarget: TExtractTarget): TExtractRequest;
+begin
+  Result := TExtractRequest.Standard(FArchive.FileName);
+  Result.CodePage := FCodePage;
+  Result.Password := FArchive.Password;
+  Result.Target := ATarget;
+  Result.Paths := Selection;
+  if Result.Paths <> nil then
+    Result.Base := SelectionBase;
+end;
+
+procedure TMainWindow.ExtractWith(const ARequest: TExtractRequest);
+begin
+  if (ExtractArchive(ARequest, Default(TJobOptions), var Folder) = joDone) and Settings.ExtractOpenFolder then
+    OpenWithShell(Folder);
+end;
+
+{ at once, beside the archive: everything where it belongs, a selection into a folder of the archive's name }
+procedure TMainWindow.ExtractNowExecute(Sender: TObject);
+begin
+  if FArchive <> nil then
+    ExtractWith(RequestFor(if List.SelectedCount > 0 then etNameFolder else etSmart));
+end;
+
+procedure TMainWindow.ExtractExecute(Sender: TObject);
+begin
+  if FArchive = nil then
+    Exit;
+  if ExtractWithDialog(RequestFor(etFolder)) then
+    Close
+  else if not FileExists(FArchive.FileName) then
+    CloseArchiveExecute(nil);
+end;
+
+procedure TMainWindow.ExtractTo(ATarget: TExtractTarget);
+begin
+  ExtractWith(RequestFor(ATarget));
+end;
+
+procedure TMainWindow.ExtractHereClick(Sender: TObject);
+begin
+  ExtractTo(etFolder);
+end;
+
+procedure TMainWindow.ExtractNamedClick(Sender: TObject);
+begin
+  ExtractTo(etNameFolder);
+end;
+
+procedure TMainWindow.TestExecute(Sender: TObject);
+begin
+  var Job := Default(TJobOptions);
+  Job.KeepOpen := True;
+  Job.Password := FArchive.Password;
+  TestArchives([FArchive.FileName], Job);
+end;
+
+procedure TMainWindow.ScanExecute(Sender: TObject);
+begin
+  ScanArchive(FArchive);
+end;
+
+procedure TMainWindow.SaveAsExecute(Sender: TObject);
+begin
+  var Parts := TVolumes.PartsOf(FArchive.FileName);
+  if Length(Parts) > 1 then
+  begin
+    Tell('분할 압축된 파일은 다른 이름으로 저장할 수 없습니다.');
+    Exit;
+  end;
+  var Dialog := TSaveDialog.Create(Self);
+  try
+    Dialog.FileName := ExtractFileName(FArchive.FileName);
+    Dialog.Options := Dialog.Options + [ofOverwritePrompt];
+    if not Dialog.Execute or SameText(Dialog.FileName, FArchive.FileName) then
+      Exit;
+    var Password := FArchive.Password;
+    TFile.Copy(FArchive.FileName, Dialog.FileName, True);
+    LoadArchive(Dialog.FileName, Password, FFolder);
+  finally
+    Dialog.Free;
+  end;
+end;
+
+procedure TMainWindow.DeleteWholeArchive(ARecycle: Boolean);
+begin
+  var Parts := TVolumes.PartsOf(FArchive.FileName);
+  if not Confirm(ExtractFileName(FArchive.FileName) + (if ARecycle then ' 파일을 삭제하시겠습니까?'
+    else ' 파일을 완전히 삭제하시겠습니까? 되돌릴 수 없습니다.')) then
+    Exit;
+  CloseArchive;
+  ApplyView;
+  RemoveFiles(Parts, ARecycle);
+end;
+
+procedure TMainWindow.DeleteArchiveExecute(Sender: TObject);
+begin
+  DeleteWholeArchive(True);
+end;
+
+procedure TMainWindow.EraseArchiveExecute(Sender: TObject);
+begin
+  DeleteWholeArchive(False);
+end;
+
+procedure TMainWindow.ShowFolderExecute(Sender: TObject);
+begin
+  ShowInFolder(FArchive.FileName);
+end;
+
+{ ---- changing the archive ---- }
+
+procedure TMainWindow.Edit(AAdding: Boolean; const AEdit: TZipEdit);
+begin
+  var Name := FArchive.FileName;
+  var Password := FArchive.Password;
+  var Options := TZipOptions.Standard;
+  Options.Level := Settings.Level;
+  Options.Utf8Names := Settings.Utf8Names;
+  Options.StoreCompressed := Settings.StoreCompressed;
+  { the file is replaced, so it must not be open }
+  List.Items.Clear;
+  FreeAndNil(FArchive);
+  EditZip(Name, Password, FCodePage, AAdding, Options, AEdit, Default(TJobOptions));
+  Reload(Name, Password);
+end;
+
+procedure TMainWindow.AddPaths(const APaths: TArray<string>);
+begin
+  var Paths := APaths;
+  var Base := FFolder;
+  Edit(True,
+    procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
+    begin
+      AChanges.Add := CollectSources(Paths, Base, nil);
+    end);
+end;
+
+procedure TMainWindow.AddFilesExecute(Sender: TObject);
+begin
+  var Dialog := TOpenDialog.Create(Self);
+  try
+    Dialog.Filter := '모든 파일|*.*';
+    Dialog.Options := Dialog.Options + [ofAllowMultiSelect];
+    if Dialog.Execute then
+      AddPaths(Dialog.Files.ToStringArray);
+  finally
+    Dialog.Free;
+  end;
+end;
+
+procedure TMainWindow.AddFolderExecute(Sender: TObject);
+begin
+  if SCSelectDir('추가할 폴더 선택', '', var Folder) then
+    AddPaths([Folder]);
+end;
+
+procedure TMainWindow.PasteExecute(Sender: TObject);
+begin
+  var Files := FilesOnClipboard;
+  if Files <> nil then
+    AddPaths(Files);
+end;
+
+procedure TMainWindow.DeleteFilesExecute(Sender: TObject);
+begin
+  var Paths := Selection;
+  if (Paths = nil) or not Confirm(if Length(Paths) = 1 then Paths[0] + ' 파일을 압축 파일에서 삭제하시겠습니까?'
+    else Format('선택한 %d개 항목을 압축 파일에서 삭제하시겠습니까?', [Length(Paths)])) then
+    Exit;
+  Edit(False,
+    procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
+    begin
+      AChanges.Delete := ItemsUnder(AArchive, Paths);
+    end);
+end;
+
+procedure TMainWindow.RenameExecute(Sender: TObject);
+begin
+  var OldPath := Selection[0];
+  var Name := Copy(OldPath, LastDelimiter('/', OldPath) + 1);
+  var OldName := Name;
+  if not SCInputQuery('이름 바꾸기', '새 이름', Name) then
+    Exit;
+  Name := Name.Trim;
+  if (Name = '') or (Name = OldName) then
+    Exit;
+  if Name.IndexOfAny(['/', '\', ':', '*', '?', '"', '<', '>', '|']) >= 0 then
+  begin
+    Tell('파일 이름에는 다음 문자를 사용할 수 없습니다.'#13#10'\ / : * ? " < > |');
+    Exit;
+  end;
+  var Parent := ParentOf(OldPath);
+  var NewPath := (if Parent = '' then '' else Parent + '/') + Name;
+  if not SameText(NewPath, OldPath) then
+    for var Item in FArchive.Items do
+      if SameText(Item.Path, NewPath) or StartsText(NewPath + '/', Item.Path) then
+      begin
+        Tell('같은 이름의 파일이 이미 있습니다: ' + Name);
+        Exit;
+      end;
+  Edit(False,
+    procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
+    begin
+      for var Item in ItemsUnder(AArchive, [OldPath]) do
+        AChanges.Rename.Add(Item, NewPath + Copy(Item.Path, Length(OldPath) + 1));
+    end);
+end;
+
+procedure TMainWindow.EditCommentExecute(Sender: TObject);
+begin
+  var Text := FArchive.Comment;
+  if not EditComment(Text) then
+    Exit;
+  Edit(False,
+    procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
+    begin
+      AChanges.SetComment := True;
+      AChanges.Comment := Text;
+    end);
+end;
+
+{ back from the program a file was opened in }
+procedure TMainWindow.WindowActivate(Sender: TObject);
+begin
+  if FAskingBack or FDragging or (FArchive = nil) or not FArchive.CanModify then
+    Exit;
+  FAskingBack := True;
+  try
+    for var I := FOpened.Count - 1 downto 0 do
+    begin
+      var Opened := FOpened[I];
+      var Age: TDateTime;
+      if not FileAge(Opened.DiskPath, Age) or (Age = Opened.Age) then
+        Continue;
+      Opened.Age := Age;
+      FOpened[I] := Opened;
+      if not Confirm(ExtractFileName(Opened.DiskPath) + ' 파일이 수정되었습니다. 압축 파일에 반영하시겠습니까?') then
+        Continue;
+      Edit(True,
+        procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
+        begin
+          AChanges.Add := CollectSources([Opened.DiskPath], ParentOf(Opened.ItemPath), nil);
+        end);
+      { the archive was loaded again: the rest at the next time }
+      Break;
+    end;
+  finally
+    FAskingBack := False;
+  end;
+end;
+
+{ ---- clipboard and finding ---- }
+
+procedure TMainWindow.CopyExecute(Sender: TObject);
+begin
+  if ExtractForUse(FArchive, Selection, SelectionBase, var Files) and (Files <> nil) then
+    CopyFilesToClipboard(Files);
+end;
+
+procedure TMainWindow.CopyPathExecute(Sender: TObject);
+begin
+  Clipboard.AsText := string.Join(sLineBreak, Selection);
+end;
+
+procedure TMainWindow.SelectAllExecute(Sender: TObject);
+begin
+  { the list says nothing of it }
+  List.SelectAll;
+  ListSelect(List);
+end;
+
+procedure TMainWindow.FindExecute(Sender: TObject);
+begin
+  SearchEdit.SetFocus;
+end;
+
+procedure TMainWindow.SearchChange(Sender: TObject);
+begin
+  { after the last key, not at each }
+  SearchTimer.Enabled := False;
+  SearchTimer.Enabled := FArchive <> nil;
+end;
+
+procedure TMainWindow.SearchTick(Sender: TObject);
+begin
+  SearchTimer.Enabled := False;
+  var Text := SearchEdit.Text.Trim;
+  if (FArchive = nil) or (Text = FFindText) and FFinding or (Text = '') and not FFinding then
+    Exit;
+  FFindText := Text;
+  if Text = '' then
+  begin
+    GoToFolder(FFolder);
+    Exit;
+  end;
+  FFinding := True;
+  FillList;
+  ShowPath;
+end;
+
+procedure TMainWindow.SearchKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Key <> VK_ESCAPE then
+    Exit;
+  Key := 0;
+  SearchTimer.Enabled := False;
+  SearchEdit.Text := '';
+  if FFinding then
+    GoToFolder(FFolder);
+  List.SetFocus;
+end;
+
+{ ---- names in another code page ---- }
+
+procedure TMainWindow.AddPageItem(AMenu: TMenuItem; const ACaption: string; ACodePage: Integer);
+begin
+  var Page := ACodePage;
+  AMenu.AddItem(ACaption,
+    procedure(Sender: TObject)
+    begin
+      FCodePage := Page;
+      LoadArchive(FArchive.FileName, FArchive.Password, '');
+    end).Checked := FCodePage = Page;
+end;
+
+{ ---- settings, view, tools ---- }
+
+procedure TMainWindow.OptionsExecute(Sender: TObject);
+begin
+  if not EditOptions then
+    Exit;
+  ApplySettings;
+  FillRecent;
+end;
+
+procedure TMainWindow.PasswordsExecute(Sender: TObject);
+begin
+  ManagePasswords;
+end;
+
+procedure TMainWindow.ShowTreeExecute(Sender: TObject);
+begin
+  Settings.ShowTree := not Settings.ShowTree;
+  ApplyView;
+end;
+
+procedure TMainWindow.ShowDetailsExecute(Sender: TObject);
+begin
+  Settings.ShowDetails := not Settings.ShowDetails;
+  ApplyView;
+  ShowDetails;
+end;
+
+procedure TMainWindow.ShowStatusExecute(Sender: TObject);
+begin
+  Settings.ShowStatusBar := not Settings.ShowStatusBar;
+  ApplyView;
+end;
+
+procedure TMainWindow.SetViewStyle(AStyle: TListViewStyle);
+begin
+  Settings.ViewStyle := Ord(AStyle);
+  List.ViewStyle := AStyle;
+  FillList;
+end;
+
+procedure TMainWindow.ViewLargeIconExecute(Sender: TObject);
+begin
+  SetViewStyle(lvsLargeIcon);
+end;
+
+procedure TMainWindow.ViewSmallIconExecute(Sender: TObject);
+begin
+  SetViewStyle(lvsSmallIcon);
+end;
+
+procedure TMainWindow.ViewListExecute(Sender: TObject);
+begin
+  SetViewStyle(lvsList);
+end;
+
+procedure TMainWindow.ViewReportExecute(Sender: TObject);
+begin
+  SetViewStyle(lvsReport);
+end;
+
+procedure TMainWindow.ColumnsExecute(Sender: TObject);
+begin
+  var Shown := Settings.Columns;
+  if not ChooseItems('열 설정', ColumnNames, Shown) then
+    Exit;
+  Settings.Columns := Shown;
+  SaveSettings;
+  ApplyColumns;
+  FillList;
+end;
+
+procedure TMainWindow.OnTopExecute(Sender: TObject);
+begin
+  Settings.AlwaysOnTop := not Settings.AlwaysOnTop;
+  FormStyle := if Settings.AlwaysOnTop then fsStayOnTop else fsNormal;
+end;
+
+procedure TMainWindow.RepairExecute(Sender: TObject);
+begin
+  RepairWithDialog(if FArchive = nil then '' else FArchive.FileName);
+end;
+
+procedure TMainWindow.ChecksumExecute(Sender: TObject);
+begin
+  ShowChecksums(if FArchive = nil then '' else FArchive.FileName);
+end;
+
+procedure TMainWindow.AboutExecute(Sender: TObject);
+begin
+  Tell(ProgramName + ' ' + ProgramVersion + #13#10'Lumi 샘플'#13#10#13#10'libarchive, xz, zstd, zlib-ng');
+end;
+
+end.
