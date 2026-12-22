@@ -1,0 +1,89 @@
+program ShellTest;
+
+{ What is written into the registry for Explorer. HKEY_CURRENT_USER is a file of its own here (the first parameter):
+  the user's registry is not touched. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Win.Registry,
+  Winapi.Windows,
+  LumiZip.Shell;
+{$ENDREGION}
+
+function RegLoadAppKeyW(AFile: PWideChar; out AKey: HKEY; AAccess, AOptions, AReserved: DWORD): LONG; stdcall;
+  external 'advapi32.dll';
+function RegOverridePredefKey(AKey, ANewKey: HKEY): LONG; stdcall; external 'advapi32.dll';
+
+procedure Check(ATrue: Boolean; const AText: string);
+begin
+  if ATrue then
+    Exit;
+  WriteLn('FAIL ', AText);
+  ExitCode := 1;
+end;
+
+function ValueOf(const AKey, AName: string): string;
+begin
+  var Registry := TRegistry.Create(KEY_READ);
+  try
+    Registry.RootKey := HKEY_CURRENT_USER;
+    Result := if Registry.OpenKeyReadOnly('Software\Classes\' + AKey) then Registry.ReadString(AName) else '-';
+  finally
+    Registry.Free;
+  end;
+end;
+
+procedure WriteOther(const AKey, AValue: string);
+begin
+  var Registry := TRegistry.Create(KEY_ALL_ACCESS);
+  try
+    Registry.RootKey := HKEY_CURRENT_USER;
+    Registry.OpenKey('Software\Classes\' + AKey, True);
+    Registry.WriteString('', AValue);
+  finally
+    Registry.Free;
+  end;
+end;
+
+const
+  Stores: array[0..1] of string = ('Directory\shell\lumiZipStore', 'Directory\Background\shell\lumiZipStore');
+begin
+  var Hive: HKEY;
+  if (RegLoadAppKeyW(PChar(ParamStr(1)), Hive, KEY_ALL_ACCESS, 0, 0) <> 0) or
+    (RegOverridePredefKey(HKEY_CURRENT_USER, Hive) <> 0) then
+  begin
+    WriteLn('no registry of its own');
+    Halt(2);
+  end;
+
+  Check(not IsInExplorerMenu, 'empty at first');
+  WriteOther('.7z', 'Other.Program');
+  WriteOther('*\shell\other', 'other');
+
+  RegisterProgram(['menu']);
+  Check(IsInExplorerMenu, 'the menu is there');
+  for var Store in Stores do
+    Check(ValueOf(Store + '\command', '') = '"' + ParamStr(0) + '" s -gather "%V"', Store);
+  Check(ValueOf('*\shell\lumiZip\shell\07zip\command', '') = '"' + ParamStr(0) + '" c -fmt:zip -gather "%1"', 'zip');
+  Check(ValueOf('SystemFileAssociations\.zip\shell\lumiZip\shell\02here', 'MUIVerb') = '여기에 풀기', 'extract');
+  Check(not IsAssociated('.zip'), 'files were not asked for');
+
+  RegisterProgram(['files']);
+  Check(IsAssociated('.zip') and IsAssociated('.egg') and IsAssociated('.7z'), 'files');
+  WriteOther('.rar', 'Other.Program');
+
+  UnregisterProgram;
+  Check(not IsInExplorerMenu, 'the menu is gone');
+  for var Store in Stores do
+    Check(ValueOf(Store, 'MUIVerb') = '-', Store + ' is gone');
+  Check(ValueOf('*\shell\lumiZip', 'MUIVerb') = '-', 'archives');
+  Check(ValueOf('.zip', '') = '-', '.zip');
+  Check(ValueOf('.rar', '') = 'Other.Program', 'what another program took stays');
+  Check(ValueOf('*\shell\other', '') = 'other', 'another menu stays');
+  if ExitCode = 0 then
+    WriteLn('ok');
+end.

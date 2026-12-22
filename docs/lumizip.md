@@ -1,6 +1,6 @@
 # lumiZip
 
-Lumi로 만든 압축 프로그램 샘플이다. 기능은 반디집을 기준으로 삼았고, 화면과 코드는 새로 만들었다.
+Lumi로 만든 압축 프로그램 샘플이다. 쓰는 방법은 [사용 설명서](manual.md)에 있고 이 문서는 개발용이다. 기능은 반디집을 기준으로 삼았고, 화면과 코드는 새로 만들었다.
 
 ## 빌드
 
@@ -12,7 +12,7 @@ pwsh native\build.ps1                       bin\lumiarc.dll (libarchive, xz, zst
 
 ## 배포와 업데이트
 
-하루에 한 번 GitHub 릴리스를 확인하고, 새 버전이 있으면 오른쪽 위에 버전 칩을 띄운다. 칩을 누르면 변경 내용을 보고 업데이트하거나 건너뛸 수 있다. 다시 시작하면 열어 둔 압축 파일도 다시 연다. 자동 확인은 환경 설정에서 끈다. `launcher`는 새 버전을 받아 교체하는 런처다. 공통 코드는 lumiStudio의 `tools\launcher`에 있다. 배포 파일은 `pwsh ..\..\lumi\tools\launcher\publish.ps1 .`으로 만든다. 자세한 내용은 `lumi\tools\launcher\docs\launcher.md`에 있다.
+하루에 한 번 GitHub 릴리스를 확인하고, 새 버전이 있으면 오른쪽 위에 버전 칩을 띄운다. 칩을 누르면 변경 내용을 보고 업데이트하거나 건너뛸 수 있다. 다시 시작하면 열어 둔 압축 파일도 다시 연다. 자동 확인은 환경 설정에서 끈다. `launcher`는 새 버전을 받아 교체하는 런처다. 공통 코드는 lumiStudio의 `tools\launcher`에 있다. 배포 파일은 `pwsh ..\..\lumi\tools\launcher\publish.ps1 .`으로 만든다. ZIP과 설치 파일이 `out\release`에 나온다. 설치 파일에는 Inno Setup 6이 필요하다. 탐색기 메뉴와 파일 연결은 설치 프로그램이 `LumiZip.exe --register=menu,files`로 등록하고 제거할 때 `--unregister`로 지운다(`launcher\installer.iss`). 자세한 내용은 `lumi\tools\launcher\docs\launcher.md`에 있다.
 
 ## 화면
 
@@ -130,4 +130,5 @@ LumiZip cd [파일 ...]                        압축 창을 연다
 ```
 python -I tests\run.py       엔진: Python, 7-Zip, 반디집이 있으면 함께 대조한다
 python -I tests\cli.py       LumiZip.exe의 명령줄
+lumi build tests\shell       레지스트리 등록. out\test\shell\ShellTest.exe <새 파일>로 실행한다. 실제 레지스트리는 바꾸지 않는다
 ```

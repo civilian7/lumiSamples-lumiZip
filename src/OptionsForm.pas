@@ -129,14 +129,12 @@ begin
   UpdateCheck.Checked := Settings.CheckUpdates;
 
   AssociationList.HeaderSort := False;
-  for var Extension in ArchiveExtensions do
-    { programs and parts of split archives are not ours to take }
-    if not MatchText(Extension, ['.exe', '.001', '.z01', '.jar', '.apk', '.xpi']) then
-    begin
-      var Item := AssociationList.AddItem(Extension);
-      Item.SubItems.Add(FileTypeName('file' + Extension, False));
-      Item.Checked := IsAssociated(Extension);
-    end;
+  for var Extension in AssociableExtensions do
+  begin
+    var Item := AssociationList.AddItem(Extension);
+    Item.SubItems.Add(FileTypeName('file' + Extension, False));
+    Item.Checked := IsAssociated(Extension);
+  end;
 
   FExplorerMenu := IsInExplorerMenu;
   ExplorerCheck.Checked := FExplorerMenu;

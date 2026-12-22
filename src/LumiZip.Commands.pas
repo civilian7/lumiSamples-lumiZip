@@ -347,6 +347,17 @@ end;
 function RunCommandLine(out AOpen: string): Boolean;
 begin
   AOpen := '';
+  { the installer's (launcher\installer.iss) }
+  if StartsStr('--register=', ParamStr(1)) then
+  begin
+    RegisterProgram(Copy(ParamStr(1), Length('--register=') + 1).Split([',']));
+    Exit(True);
+  end;
+  if ParamStr(1) = '--unregister' then
+  begin
+    UnregisterProgram;
+    Exit(True);
+  end;
   { the build's form check (lumi build starts the program with --formcheck): the first form answers it }
   if StartsStr('--', ParamStr(1)) then
     Exit(False);

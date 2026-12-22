@@ -3,5 +3,9 @@
     "LumiZip.exe",
     "lumiarc.dll",
     "Highlighters"
-  ]
+  ],
+  "installer": {
+    "id": "Lumi.lumiZip",
+    "publisher": "lumiStudio"
+  }
 }

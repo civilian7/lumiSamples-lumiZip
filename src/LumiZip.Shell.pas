@@ -45,10 +45,16 @@ procedure OpenWithShell(const AFileName: string; const AParameters: string = '')
 procedure ShowInFolder(const AFileName: string);
 function IsNetworkPath(const AFileName: string): Boolean;
 
+{ the archives this program may be the one to open: not programs, nor parts of split archives }
+function AssociableExtensions: TArray<string>;
 function IsAssociated(const AExtension: string): Boolean;
 procedure Associate(const AExtension: string; AOn: Boolean);
 function IsInExplorerMenu: Boolean;
 procedure SetExplorerMenu(AOn: Boolean);
+{ for the installer, which knows nothing of what is written: 'menu', 'files' }
+procedure RegisterProgram(const AParts: TArray<string>);
+{ takes out what belongs to this copy of the program }
+procedure UnregisterProgram;
 
 { Explorer starts the program once for each selected file: the first of them gets all paths, the others none (they
   have nothing left to do) }
@@ -157,6 +163,14 @@ begin
     Copy(AExtension, 2, MaxInt).ToUpper + ' 압축 파일');
 end;
 
+function AssociableExtensions: TArray<string>;
+begin
+  Result := nil;
+  for var Extension in ArchiveExtensions do
+    if not MatchText(Extension, ['.exe', '.001', '.z01', '.jar', '.apk', '.xpi']) then
+      Result := Result + [Extension];
+end;
+
 function IsAssociated(const AExtension: string): Boolean;
 begin
   Result := TFileAssoc.IsRegistered(SpecOf(AExtension));
@@ -243,6 +257,23 @@ begin
     Registry.Free;
   end;
   SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nil, nil);
+end;
+
+procedure RegisterProgram(const AParts: TArray<string>);
+begin
+  if MatchText('menu', AParts) then
+    SetExplorerMenu(True);
+  if MatchText('files', AParts) then
+    for var Extension in AssociableExtensions do
+      Associate(Extension, True);
+end;
+
+procedure UnregisterProgram;
+begin
+  if IsInExplorerMenu then
+    SetExplorerMenu(False);
+  for var Extension in AssociableExtensions do
+    Associate(Extension, False);
 end;
 
 function GatherSelection(const ACommand: string; const APaths: TArray<string>): TArray<string>;
