@@ -161,15 +161,6 @@ type
     function AutomationName: string; override;
   end;
 
-  { to Windows a ZIP is a folder; here it is a file to open, with its size and date }
-  TArchiveFiles = class(TShellListView)
-  protected
-    procedure DblClick; override;
-    procedure DoLoaded; override;
-  public
-    procedure FillDetails;
-  end;
-
   TStartPage = class(TPanel)
   private
     FStyle: TStartStyle;
@@ -192,7 +183,7 @@ type
     FSearch: TEdit;
     FBox: TScrollBox;
     FTree: TShellTreeView;
-    FFiles: TArchiveFiles;
+    FFiles: TShellListView;
     FSummary: TArchiveSummary;
     FOnCommand: TStartCommandEvent;
     FOnOpen: TStartFileEvent;
@@ -263,8 +254,6 @@ uses
   System.Generics.Collections,
   System.Generics.Defaults,
   Winapi.ShellAPI,
-  Winapi.ActiveX,
-  Winapi.ShlObj,
   Vcl.Canvas,
   Vcl.Themes,
   Vcl.Svg,
@@ -314,16 +303,6 @@ begin
   Result := ExtractFileName(ExcludeTrailingPathDelimiter(AFolder));
   if Result = '' then
     Result := AFolder;
-end;
-
-{ TPath.GetDownloadsPath gives the folder for local application data }
-function DownloadsFolder: string;
-begin
-  Result := '';
-  var Path: PWideChar := nil;
-  if Succeeded(SHGetKnownFolderPath(FOLDERID_Downloads, 0, 0, Path)) then
-    Result := Path;
-  CoTaskMemFree(Path);
 end;
 
 function AgeText(AAge: TDateTime): string;
@@ -961,44 +940,11 @@ begin
   end;
 end;
 
-{ ---- TArchiveFiles ---- }
-
-procedure TArchiveFiles.DblClick;
-begin
-  if FileExists(SelectedPath) then
-    OnItemDblClick(Self, SelectedIndex)
-  else
-    inherited;
-end;
-
-procedure TArchiveFiles.DoLoaded;
-begin
-  FillDetails;
-  inherited;
-end;
-
-procedure TArchiveFiles.FillDetails;
-begin
-  if IsNetworkPath(RootFolder) then
-    Exit;
-  for var I := 0 to Items.Count - 1 do
-  begin
-    var Texts := Items[I].SubItems;
-    if (Texts.Count < 3) or (Texts[0] <> '') or not (Items[I].Data is TShellNode) then
-      Continue;
-    var Name := TShellNode(Items[I].Data).PathName;
-    if not IsArchiveName(Name) or not FileExists(Name) then
-      Continue;
-    var Line := TArchiveLine.Read(Name);
-    if not Line.Known then
-      Continue;
-    Texts[0] := SizeText(Line.Size);
-    Texts[2] := FormatDateTime('yyyy-mm-dd hh:nn', Line.Age);
-  end;
-  Invalidate;
-end;
-
 { ---- TStartPage ---- }
+
+type
+  { what is under the pointer is not public }
+  TListAccess = class(TCustomListView);
 
 constructor TStartPage.Create(AOwner: TComponent);
 
@@ -1024,7 +970,7 @@ begin
   inherited;
   GPage := Self;
   Caption := '';
-  FFolders[1] := DownloadsFolder;
+  FFolders[1] := TPath.GetDownloadsPath;
   FFolders[2] := TPath.GetDesktopPath;
   FFolders[3] := TPath.GetDocumentsPath;
 
@@ -1089,13 +1035,9 @@ begin
   FTree.Style := 'border: none';
   FTree.OnChange := TreeChange;
   FTree.Parent := Self;
-  FFiles := TArchiveFiles.Create(Self);
+  FFiles := TShellListView.Create(Self);
   FFiles.Style := 'border: none';
   FFiles.PopupMenu := Menu;
-  FFiles.Columns[0].Caption := '이름';
-  FFiles.Columns[1].Caption := '크기';
-  FFiles.Columns[2].Caption := '종류';
-  FFiles.Columns[3].Caption := '수정한 날짜';
   var Mask := '';
   for var Extension in ArchiveExtensions do
     if not SameText(Extension, '.exe') then
@@ -1613,10 +1555,7 @@ end;
 procedure TStartPage.SearchChange(Sender: TObject);
 begin
   if (FStyle = ssFolders) and (FFiles <> nil) then
-  begin
     FFiles.NameFilter := FSearch.Text;
-    FFiles.FillDetails;
-  end;
   if (FStyle = ssPlaces) or (FPlace = 0) then
   begin
     FBox.ScrollTop := 0;
@@ -1667,7 +1606,7 @@ end;
 procedure TStartPage.FilesMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   if Button = mbRight then
-    FFiles.SelectedIndex := FFiles.IndexAt(X, Y);
+    FFiles.SelectedIndex := TListAccess(FFiles).IndexAt(X, Y);
 end;
 
 end.
