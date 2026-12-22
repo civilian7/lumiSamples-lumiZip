@@ -52,7 +52,7 @@ form ProgressWindow: TProgressWindow {
     }
   }
   Ticker: TTimer {
-    Interval = 100
+    Interval = 15
     OnTimer = TickerTick
   }
 }

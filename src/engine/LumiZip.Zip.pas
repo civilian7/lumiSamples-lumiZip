@@ -118,6 +118,8 @@ type
       { while its data is read }
       Aes: TZipAes;
       Expected: Int64;
+      { a large file stays open until its last block is written: nobody can delete it before }
+      Source: TFileStream;
       SourcePath: string;
       ItemPath: string;
       { of a large file: blocks in a segment, and the packed size of each segment }
@@ -437,7 +439,8 @@ begin
       AState.Advance(ACount);
     end;
   Result := 0;
-  SetLength(Input, BufferSize);
+  { most files are small: large buffers would take longer than the file }
+  SetLength(Input, if Known then EnsureRange(APackedSize, 1, BufferSize) else BufferSize);
 
   try
     if AItem.StoredMethod = MethodAes then
@@ -487,7 +490,8 @@ begin
       { a large file: its checksum and writing go on beside the inflating }
       if AItem.Size >= TSideWriter.WorthSize then
         Side := TSideWriter.Create(AOutput);
-      SetLength(Output, TSideWriter.BufferSize);
+      { one byte of room is left when all is out: the end is seen without another round }
+      SetLength(Output, if AItem.Size >= 0 then Min(AItem.Size + 1, TSideWriter.BufferSize) else TSideWriter.BufferSize);
     end
     else if (AItem.DataMethod = MethodZstd) and HasZstd and Known then
     begin
@@ -1058,6 +1062,7 @@ end;
 
 destructor TZipWriter.TEntry.Destroy;
 begin
+  Source.Free;
   Aes.Free;
   inherited;
 end;
@@ -1334,6 +1339,7 @@ begin
 
     if Block.Last then
     begin
+      FreeAndNil(Entry.Source);
       if Entry.Aes <> nil then
       begin
         var Code := Entry.Aes.Code;
@@ -1406,8 +1412,17 @@ begin
     var Dictionary: TBytes := nil;
     var BlockIndex := 0;
     var BlockSize := if Entry.Method = MethodZstd then ZstdBlockSize else DeflateBlockSize;
-    if (Input <> nil) and (FOptions.Password = '') then
-      Entry.SegmentBlocks := TSegmentPlan.SizeFor(Input.Size) div BlockSize;
+    { the workers read it, each its own blocks }
+    var Large := (Input <> nil) and (Input.Size >= 2 * BlockSize);
+    var Total := if Large then Input.Size else 0;
+    var Offset: Int64 := 0;
+    if Large then
+    begin
+      Entry.Source := Input;
+      Input := nil;
+    end;
+    if Large and (FOptions.Password = '') then
+      Entry.SegmentBlocks := TSegmentPlan.SizeFor(Total) div BlockSize;
     while not Finished do
     begin
       var Block := TDeflateBlock.Create;
@@ -1417,7 +1432,18 @@ begin
       Block.Codec := if Entry.Method = MethodDeflate then bcDeflate else if Entry.Method = MethodZstd then bcZstd
         else bcStore;
       Block.Dictionary := Dictionary;
-      if Input <> nil then
+      if Large then
+      begin
+        Block.SourcePath := ASource.FullPath;
+        Block.Offset := Offset;
+        Block.InputSize := Min(BlockSize, Total - Offset);
+        if (Block.Codec = bcDeflate) and not First and
+          ((Entry.SegmentBlocks = 0) or (BlockIndex mod Entry.SegmentBlocks <> 0)) then
+          Block.DictionarySize := DictionarySize;
+        Inc(Offset, Block.InputSize);
+        Finished := Offset >= Total;
+      end
+      else if Input <> nil then
       begin
         SetLength(Block.Input, Max(Min(BlockSize, Input.Size - Input.Position), 0));
         while Block.InputSize < Length(Block.Input) do
@@ -1441,7 +1467,7 @@ begin
       Inc(BlockIndex);
       Dictionary := nil;
       { a segment starts without what came before it, so that it can be read alone }
-      if not Finished and (Block.Codec = bcDeflate) and
+      if not Large and not Finished and (Block.Codec = bcDeflate) and
         ((Entry.SegmentBlocks = 0) or (BlockIndex mod Entry.SegmentBlocks <> 0)) then
         Dictionary := Copy(Block.Input, Block.InputSize - DictionarySize, DictionarySize);
       First := False;

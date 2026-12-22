@@ -32,6 +32,11 @@ type
     Input: TBytes;
     InputSize: Integer;
     Dictionary: TBytes;
+    { of a large file: the worker reads the input itself, InputSize bytes from Offset on, and what is before them for the
+      dictionary. The file must not change its size until the block is finished }
+    SourcePath: string;
+    Offset: Int64;
+    DictionarySize: Integer;
     Last: Boolean;
     Codec: TBlockCodec;
     Output: TBytes;
@@ -234,10 +239,35 @@ begin
   ABlock.OutputSize := Size;
 end;
 
+{ AReader: the file of the block before, most often the same }
+procedure ReadInput(var AReader: TFileStream; var AReaderPath: string; ABlock: TDeflateBlock);
+begin
+  if AReaderPath <> ABlock.SourcePath then
+  begin
+    AReaderPath := '';
+    FreeAndNil(AReader);
+    AReader := TFileStream.Create(LongPath(ABlock.SourcePath), fmOpenRead or fmShareDenyNone);
+    AReaderPath := ABlock.SourcePath;
+  end;
+  SetLength(ABlock.Dictionary, ABlock.DictionarySize);
+  SetLength(ABlock.Input, ABlock.InputSize);
+  AReader.Position := ABlock.Offset - ABlock.DictionarySize;
+  try
+    if ABlock.DictionarySize > 0 then
+      AReader.ReadBuffer(ABlock.Dictionary[0], ABlock.DictionarySize);
+    AReader.ReadBuffer(ABlock.Input[0], ABlock.InputSize);
+  except
+    on Problem: EStreamError do
+      raise EArchiveProblem.Create('파일을 읽을 수 없습니다: ' + ABlock.SourcePath + ' ' + Problem.Message);
+  end;
+end;
+
 procedure TDeflatePool.Run;
 var
   Stream: z_stream;
 begin
+  var Reader: TFileStream := nil;
+  var ReaderPath := '';
   var Started := StartDeflate(Stream, FLevel) = Z_OK;
   var Zstd: Pointer := nil;
   try
@@ -255,6 +285,8 @@ begin
       end;
 
       try
+        if Block.SourcePath <> '' then
+          ReadInput(Reader, ReaderPath, Block);
         if Block.InputSize > 0 then
           Block.Crc := UpdateCrc(0, @Block.Input[0], Block.InputSize);
         case Block.Codec of
@@ -276,6 +308,9 @@ begin
               Block.OutputSize := Block.InputSize;
             end;
         end;
+        { given back here, side by side; the caller may store a whole file instead }
+        if Block.SourcePath <> '' then
+          Block.Input := nil;
       except
         on Problem: Exception do
           Block.FFailure := Problem.Message;
@@ -283,6 +318,7 @@ begin
       Block.FReady.SetEvent;
     end;
   finally
+    Reader.Free;
     CloseZstd(Zstd, True);
     if Started then
       EndDeflate(Stream);

@@ -55,6 +55,8 @@ type
     FOptions: TJobOptions;
     FEnded: Boolean;
     FCancelled: Boolean;
+    { when ShowState ran last, by FWatch }
+    FShown: Int64;
     procedure ShowState;
     procedure JobEnded;
     function AskConflict(const AQuestion: TConflictQuestion; out AForAll: Boolean): TConflictAction;
@@ -71,6 +73,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
+  System.SyncObjs,
   Winapi.Windows,
   LumiZip.Preview,
   ConflictForm,
@@ -82,7 +85,11 @@ uses
 const
   { a job this short is over before a window could be read }
   QuietTime = 250;
-  ProblemsHeight = 370;
+  { nobody waits for the window of a script's job }
+  SilentQuietTime = 1000;
+  { the ticker is faster: it has to see at once that the job has ended }
+  ShowInterval = 100;
+  ProblemsHeight = 392;
 
 function RunJob(const ATitle: string; const AWork: TProc<TJobState>): TJobOutcome;
 begin
@@ -95,23 +102,41 @@ begin
   { an archive is read by one at a time }
   StopPreview;
   var State := TJobState.Create;
-  var Window := TProgressWindow.Create(nil);
+  var Options := AOptions;
+  var Worker: TThread := nil;
+  { made only when it is to be shown: that takes longer than many a job }
+  var Window: TProgressWindow := nil;
+  { a question needs the window at once }
+  var Asking := TEvent.Create(nil, True, False, '');
+  var WindowMade := TEvent.Create(nil, True, False, '');
+  var WindowToAsk: TFunc<TProgressWindow> := function: TProgressWindow
+    begin
+      Asking.SetEvent;
+      WindowMade.WaitFor(INFINITE);
+      if Window = nil then
+        raise EJobCancelled.Create('');
+      Result := Window;
+    end;
   try
     State.Title := ATitle;
-    Window.FState := State;
-    Window.FOptions := AOptions;
-    Window.FWatch := TStopwatch.StartNew;
+    var Watch := TStopwatch.StartNew;
     State.OnConflict := function(const AQuestion: TConflictQuestion; out AForAll: Boolean): TConflictAction
       begin
-        Result := Window.AskConflict(AQuestion, AForAll);
+        AForAll := True;
+        Result := if Options.Silent then caSkip else WindowToAsk().AskConflict(AQuestion, AForAll);
       end;
     State.OnPassword := function(const AArchive: string; ARetry: Boolean; var APassword: string): Boolean
       begin
-        Result := Window.AskPassword(AArchive, ARetry, APassword);
+        if (Options.Password <> '') and not ARetry then
+        begin
+          APassword := Options.Password;
+          Exit(True);
+        end;
+        Result := not Options.Silent and WindowToAsk().AskPassword(AArchive, ARetry, APassword);
       end;
 
     var WasCancelled := False;
-    Window.FWorker := TThread.CreateAnonymousThread(
+    Worker := TThread.CreateAnonymousThread(
       procedure
       begin
         try
@@ -119,7 +144,7 @@ begin
         except
           on Problem: EJobCancelled do
             { nobody was there to give the password: that is a problem, not a user who stopped it }
-            if Window.FOptions.Silent and not State.Cancelled then
+            if Options.Silent and not State.Cancelled then
               State.AddProblem(Problem.Message)
             else
               WasCancelled := True;
@@ -127,18 +152,36 @@ begin
             State.AddProblem(Problem.Message);
         end;
       end);
-    Window.FWorker.FreeOnTerminate := False;
-    Window.FWorker.Start;
-    if (WaitForSingleObject(Window.FWorker.Handle, QuietTime) <> WAIT_OBJECT_0) or AOptions.KeepOpen or
-      ((State.ProblemCount > 0) and not AOptions.Silent) then
-      Window.ShowModal;
-    Window.FWorker.WaitFor;
+    Worker.FreeOnTerminate := False;
+    Worker.Start;
+    var Signals: array[0..1] of THandle := [Worker.Handle, Asking.Handle];
+    var Outcome := WaitForMultipleObjects(2, @Signals[0], False, if Options.Silent then SilentQuietTime else QuietTime);
+    var StaysOpen: TFunc<Boolean> := function: Boolean
+      begin
+        Result := Options.KeepOpen or ((State.ProblemCount > 0) and not Options.Silent);
+      end;
+    if (Outcome <> WAIT_OBJECT_0) or StaysOpen() then
+    begin
+      Window := TProgressWindow.Create(nil);
+      Window.FState := State;
+      Window.FOptions := Options;
+      Window.FWatch := Watch;
+      Window.FWorker := Worker;
+      WindowMade.SetEvent;
+      { it may have ended in the meantime }
+      if (WaitForSingleObject(Worker.Handle, 0) <> WAIT_OBJECT_0) or StaysOpen() then
+        Window.ShowModal;
+    end;
+    Worker.WaitFor;
 
     AProblems := State.Problems;
     Result := if WasCancelled then joCancelled else if AProblems <> nil then joProblems else joDone;
   finally
-    Window.FWorker.Free;
+    WindowMade.SetEvent;
+    Worker.Free;
     Window.Free;
+    Asking.Free;
+    WindowMade.Free;
     State.Free;
   end;
 end;
@@ -150,6 +193,7 @@ end;
 
 procedure TProgressWindow.ShowState;
 begin
+  FShown := FWatch.ElapsedMilliseconds;
   Caption := if FState.Total > 0 then Format('%d%% %s - lumiZip', [FState.Percent, FState.Title])
     else FState.Title + ' - lumiZip';
   TitleLabel.Caption := FState.Title;
@@ -178,7 +222,7 @@ begin
     Exit;
   if WaitForSingleObject(FWorker.Handle, 0) = WAIT_OBJECT_0 then
     JobEnded
-  else if not FState.Paused then
+  else if not FState.Paused and (FWatch.ElapsedMilliseconds - FShown >= ShowInterval) then
     ShowState;
 end;
 
@@ -243,9 +287,6 @@ begin
   var Fallback: TAnswer;
   Fallback.Action := caSkip;
   Fallback.ForAll := True;
-  AForAll := True;
-  if FOptions.Silent then
-    Exit(caSkip);
   var Answer := RunOnUiAndWait<TAnswer>(
     function: TAnswer
     begin
@@ -259,13 +300,6 @@ end;
 
 function TProgressWindow.AskPassword(const AArchive: string; ARetry: Boolean; var APassword: string): Boolean;
 begin
-  if (FOptions.Password <> '') and not ARetry then
-  begin
-    APassword := FOptions.Password;
-    Exit(True);
-  end;
-  if FOptions.Silent then
-    Exit(False);
   var Answer := RunOnUiAndWait<TArray<string>>(
     function: TArray<string>
     begin
