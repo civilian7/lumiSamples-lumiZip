@@ -4,6 +4,7 @@
     "lumiarc.dll",
     "Highlighters"
   ],
+  "keepReleases": 2,
   "installer": {
     "id": "Lumi.lumiZip",
     "publisher": "lumiStudio"

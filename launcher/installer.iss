@@ -7,8 +7,8 @@ Name: "files"; Description: "압축 파일을 lumiZip으로 열기"; GroupDescri
 
 #ifndef Trial
 [Run]
-Filename: "{app}\app\LumiZip.exe"; Parameters: "--register=menu"; Tasks: menu
-Filename: "{app}\app\LumiZip.exe"; Parameters: "--register=files"; Tasks: files
+Filename: "{app}\app\LumiZip.exe"; Parameters: "--register=menu"; Flags: runasoriginaluser; Tasks: menu
+Filename: "{app}\app\LumiZip.exe"; Parameters: "--register=files"; Flags: runasoriginaluser; Tasks: files
 
 [UninstallRun]
 Filename: "{app}\app\LumiZip.exe"; Parameters: "--unregister"; RunOnceId: "unregister"
