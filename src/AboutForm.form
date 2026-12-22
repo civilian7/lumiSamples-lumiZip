@@ -1,0 +1,82 @@
+format 1
+
+form AboutWindow: TAboutWindow {
+  Caption = "lumiZip 정보"
+  Width = 460
+  Height = 300
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+
+  NameLabel: TLabel {
+    Bounds = (20, 18, 420, 34)
+    AutoSize = false
+    Style = "font-size: 20px; font-weight: 600"
+  }
+  AuthorCaption: TLabel {
+    Bounds = (20, 68, 90, 24)
+    AutoSize = false
+    Caption = "제작자"
+  }
+  AuthorLabel: TLabel {
+    Bounds = (110, 68, 330, 24)
+    AutoSize = false
+    Caption = "Youngje Ahn (civilian7)"
+  }
+  StudioCaption: TLabel {
+    Bounds = (20, 98, 90, 24)
+    AutoSize = false
+    Caption = "개발 도구"
+  }
+  StudioLink: TLinkLabel {
+    Bounds = (110, 98, 190, 24)
+    AutoSize = false
+    Caption = "github.com/civilian7/lumiStudio"
+    URL = "https://github.com/civilian7/lumiStudio"
+    TabOrder = 1
+  }
+  SourceCaption: TLabel {
+    Bounds = (20, 128, 90, 24)
+    AutoSize = false
+    Caption = "소스"
+  }
+  SourceLink: TLinkLabel {
+    Bounds = (110, 128, 250, 24)
+    AutoSize = false
+    Caption = "github.com/civilian7/lumiStudio-samples"
+    URL = "https://github.com/civilian7/lumiStudio-samples"
+    TabOrder = 2
+  }
+  LicenseCaption: TLabel {
+    Bounds = (20, 158, 90, 24)
+    AutoSize = false
+    Caption = "라이선스"
+  }
+  LicenseLabel: TLabel {
+    Bounds = (110, 158, 330, 24)
+    AutoSize = false
+    Caption = "MIT"
+  }
+  LibraryCaption: TLabel {
+    Bounds = (20, 188, 90, 24)
+    AutoSize = false
+    Caption = "라이브러리"
+  }
+  LibraryLabel: TLabel {
+    Bounds = (110, 188, 330, 24)
+    AutoSize = false
+    Caption = "libarchive, xz, zstd, zlib-ng"
+  }
+  Footer: TPanel {
+    Bounds = (0, 0, 460, 52)
+    Align = alBottom
+    OkButton: TButton {
+      Bounds = (344, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "확인"
+      Variant = bvPrimary
+      Cancel = true
+      ModalResult = 1
+      TabOrder = 0
+    }
+  }
+}

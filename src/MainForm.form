@@ -546,6 +546,9 @@ form MainWindow: TMainWindow {
         Action = ActUpdate
       }
       {
+        Action = ActHelp
+      }
+      {
         Action = ActAbout
       }
       {
@@ -739,9 +742,13 @@ form MainWindow: TMainWindow {
       Caption = "업데이트 확인(&U)"
       OnExecute = UpdateExecute
     }
+    ActHelp: TAction {
+      Caption = "도움말(&H)"
+      ShortCut = 112
+      OnExecute = HelpExecute
+    }
     ActAbout: TAction {
       Caption = "lumiZip 정보(&A)"
-      ShortCut = 112
       OnExecute = AboutExecute
     }
     ActView: TAction {

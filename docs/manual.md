@@ -207,11 +207,11 @@ lumiZip은 AES-256으로 암호를 겁니다. 암호를 잊어버리면 찾을 �
 | `Space` | 크게 보기 | `Alt+↑` | 상위 폴더 |
 | `F7` | 폴더 트리 | `F8` | 세부 정보 창 |
 | `F4` | 압축 파일 닫기 | `Ctrl+W` | 종료 |
-| `F5` | 환경 설정 | `F1` | lumiZip 정보 |
+| `F5` | 환경 설정 | `F1` | 도움말 |
 
 ## 명령줄
 
-배치 파일이나 작업 스케줄러에서도 쓸 수 있습니다. 설치한 프로그램은 `%LOCALAPPDATA%\Programs\lumiZip\app\LumiZip.exe`에 있습니다.
+배치 파일이나 작업 스케줄러에서도 쓸 수 있습니다. 기본 폴더에 설치한 프로그램은 `%LOCALAPPDATA%\Programs\lumiZip\app\LumiZip.exe`에 있습니다.
 
 ```
 LumiZip c 백업.zip 문서 사진            압축

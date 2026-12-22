@@ -42,6 +42,8 @@ function FileTypeName(const AFileName: string; AFolder: Boolean): string;
 { of the platform's icons }
 function FileIcon(const AFileName: string): string;
 procedure OpenWithShell(const AFileName: string; const AParameters: string = '');
+{ a page, from the web or a file. The program for .html files may be an editor: this is always the browser }
+procedure OpenInBrowser(const APage: string);
 procedure ShowInFolder(const AFileName: string);
 function IsNetworkPath(const AFileName: string): Boolean;
 
@@ -142,6 +144,16 @@ procedure OpenWithShell(const AFileName: string; const AParameters: string);
 begin
   if ShellExecute(0, nil, PChar(AFileName), PChar(AParameters), PChar(ExtractFileDir(AFileName)), SW_SHOWNORMAL) <= 32 then
     raise EArchiveProblem.Create('파일을 열 수 없습니다.'#13#10 + ExtractFileName(AFileName));
+end;
+
+procedure OpenInBrowser(const APage: string);
+begin
+  var Browser: array[0..MAX_PATH] of Char;
+  var Size: DWORD := Length(Browser);
+  if AssocQueryString(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, 'https', 'open', Browser, Size) = S_OK then
+    OpenWithShell(Browser, '"' + APage + '"')
+  else
+    OpenWithShell(APage);
 end;
 
 function IsNetworkPath(const AFileName: string): Boolean;

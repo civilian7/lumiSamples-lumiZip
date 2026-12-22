@@ -138,6 +138,7 @@ type
     ActRepair: TAction;
     ActChecksum: TAction;
     ActUpdate: TAction;
+    ActHelp: TAction;
     ActAbout: TAction;
     procedure OpenExecute(Sender: TObject);
     procedure CloseArchiveExecute(Sender: TObject);
@@ -178,6 +179,7 @@ type
     procedure RepairExecute(Sender: TObject);
     procedure ChecksumExecute(Sender: TObject);
     procedure UpdateExecute(Sender: TObject);
+    procedure HelpExecute(Sender: TObject);
     procedure AboutExecute(Sender: TObject);
     procedure WindowCreate(Sender: TObject);
     procedure WindowClose(Sender: TObject);
@@ -314,6 +316,7 @@ uses
   ExtractForm,
   OptionsForm,
   PasswordListForm,
+  AboutForm,
   CommentForm,
   ChecksumForm,
   RepairForm,
@@ -468,9 +471,9 @@ begin
   DetailsSplitter.Visible := Settings.ShowDetails;
   StatusBar.Visible := Settings.ShowStatusBar and Working;
   List.ViewStyle := TListViewStyle(EnsureRange(Settings.ViewStyle, 0, 3));
-  Caption := if not Working then ProgramName
+  Caption := if not Working then ProgramName + ' ' + OwnVersion
     else (if Settings.FullPathInTitle then FArchive.FileName else ExtractFileName(FArchive.FileName)) + ' - ' +
-      ProgramName;
+      ProgramName + ' ' + OwnVersion;
   ShowTotals;
 end;
 
@@ -1864,9 +1867,18 @@ begin
     StartMore.Top + (StartMore.Height - FStartChip.Height) / 2, FStartChip.Width, FStartChip.Height);
 end;
 
+procedure TMainWindow.HelpExecute(Sender: TObject);
+const
+  OnlineHelp = 'https://github.com/civilian7/lumiStudio-samples/blob/main/lumiZip/docs/manual.md';
+begin
+  { docs\make-help.ps1 makes it for a release: a build from the source may be without it }
+  var FileName := ExtractFilePath(ParamStr(0)) + 'help.html';
+  OpenInBrowser(if FileExists(FileName) then FileName else OnlineHelp);
+end;
+
 procedure TMainWindow.AboutExecute(Sender: TObject);
 begin
-  Tell(ProgramName + ' ' + OwnVersion + #13#10'Lumi 샘플'#13#10#13#10'libarchive, xz, zstd, zlib-ng');
+  ShowAbout(ProgramName + ' ' + OwnVersion);
 end;
 
 end.

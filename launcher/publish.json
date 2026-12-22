@@ -2,8 +2,10 @@
   "files": [
     "LumiZip.exe",
     "lumiarc.dll",
-    "Highlighters"
+    "Highlighters",
+    "help.html"
   ],
+  "prepare": "docs/make-help.ps1",
   "keepReleases": 2,
   "installer": {
     "id": "Lumi.lumiZip",
