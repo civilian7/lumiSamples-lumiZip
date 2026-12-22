@@ -4,7 +4,7 @@
     python -I tests/run.py [--big] [name ...]
 
 Work files go to out/test. --big adds a file over 4 GB (ZIP64; needs 10 GB of disk)."""
-import concurrent.futures, hashlib, io, os, random, shutil, struct, subprocess, sys, tarfile, zipfile, zlib
+import bz2, concurrent.futures, hashlib, io, json, os, random, shutil, struct, subprocess, sys, tarfile, zipfile, zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -475,6 +475,82 @@ def others_by_bandizip(d):
     run('test', d / 'enc.zip', '--password=pw')
     bz('c', '-y', '-v:100KB', d / 'v.zip', tree_once(fresh('others_split')) / 'data')
     run('test', d / 'v.zip')
+
+
+ALZIP = ROOT / 'tests' / 'data' / 'alzip'
+
+
+@test
+def alz_and_egg(d):
+    """every method, cipher, split and solid, as Bandizip unpacks them"""
+    for name, want in json.loads((ALZIP / 'expected.json').read_text(encoding='utf-8')).items():
+        out = d / (name + '.out')
+        run('extract', ALZIP / name, out, '--password=test1234')
+        found = {p.relative_to(out).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
+                 for p in out.rglob('*')}
+        assert found == want, (name, set(found.items()) ^ set(want.items()))
+
+
+@test
+def alz_and_egg_passwords(d):
+    for name in ('enc_aes256.egg', 'enc_zip20.egg', 'lea256.egg', 'enc_deflate.alz'):
+        run('test', ALZIP / name, ok=2)
+        run('test', ALZIP / name, '--password=wrong', ok=2)
+
+
+@test
+def alz_and_egg_volumes(d):
+    for part in ('split_store.vol2.egg', 'split_store.vol3.egg', 'split_store.a01'):
+        run('test', ALZIP / part)
+    shutil.copy(ALZIP / 'split_store.vol1.egg', d)
+    shutil.copy(ALZIP / 'split_store.vol3.egg', d)
+    run('list', d / 'split_store.vol1.egg', ok=2)
+    # the names of the parts do not matter
+    shutil.copy(ALZIP / 'split_store.vol2.egg', d / '가운데.egg')
+    run('test', d / 'split_store.vol1.egg')
+
+
+@test
+def alz_and_egg_damaged(d):
+    """told as a problem: no crash, no hang"""
+    rnd = random.Random(3)
+    files = [f for f in sorted(ALZIP.iterdir()) if f.suffix in ('.egg', '.alz') and 'split' not in f.name]
+    told = 0
+    for i in range(150):
+        source = rnd.choice(files)
+        data = bytearray(source.read_bytes())
+        if i % 5 == 0:
+            data = data[:rnd.randrange(len(data))]
+        else:
+            data[rnd.randrange(min(len(data), rnd.choice([100, 10 ** 9])))] ^= 1 << rnd.randrange(8)
+        bad = d / f'{i}{source.suffix}'
+        bad.write_bytes(data)
+        r = subprocess.run([str(EXE), 'test', str(bad), '--password=test1234'], capture_output=True, timeout=20)
+        assert r.returncode in (0, 1, 2), (bad, r.returncode)
+        for word in (b'EAccess', b'ERange', b'EHeap', b'EOutOf', b'EInvalidPointer'):
+            assert word not in r.stdout, (bad, r.stdout[-300:])
+        told += r.returncode != 0
+    assert told > 100, told
+
+
+@test
+def bzip2(d):
+    rnd = random.Random(4)
+    data = b''.join(rnd.choice([b'abc ' * 50, rnd.randbytes(90), bytes(700)]) for _ in range(9000))
+    (d / 'a.bin.bz2').write_bytes(bz2.compress(data) + bz2.compress(b'second stream'))
+    run('extract', d / 'a.bin.bz2', d / 'a')
+    assert (d / 'a' / 'a.bin').read_bytes() == data + b'second stream'
+    with tarfile.open(d / 't.tar.bz2', 'w:bz2') as t:
+        for name, content in (('폴더/b.txt', b'hello'), ('big.bin', data)):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            t.addfile(info, io.BytesIO(content))
+    run('extract', d / 't.tar.bz2', d / 't')
+    assert (d / 't' / '폴더' / 'b.txt').read_bytes() == b'hello' and (d / 't' / 'big.bin').read_bytes() == data
+    bad = bytearray((d / 'a.bin.bz2').read_bytes())
+    bad[len(bad) // 2] ^= 4
+    (d / 'bad.bz2').write_bytes(bad)
+    run('test', d / 'bad.bz2', ok=1)
 
 
 @test

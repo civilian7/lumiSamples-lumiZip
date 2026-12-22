@@ -12,6 +12,7 @@ uses
   System.Classes,
   LumiZip.Types,
   LumiZip.Volumes,
+  LumiZip.Decoders,
   LumiZip.Zip;
 {$ENDREGION}
 
@@ -127,7 +128,10 @@ end;
 type
   { what the callbacks work on. An exception cannot go through the library: it is kept and raised after the call }
   TBridge = class
-    Source: TVolumeReader;
+    Source: TStream;
+    { below Source when that unpacks it (bzip2, which the library is built without) }
+    PackedFile: TVolumeReader;
+    Counted: Int64;
     Output: TVolumeWriter;
     State: TJobState;
     { progress by what is read, when the sizes of the files are not known }
@@ -136,6 +140,7 @@ type
     Failure: string;
     Handle: Pointer;
     destructor Destroy; override;
+    function InputSize: Int64;
     { raises the kept exception, or the library's message }
     procedure Fail(const AWhat: string);
   end;
@@ -145,7 +150,14 @@ begin
   if Handle <> nil then
     LaClose(Handle);
   Source.Free;
+  PackedFile.Free;
   inherited;
+end;
+
+{ of what the file has on the disk }
+function TBridge.InputSize: Int64;
+begin
+  Result := if PackedFile <> nil then PackedFile.Size else Source.Size;
 end;
 
 procedure TBridge.Fail(const AWhat: string);
@@ -168,7 +180,12 @@ begin
     if Bridge.State <> nil then
       Bridge.State.Check;
     Result := Bridge.Source.Read(ABuffer^, ASize);
-    if Bridge.CountInput then
+    if Bridge.CountInput and (Bridge.PackedFile <> nil) then
+    begin
+      Bridge.State.Advance(Bridge.PackedFile.Position - Bridge.Counted);
+      Bridge.Counted := Bridge.PackedFile.Position;
+    end
+    else if Bridge.CountInput then
       Bridge.State.Advance(Result);
   except
     on EJobCancelled do
@@ -203,12 +220,26 @@ begin
   end;
 end;
 
+function IsBZip2(AFile: TStream): Boolean;
+begin
+  var Mark: array[0..2] of AnsiChar;
+  Result := (AFile.Read(Mark, 3) = 3) and (Mark = 'BZh');
+  AFile.Position := 0;
+end;
+
 function OpenBridge(const AFileName: string; ACodePage: Integer; ARaw: Boolean; AState: TJobState): TBridge;
 begin
   NeedNative;
   Result := TBridge.Create;
   try
-    Result.Source := TVolumeReader.Create(AFileName);
+    Result.PackedFile := TVolumeReader.Create(AFileName);
+    if IsBZip2(Result.PackedFile) then
+      Result.Source := TBZip2Stream.Create(Result.PackedFile)
+    else
+    begin
+      Result.Source := Result.PackedFile;
+      Result.PackedFile := nil;
+    end;
     Result.State := AState;
     var Charset := AnsiString(
       if ACodePage = 65001 then 'UTF-8' else if ACodePage > 0 then 'CP' + IntToStr(ACodePage) else '');
@@ -266,7 +297,7 @@ begin
       Item.Kind := ikLink;
     end;
     Item.Size := if Item.Kind = ikFolder then 0 else Entry.Size;
-    Item.PackedSize := if FRaw then Bridge.Source.Size else -1;
+    Item.PackedSize := if FRaw then Bridge.InputSize else -1;
     if Entry.Modified <> NoTime then
       Item.Modified := UnixToDateTime(Entry.Modified, False);
     Item.Encrypted := Entry.Encrypted <> 0;
@@ -286,7 +317,7 @@ begin
   for var Attempt := 0 to Length(Pages) do
   begin
     FRaw := Attempt = Length(Pages);
-    if FRaw and not MatchText(ExtractFileExt(AFileName), ['.gz', '.xz', '.zst', '.lzma', '.lz', '.z']) then
+    if FRaw and not MatchText(ExtractFileExt(AFileName), ['.gz', '.bz2', '.xz', '.zst', '.lzma', '.lz', '.z']) then
       Break;
     FNamePage := if FRaw then 0 else Pages[Attempt];
     FItems.Clear;
@@ -294,7 +325,7 @@ begin
     FMissingNames := False;
     var Bridge := OpenBridge(AFileName, FNamePage, FRaw, AState);
     try
-      AState.Start(Bridge.Source.Size);
+      AState.Start(Bridge.InputSize);
       Bridge.CountInput := True;
       var Status := ReadList(Bridge, AState);
       if Status < 0 then
@@ -309,7 +340,9 @@ begin
       if FMissingNames and (Attempt < High(Pages)) then
         Continue;
       FFormatName := LaFormatName(Bridge.Handle);
-      if (FItems.Count = 0) and (Bridge.Source.Size = 0) then
+      if Bridge.PackedFile <> nil then
+        FFormatName := FFormatName + ' + bzip2';
+      if (FItems.Count = 0) and (Bridge.InputSize = 0) then
         Break;
       { what was read so far is shown }
       if Status < 0 then
@@ -384,7 +417,7 @@ begin
   var Bridge := OpenBridge(FFileName, FNamePage, FRaw, AState);
   try
     Bridge.CountInput := not SizesKnown;
-    AState.Start(if SizesKnown then Total else Bridge.Source.Size);
+    AState.Start(if SizesKnown then Total else Bridge.InputSize);
     var Index := 0;
     while Left > 0 do
     begin

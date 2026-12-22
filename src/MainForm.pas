@@ -136,6 +136,7 @@ type
     ActOnTop: TAction;
     ActRepair: TAction;
     ActChecksum: TAction;
+    ActUpdate: TAction;
     ActAbout: TAction;
     procedure OpenExecute(Sender: TObject);
     procedure CloseArchiveExecute(Sender: TObject);
@@ -175,6 +176,7 @@ type
     procedure OnTopExecute(Sender: TObject);
     procedure RepairExecute(Sender: TObject);
     procedure ChecksumExecute(Sender: TObject);
+    procedure UpdateExecute(Sender: TObject);
     procedure AboutExecute(Sender: TObject);
     procedure WindowCreate(Sender: TObject);
     procedure WindowClose(Sender: TObject);
@@ -295,6 +297,7 @@ uses
   Vcl.InputDialog,
   Vcl.SelectDirectory,
   Vcl.Shell.DragFiles,
+  Launcher.Client,
   LumiZip.Volumes,
   LumiZip.Engine,
   LumiZip.Settings,
@@ -316,7 +319,6 @@ uses
 
 const
   ProgramName = 'lumiZip';
-  ProgramVersion = '0.1.0';
   { the largest picture the preview reads }
 
   ColumnName = 0;
@@ -386,6 +388,7 @@ end;
 procedure TMainWindow.WindowCreate(Sender: TObject);
 begin
   Application.OnException := ShowProblem;
+  ActUpdate.Visible := LauncherFile <> '';
   FNodes := TDictionary<string, TTreeNode>.Create;
   FOpened := TList<TOpenedFile>.Create;
   FSortColumn := ColumnName;
@@ -426,6 +429,8 @@ procedure TMainWindow.WindowClose(Sender: TObject);
 begin
   Settings.TreeWidth := Round(Tree.Width);
   SaveSettings;
+  { a double click on an archive starts this program without its launcher }
+  UpdateAfterExit;
 end;
 
 procedure TMainWindow.ApplySettings;
@@ -1816,9 +1821,27 @@ begin
   ShowChecksums(if FArchive = nil then '' else FArchive.FileName);
 end;
 
+procedure TMainWindow.UpdateExecute(Sender: TObject);
+begin
+  ActUpdate.Enabled := False;
+  CheckForUpdate(
+    procedure(AState: TUpdateState; const AVersion: string)
+    begin
+      ActUpdate.Enabled := True;
+      case AState of
+        usReady:
+          if Confirm('새 버전 ' + AVersion + '이 준비되었습니다. 지금 다시 시작할까요?') and RestartToUpdate then
+            Close;
+        usLatest: Tell('최신 버전입니다.');
+      else
+        Tell('업데이트를 확인하지 못했습니다.');
+      end;
+    end);
+end;
+
 procedure TMainWindow.AboutExecute(Sender: TObject);
 begin
-  Tell(ProgramName + ' ' + ProgramVersion + #13#10'Lumi 샘플'#13#10#13#10'libarchive, xz, zstd, zlib-ng');
+  Tell(ProgramName + ' ' + OwnVersion + #13#10'Lumi 샘플'#13#10#13#10'libarchive, xz, zstd, zlib-ng');
 end;
 
 end.

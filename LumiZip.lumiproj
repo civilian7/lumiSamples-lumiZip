@@ -1,7 +1,8 @@
 {
 	"paths": [
 		"src",
-		"src/engine"
+		"src/engine",
+		"../../lumi/tools/launcher/src"
 	],
 	"configurations": {
 		"Debug": {
@@ -29,5 +30,8 @@
 	"main": "src/LumiZip.fpr",
 	"icon": "src/LumiZip.ico",
 	"title": "lumiZip",
+	"versionInfo": {
+		"version": "0.1.0"
+	},
 	"outputDir": "bin"
 }

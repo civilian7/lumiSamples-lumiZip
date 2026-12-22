@@ -10,6 +10,10 @@ lumi build tests                            엔진 시험 프로그램 (bin\Engi
 pwsh native\build.ps1                       bin\lumiarc.dll (libarchive, xz, zstd, zlib-ng)
 ```
 
+## 배포와 업데이트
+
+`launcher`는 앱을 시작하고 GitHub 릴리스로 업데이트하는 런처다. 공통 코드는 lumiStudio의 `tools\launcher`에 있다. 배포 파일은 `pwsh ..\..\lumi\tools\launcher\publish.ps1 .`으로 만든다. 자세한 내용은 `lumi\tools\launcher\docs\launcher.md`에 있다.
+
 ## 화면
 
 - 첫 화면에는 열기와 새로 압축, 도구, 최근 파일이 나온다. 최근 파일은 두 번 클릭하거나 `Enter`로 열고 `Delete`로 목록에서 뺀다. 없어진 파일은 흐리게 나온다.
@@ -51,18 +55,20 @@ pwsh native\build.ps1                       bin\lumiarc.dll (libarchive, xz, zst
 | `src\engine` | 압축 엔진. 화면에 의존하지 않는다 |
 | `native` | `lumiarc.dll` |
 
-ZIP은 읽기, 쓰기, 수정, 복구를 모두 파스칼로 구현했다(`LumiZip.Zip`). 나머지 형식은 `lumiarc.dll`이 처리한다. 이 DLL이 없어도 ZIP은 열리므로, 실행 압축 파일은 DLL 없이 혼자 동작한다.
+ZIP은 읽기, 쓰기, 수정, 복구를 모두 파스칼로 구현했다(`LumiZip.Zip`). ALZ와 EGG 풀기도 파스칼이다(`LumiZip.Alzip`, `LumiZip.Decoders`). 나머지 형식은 `lumiarc.dll`이 처리한다. 이 DLL이 없어도 ZIP은 열리므로, 실행 압축 파일은 DLL 없이 혼자 동작한다.
 
 ## 형식
 
 | | 형식 |
 |---|---|
 | 압축 | ZIP, ZIP(Zstandard), EXE, 7Z, TAR, TGZ, TXZ, TZST, ISO, GZ, XZ, ZST |
-| 풀기 | 위 형식과 RAR, CAB, LZH, CPIO, DEB, RPM, AR, WARC, LZMA, Z |
+| 풀기 | 위 형식과 ALZ, EGG, RAR, BZ2, TBZ, CAB, LZH, CPIO, DEB, RPM, AR, WARC, LZMA, Z |
 | 수정 | 분할되지 않은 ZIP |
-| 암호 | ZIP과 EXE: AES-256으로 쓰고, AES와 ZipCrypto를 읽는다 |
+| 암호 | ZIP과 EXE: AES-256으로 쓰고, AES와 ZipCrypto를 읽는다. ALZ와 EGG: ZipCrypto, AES, LEA를 읽는다 |
 
 Zstandard ZIP은 압축과 풀기가 빠르지만 Windows 탐색기와 오래된 프로그램에서는 열리지 않는다. 그래서 기본값은 Deflate다.
+
+ALZ와 EGG는 알집의 압축 방식(Deflate, BZip2, LZMA, AZO)과 분할, 솔리드를 모두 푼다. 파스칼로만 작성해 DLL이 필요 없다. 목록까지 암호화한 EGG는 열지 못한다. 구현에는 [alkegi/docs](https://github.com/alkegi/docs)의 형식 문서(CC0)를 참고했다.
 
 ## 속도
 
@@ -97,7 +103,7 @@ LumiZip cd [파일 ...]                        압축 창을 연다
 
 ## 반디집에 있지만 뺀 것
 
-- BZ2, ALZ, EGG 풀기와 암호가 걸린 7Z·RAR 풀기
+- 암호가 걸린 7Z·RAR 풀기
 - LZH, ZPAQ, ZIPX로 압축하기
 - 암호 복구, 이미지 썸네일 목록
 - Windows 11 탐색기의 첫 번째 메뉴. "추가 옵션 표시" 안의 메뉴에만 나온다.

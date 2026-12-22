@@ -158,6 +158,15 @@ function RepairZip(const ADamaged, ARepaired: string; AState: TJobState): Intege
 
 function IsCompressedKind(const AFileName: string): Boolean;
 
+{ what the other old formats need as well }
+function IsAscii(const ABytes: TBytes): Boolean;
+{ '' when a byte does not belong to the code page }
+function DecodeStrictly(const ABytes: TBytes; ACodePage: Integer): string;
+function DecodeLoosely(const ABytes: TBytes; ACodePage: Integer): string;
+function DecodeFreeText(const ABytes: TBytes): string;
+function LegacyPassword(const APassword: string): TBytes;
+function DosToTime(ADosTime: Cardinal): TDateTime;
+
 implementation
 
 {$REGION 'uses'}
@@ -168,6 +177,7 @@ uses
   System.ZLib,
   Winapi.Windows,
   LumiZip.Codec,
+  LumiZip.Workers,
   LumiZip.Segments;
 {$ENDREGION}
 
@@ -898,30 +908,6 @@ begin
   Result := (FStream.PartCount = 1) and not FPrefixed and not SameText(ExtractFileExt(FFileName), '.001');
 end;
 
-type
-  { takes everything and keeps nothing }
-  TNullStream = class(TStream)
-  public
-    function Read(var ABuffer; ACount: Longint): Longint; override;
-    function Write(const ABuffer; ACount: Longint): Longint; override;
-    function Seek(const AOffset: Int64; AOrigin: TSeekOrigin): Int64; override;
-  end;
-
-function TNullStream.Read(var ABuffer; ACount: Longint): Longint;
-begin
-  Result := 0;
-end;
-
-function TNullStream.Write(const ABuffer; ACount: Longint): Longint;
-begin
-  Result := ACount;
-end;
-
-function TNullStream.Seek(const AOffset: Int64; AOrigin: TSeekOrigin): Int64;
-begin
-  Result := 0;
-end;
-
 { the smallest encrypted file is taken out: the check bytes alone let 1 wrong password of 256 (ZipCrypto) through }
 function TZipArchive.PasswordFits(const APassword: string): Boolean;
 begin
@@ -1022,64 +1008,11 @@ begin
     Inc(Total, Max(Item.Size, 0));
   AState.Start(Total);
 
-  var Next := -1;
-  var Guard := TCriticalSection.Create;
-  var Failure := '';
-  { every thread reads through a stream of its own and takes the next item until none is left }
-  var Work: TProc := procedure
+  ForEachItem(FFileName, Wanted, 16, AState,
+    procedure(ASource: TVolumeReader; AItem: TArchiveItem)
     begin
-      try
-        var Source := TVolumeReader.Create(FFileName);
-        try
-          while not AState.Cancelled do
-          begin
-            var Index := TInterlocked.Increment(Next);
-            if Index > High(Wanted) then
-              Break;
-            try
-              ExtractFrom(Source, TZipItem(Wanted[Index]), ASink, AState);
-            except
-              on EJobCancelled do
-                Break;
-              on Problem: Exception do
-                AState.AddProblem(Wanted[Index].Path + ': ' + Problem.Message);
-            end;
-          end;
-        finally
-          Source.Free;
-        end;
-      except
-        on Problem: Exception do
-        begin
-          Guard.Enter;
-          Failure := Problem.Message;
-          Guard.Leave;
-        end;
-      end;
-    end;
-
-  var Threads: TArray<TThread>;
-  SetLength(Threads, Min(Min(TThread.ProcessorCount, 16), Length(Wanted)) - 1);
-  try
-    for var I := 0 to High(Threads) do
-    begin
-      Threads[I] := TThread.CreateAnonymousThread(Work);
-      Threads[I].FreeOnTerminate := False;
-      Threads[I].Start;
-    end;
-    Work();
-  finally
-    for var Worker in Threads do
-      if Worker <> nil then
-      begin
-        Worker.WaitFor;
-        Worker.Free;
-      end;
-    Guard.Free;
-  end;
-  if Failure <> '' then
-    raise EArchiveProblem.Create(Failure);
-  AState.Check;
+      ExtractFrom(ASource, TZipItem(AItem), ASink, AState);
+    end);
 end;
 
 { TZipOptions }

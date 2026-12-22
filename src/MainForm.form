@@ -543,6 +543,9 @@ form MainWindow: TMainWindow {
         Action = ActOptions
       }
       {
+        Action = ActUpdate
+      }
+      {
         Action = ActAbout
       }
       {
@@ -731,6 +734,10 @@ form MainWindow: TMainWindow {
     ActChecksum: TAction {
       Caption = "체크섬(&K)..."
       OnExecute = ChecksumExecute
+    }
+    ActUpdate: TAction {
+      Caption = "업데이트 확인(&U)"
+      OnExecute = UpdateExecute
     }
     ActAbout: TAction {
       Caption = "lumiZip 정보(&A)"

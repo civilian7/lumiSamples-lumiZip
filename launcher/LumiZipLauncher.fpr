@@ -1,0 +1,16 @@
+program LumiZipLauncher;
+
+{$APPTYPE GUI}
+
+uses
+  Launcher;
+
+begin
+  var Settings: TLauncherSettings;
+  Settings.Title := 'lumiZip';
+  Settings.ExeName := 'LumiZip.exe';
+  Settings.Repository := 'civilian7/lumiStudio-samples';
+  Settings.TagPrefix := 'lumizip-v';
+  Settings.AssetPrefix := 'LumiZip';
+  RunLauncher(Settings);
+end.

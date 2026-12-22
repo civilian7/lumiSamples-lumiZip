@@ -1,0 +1,14 @@
+{
+  "paths": [
+    "../../../lumi/tools/launcher/src"
+  ],
+  "main": "LumiZipLauncher.fpr",
+  "title": "lumiZip",
+  "appType": "gui",
+  "optimize": true,
+  "optimization": 2,
+  "stripSymbols": true,
+  "runtimePackages": false,
+  "outputDir": "../out/launcher",
+  "icon": "../src/LumiZip.ico"
+}

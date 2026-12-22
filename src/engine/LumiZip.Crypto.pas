@@ -1,7 +1,8 @@
 unit LumiZip.Crypto;
 
 { The two encryptions of ZIP files: WinZip's AES (AE-1 and AE-2: AES in counter mode, HMAC-SHA1, keys by PBKDF2) over
-  Windows' CNG, for reading and writing; and the old ZipCrypto, broken long ago, for reading only. }
+  Windows' CNG, for reading and writing; and the old ZipCrypto, broken long ago, for reading only. EGG has them too, and
+  the same with the Korean standard cipher LEA (KS X 3246) in the place of AES. }
 
 interface
 
@@ -11,8 +12,13 @@ uses
 {$ENDREGION}
 
 type
+  TItemCipher = class abstract
+  public
+    procedure Decrypt(AData: PByte; ACount: Integer); virtual; abstract;
+  end;
+
   { AES strength as ZIP numbers it: 1 = 128, 2 = 192, 3 = 256 bits }
-  TZipAes = class
+  TZipAes = class(TItemCipher)
   private
     FKey: THandle;
     FHmac: THandle;
@@ -20,14 +26,17 @@ type
     FPad: TBytes;
     FPadUsed: Integer;
     FVerifier: array[0..1] of Byte;
-    procedure MakePad;
     procedure Apply(AData: PByte; ACount: Integer);
     procedure Authenticate(AData: PByte; ACount: Integer);
+  protected
+    procedure SetKey(AKey: PByte; ASize: Integer); virtual;
+    { fills FPad with the encrypted counters that follow }
+    procedure MakePad; virtual;
   public
     constructor Create(const APassword, ASalt: TBytes; AStrength: Integer);
     destructor Destroy; override;
     procedure Encrypt(AData: PByte; ACount: Integer);
-    procedure Decrypt(AData: PByte; ACount: Integer);
+    procedure Decrypt(AData: PByte; ACount: Integer); override;
     { the 10 bytes after the data; once, at the end }
     function Code: TBytes;
     { the 2 bytes before the data: a wrong password is found out by them (but for 1 of 65536) }
@@ -36,13 +45,23 @@ type
     class function RandomSalt(AStrength: Integer): TBytes; static;
   end;
 
-  TZipCrypto = class
+  { 128 and 256 bits only }
+  TEggLea = class(TZipAes)
+  private
+    FRounds: array[0..31, 0..5] of Cardinal;
+    FRoundCount: Integer;
+  protected
+    procedure SetKey(AKey: PByte; ASize: Integer); override;
+    procedure MakePad; override;
+  end;
+
+  TZipCrypto = class(TItemCipher)
   private
     FKeys: array[0..2] of Cardinal;
     procedure Update(AByte: Byte);
   public
     constructor Create(const APassword: TBytes);
-    procedure Decrypt(AData: PByte; ACount: Integer);
+    procedure Decrypt(AData: PByte; ACount: Integer); override;
   end;
 
 implementation
@@ -114,7 +133,7 @@ begin
   SetLength(Keys, KeySize * 2 + 2);
   CheckStatus(BCryptDeriveKeyPBKDF2(AlgorithmHmacSha1, @Password[0], Length(Password), @ASalt[0], Length(ASalt),
     Iterations, @Keys[0], Length(Keys), 0));
-  CheckStatus(BCryptGenerateSymmetricKey(AlgorithmAesEcb, FKey, nil, 0, @Keys[0], KeySize, 0));
+  SetKey(@Keys[0], KeySize);
   CheckStatus(BCryptCreateHash(AlgorithmHmacSha1, FHmac, nil, 0, @Keys[KeySize], KeySize, 0));
   FVerifier[0] := Keys[KeySize * 2];
   FVerifier[1] := Keys[KeySize * 2 + 1];
@@ -122,6 +141,11 @@ begin
 
   SetLength(FPad, PadBlocks * BlockSize);
   FPadUsed := Length(FPad);
+end;
+
+procedure TZipAes.SetKey(AKey: PByte; ASize: Integer);
+begin
+  CheckStatus(BCryptGenerateSymmetricKey(AlgorithmAesEcb, FKey, nil, 0, AKey, ASize, 0));
 end;
 
 destructor TZipAes.Destroy;
@@ -209,6 +233,81 @@ function TZipAes.Verifier: UInt16;
 begin
   Result := FVerifier[0] or (FVerifier[1] shl 8);
 end;
+
+{ TEggLea }
+
+{$PUSH}{$Q-}{$R-}
+function RotateLeft(AValue: Cardinal; ACount: Integer): Cardinal; inline;
+begin
+  Result := (AValue shl (ACount and 31)) or (AValue shr ((32 - ACount) and 31));
+end;
+
+procedure TEggLea.SetKey(AKey: PByte; ASize: Integer);
+const
+  Deltas: array[0..7] of Cardinal = ($C3EFE9DB, $44626B02, $79E27C8A, $78DF30EC, $715EA49E, $C785DA0A, $E04EF22A,
+    $E5C40957);
+  Turns: array[0..5] of Integer = (1, 3, 6, 11, 13, 17);
+var
+  Words: array[0..7] of Cardinal;
+begin
+  if (ASize <> 16) and (ASize <> 32) then
+    raise EArchiveProblem.Create('지원하지 않는 암호 알고리즘입니다.');
+  Move(AKey^, Words, ASize);
+  var WordCount := ASize div 4;
+  FRoundCount := 16 + ASize div 2;
+  for var I := 0 to FRoundCount - 1 do
+  begin
+    var Delta := Deltas[I mod WordCount];
+    if WordCount = 4 then
+    begin
+      for var J := 0 to 3 do
+        Words[J] := RotateLeft(Words[J] + RotateLeft(Delta, I + J), Turns[J]);
+      FRounds[I, 0] := Words[0];
+      FRounds[I, 1] := Words[1];
+      FRounds[I, 2] := Words[2];
+      FRounds[I, 3] := Words[1];
+      FRounds[I, 4] := Words[3];
+      FRounds[I, 5] := Words[1];
+    end
+    else
+      for var J := 0 to 5 do
+      begin
+        var Place := (6 * I + J) and 7;
+        Words[Place] := RotateLeft(Words[Place] + RotateLeft(Delta, I + J), Turns[J]);
+        FRounds[I, J] := Words[Place];
+      end;
+  end;
+  FillChar(Words, SizeOf(Words), 0);
+end;
+
+{ the usual counter: big-endian, from 0 }
+procedure TEggLea.MakePad;
+begin
+  var Target := PCardinal(@FPad[0]);
+  for var I := 1 to PadBlocks do
+  begin
+    var First: Cardinal := 0;
+    var Second: Cardinal := 0;
+    var Third := SwapEndian(Cardinal(FCounter shr 32));
+    var Fourth := SwapEndian(Cardinal(FCounter));
+    Inc(FCounter);
+    for var J := 0 to FRoundCount - 1 do
+    begin
+      var Before := First;
+      First := RotateLeft((First xor FRounds[J, 0]) + (Second xor FRounds[J, 1]), 9);
+      Second := RotateLeft((Second xor FRounds[J, 2]) + (Third xor FRounds[J, 3]), 27);
+      Third := RotateLeft((Third xor FRounds[J, 4]) + (Fourth xor FRounds[J, 5]), 29);
+      Fourth := Before;
+    end;
+    Target[0] := First;
+    Target[1] := Second;
+    Target[2] := Third;
+    Target[3] := Fourth;
+    Inc(Target, 4);
+  end;
+  FPadUsed := 0;
+end;
+{$POP}
 
 { TZipCrypto }
 

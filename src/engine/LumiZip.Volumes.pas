@@ -2,7 +2,8 @@ unit LumiZip.Volumes;
 
 { Archives in several files. TVolumeReader shows the parts as one stream; TVolumeWriter starts a new part each time one
   is full. Two ways of naming: ZIP's own (name.z01, name.z02 ... name.zip, the last part) and plain cuts
-  (name.7z.001, name.7z.002 ...). }
+  (name.7z.001, name.7z.002 ...). Read only: ALZ (name.alz, name.a00, name.a01 ...) and EGG (name.vol1.egg ..., where
+  each part has a number and names the next one's), whose parts have a frame of their own that is left out. }
 
 interface
 
@@ -25,6 +26,8 @@ type
   private
     FNames: TArray<string>;
     FStarts: TArray<Int64>;
+    { bytes in front of each part that are not the archive's }
+    FHeads: TArray<Integer>;
     FSize: Int64;
     FPosition: Int64;
     FPart: Integer;
@@ -84,6 +87,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Generics.Collections,
   Winapi.Windows,
   LumiZip.Types;
 {$ENDREGION}
@@ -114,6 +118,111 @@ begin
     Result := StringReplace(ChangeFileExt(Stem, ''), '%', '%%', [rfReplaceAll]) + '.part%.' + IntToStr(Length(PartExtension) - 5) + 'd.rar';
 end;
 
+{ name.alz, name.a00 ... name.a99, name.b00 ... }
+function AlzPartName(const AMain: string; APart: Integer): string;
+begin
+  Result := ChangeFileExt(AMain, Format('.%s%.2d', [Char(Ord('a') + (APart - 1) div 100), (APart - 1) mod 100]));
+end;
+
+{ '.a07' -> 8; 0 when it is no such name. .z07 is ZIP's }
+function AlzPart(const AFileName: string): Integer;
+begin
+  Result := 0;
+  var Extension := ExtractFileExt(AFileName).ToLower;
+  if (Length(Extension) = 4) and CharInSet(Extension[2], ['a'..'j']) and CharInSet(Extension[3], ['0'..'9']) and
+    CharInSet(Extension[4], ['0'..'9']) then
+    Result := (Ord(Extension[2]) - Ord('a')) * 100 + StrToInt(Copy(Extension, 3, 2)) + 1;
+end;
+
+type
+  TEggPart = record
+    Name: string;
+    Number, Previous, Next: Cardinal;
+    { up to the end of its own header }
+    Head: Integer;
+  end;
+
+function ReadEggPart(const AFileName: string): TEggPart;
+const
+  SignatureEgg = $41474745;
+  SignatureSplit = $24F5A262;
+  SignatureEnd = $08E28222;
+var
+  Buffer: array[0..255] of Byte;
+begin
+  Result := Default(TEggPart);
+  Result.Name := AFileName;
+  var Handle := CreateFile(PChar(LongPath(AFileName)), GENERIC_READ, FILE_SHARE_READ or FILE_SHARE_WRITE or
+    FILE_SHARE_DELETE, nil, OPEN_EXISTING, 0, 0);
+  if Handle = INVALID_HANDLE_VALUE then
+    Exit;
+  var Count: DWORD := 0;
+  ReadFile(Handle, Buffer, SizeOf(Buffer), Count, nil);
+  CloseHandle(Handle);
+  if (Count < 18) or (PCardinal(@Buffer)^ <> SignatureEgg) then
+    Exit;
+  Result.Number := PCardinal(@Buffer[6])^;
+  var Place := 14;
+  while Place + 7 <= Integer(Count) do
+  begin
+    var Signature := PCardinal(@Buffer[Place])^;
+    if Signature = SignatureEnd then
+    begin
+      Result.Head := Place + 4;
+      Exit;
+    end;
+    if (Signature = SignatureSplit) and (Place + 15 <= Integer(Count)) then
+    begin
+      Result.Previous := PCardinal(@Buffer[Place + 7])^;
+      Result.Next := PCardinal(@Buffer[Place + 11])^;
+    end;
+    Inc(Place, 7 + PWord(@Buffer[Place + 5])^);
+  end;
+end;
+
+{ the names do not matter: the parts are looked for among the .egg files of the folder by their numbers }
+function EggParts(const AFileName: string): TArray<string>;
+begin
+  Result := [AFileName];
+  var Given := ReadEggPart(AFileName);
+  if (Given.Previous = 0) and (Given.Next = 0) then
+    Exit;
+  var Folder := ExtractFilePath(AFileName);
+  var Others := TDictionary<Cardinal, TEggPart>.Create;
+  try
+    var Found: TSearchRec;
+    if FindFirst(Folder + '*.egg', faAnyFile, Found) = 0 then
+      try
+        repeat
+          var Part := ReadEggPart(Folder + Found.Name);
+          if (Part.Number <> 0) and ((Part.Previous <> 0) or (Part.Next <> 0)) then
+            Others.TryAdd(Part.Number, Part);
+        until FindNext(Found) <> 0;
+      finally
+        FindClose(Found);
+      end;
+    Others.AddOrSetValue(Given.Number, Given);
+
+    var First := Given;
+    var Steps := 0;
+    while (First.Previous <> 0) and (Steps <= Others.Count) do
+    begin
+      if not Others.TryGetValue(First.Previous, First) then
+        raise EArchiveProblem.Create('분할 압축 파일의 일부가 없습니다.');
+      Inc(Steps);
+    end;
+    Result := [First.Name];
+    while (First.Next <> 0) and (Length(Result) <= Others.Count) do
+    begin
+      if not Others.TryGetValue(First.Next, First) then
+        raise EArchiveProblem.Create('분할 압축 파일의 일부가 없습니다.');
+      Result := Result + [First.Name];
+    end;
+  finally
+    Others.Free;
+  end;
+end;
+
 class function TVolumes.MainPart(const AFileName: string): string;
 begin
   Result := AFileName;
@@ -126,6 +235,13 @@ begin
     Result := Format(RarPattern(AFileName), [1]);
   if not FileExists(Result) then
     Result := AFileName;
+  if AlzPart(AFileName) > 0 then
+  begin
+    if FileExists(ChangeFileExt(AFileName, '.alz')) then
+      Result := ChangeFileExt(AFileName, '.alz');
+  end
+  else if SameText(Extension, '.egg') then
+    Result := EggParts(AFileName)[0];
 end;
 
 class function TVolumes.PartsOf(const AFileName: string): TArray<string>;
@@ -156,6 +272,16 @@ begin
     Exit;
   end;
 
+  if SameText(Extension, '.alz') then
+  begin
+    repeat
+      Result := Result + [if Result = nil then Main else AlzPartName(Main, Length(Result))];
+    until not FileExists(AlzPartName(Main, Length(Result)));
+    Exit;
+  end;
+  if SameText(Extension, '.egg') then
+    Exit(EggParts(Main));
+
   var Pattern := RarPattern(Main);
   if Pattern <> '' then
   begin
@@ -172,17 +298,33 @@ end;
 
 { TVolumeReader }
 
+const
+  { around each part of an ALZ but before the first and behind the last }
+  AlzHead = 8;
+  AlzTail = 16;
+
 constructor TVolumeReader.Create(const AFileName: string);
 begin
   inherited Create;
   FNames := TVolumes.PartsOf(AFileName);
   FPart := -1;
   SetLength(FStarts, Length(FNames));
+  SetLength(FHeads, Length(FNames));
+  var Extension := ExtractFileExt(FNames[0]);
   for var I := 0 to High(FNames) do
   begin
     OpenPart(I);
     FStarts[I] := FSize;
-    Inc(FSize, FFile.Size);
+    var Size := FFile.Size;
+    if SameText(Extension, '.alz') then
+    begin
+      FHeads[I] := if I = 0 then 0 else AlzHead;
+      if I < High(FNames) then
+        Dec(Size, AlzTail);
+    end
+    else if SameText(Extension, '.egg') and (I > 0) then
+      FHeads[I] := ReadEggPart(FNames[I]).Head;
+    Inc(FSize, Max(Size - FHeads[I], 0));
   end;
 end;
 
@@ -242,8 +384,9 @@ begin
     OpenPart(Wanted);
     var PartEnd := if Wanted = High(FStarts) then FSize else FStarts[Wanted + 1];
     var Count := Min(Int64(ACount - Result), PartEnd - FPosition);
-    if FFile.Position <> FPosition - FStarts[Wanted] then
-      FFile.Position := FPosition - FStarts[Wanted];
+    var Place := FPosition - FStarts[Wanted] + FHeads[Wanted];
+    if FFile.Position <> Place then
+      FFile.Position := Place;
     var Taken := FFile.Read((PByte(@ABuffer) + Result)^, Count);
     if Taken <= 0 then
       Exit;

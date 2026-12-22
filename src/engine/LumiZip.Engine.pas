@@ -99,15 +99,15 @@ type
 
 const
   { what the open dialogs offer, and what is associated }
-  ArchiveExtensions: array[0..29] of string = ('.zip', '.zipx', '.7z', '.rar', '.tar', '.gz', '.tgz', '.xz', '.txz',
-    '.zst', '.tzst', '.lzma', '.tlz', '.lz', '.z', '.cab', '.iso', '.lzh', '.lha', '.cpio', '.deb', '.rpm', '.warc',
-    '.jar', '.apk', '.xpi', '.exe', '.001', '.z01', '.ar');
+  ArchiveExtensions: array[0..34] of string = ('.zip', '.zipx', '.7z', '.rar', '.alz', '.egg', '.tar',
+    '.gz', '.tgz', '.bz2', '.tbz', '.tbz2', '.xz', '.txz', '.zst', '.tzst', '.lzma', '.tlz', '.lz', '.z', '.cab', '.iso',
+    '.lzh', '.lha', '.cpio', '.deb', '.rpm', '.warc', '.jar', '.apk', '.xpi', '.exe', '.001', '.z01', '.ar');
 
 function KindInfo(AKind: TArchiveKind): TArchiveKindInfo;
 { by the extension; akZip when it says nothing }
 function KindOf(const AFileName: string): TArchiveKind;
 function IsArchiveName(const AFileName: string): Boolean;
-{ '사진.tar.gz' -> '사진', '사진.7z.001' -> '사진' }
+{ '사진.tar.gz' -> '사진', '사진.7z.001' -> '사진', '사진.vol1.egg' -> '사진' }
 function ArchiveStem(const AFileName: string): string;
 { a path like APath that does not exist: 'name (2).ext' }
 function UnusedPath(const APath: string): string;
@@ -151,6 +151,7 @@ uses
   Winapi.ShellAPI,
   LumiZip.Volumes,
   LumiZip.Codec,
+  LumiZip.Alzip,
   LumiZip.Native;
 {$ENDREGION}
 
@@ -203,7 +204,9 @@ begin
     Result := ChangeFileExt(Result, '');
   if ExtractFileExt(Result) <> '' then
     Result := ChangeFileExt(Result, '');
-  if MatchText(ExtractFileExt(Result), ['.tar']) or ContainsText(ExtractFileExt(Result), '.part') then
+  Extension := ExtractFileExt(Result);
+  if SameText(Extension, '.tar') or ContainsText(Extension, '.part') or
+    (StartsText('.vol', Extension) and (StrToIntDef(Copy(Extension, 5, MaxInt), 0) > 0)) then
     Result := ChangeFileExt(Result, '');
 end;
 
@@ -232,26 +235,27 @@ begin
   var Main := TVolumes.MainPart(ExpandFileName(AFileName));
   if not FileExists(Main) then
     raise EArchiveProblem.Create('파일을 찾을 수 없습니다: ' + AFileName);
-  var Signature: Word := 0;
+  var Signature: Cardinal := 0;
   var Source := TVolumeReader.Create(Main);
   try
-    Source.Read(Signature, 2);
+    Source.Read(Signature, 4);
   finally
     Source.Free;
   end;
 
   const SignatureZip = $4B50;
   const SignatureProgram = $5A4D;
-  var Extension := ExtractFileExt(Main);
-  var Zip := Signature = SignatureZip;
-  if Signature = SignatureProgram then
+  const SignatureAlz = $015A4C41;
+  const SignatureEgg = $41474745;
+  var Zip := Word(Signature) = SignatureZip;
+  if Word(Signature) = SignatureProgram then
     Zip := TZipArchive.Recognize(Main);
   if Zip then
     Exit(TZipArchive.Create(Main, ACodePage));
-  if MatchText(Extension, ['.alz', '.egg']) then
-    raise EArchiveProblem.Create('ALZ 와 EGG 형식은 지원하지 않습니다.');
-  if MatchText(Extension, ['.bz2', '.tbz', '.tbz2']) then
-    raise EArchiveProblem.Create('BZ2 형식은 지원하지 않습니다.');
+  if Signature = SignatureAlz then
+    Exit(TAlzArchive.Create(Main, ACodePage, AState));
+  if Signature = SignatureEgg then
+    Exit(TEggArchive.Create(Main, ACodePage, AState));
   Result := TNativeArchive.Create(Main, ACodePage, AState);
 end;
 
