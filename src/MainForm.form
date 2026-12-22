@@ -10,6 +10,18 @@ form MainWindow: TMainWindow {
   OnActivate = WindowActivate
   OnDropFiles = WindowDropFiles
 
+  TitleBar: TTitleBar {
+    OnResize = PlaceTitleTools
+    MoreButton: TButton {
+      Bounds = (940, 2, 34, 28)
+      Hint = "메뉴"
+      IconName = "more-horizontal"
+      Display = bdIcon
+      Style = "padding: 0px"
+      Variant = bvGhost
+      OnClick = MoreClick
+    }
+  }
   CommandBar: TToolBar {
     Bounds = (0, 0, 1116, 44)
     Align = alTop
@@ -75,12 +87,6 @@ form MainWindow: TMainWindow {
         IconName = "info"
         ItemType = tisToggle
         OnClick = ShowDetailsExecute
-      }
-      {
-        Name = "more"
-        Hint = "메뉴"
-        IconName = "more-horizontal"
-        OnClick = MoreClick
       }
     ]
     SearchEdit: TEdit {
@@ -199,15 +205,6 @@ form MainWindow: TMainWindow {
         OnKeyDown = RecentKeyDown
         OnMouseDown = RecentMouseDown
       }
-    }
-    StartMore: TButton {
-      Bounds = (1072, 8, 32, 32)
-      Hint = "메뉴"
-      IconName = "more-horizontal"
-      Display = bdIcon
-      Style = "padding: 0px"
-      Variant = bvGhost
-      OnClick = MoreClick
     }
   }
   WorkPanel: TPanel {

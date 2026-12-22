@@ -12,6 +12,9 @@ uses
   System.UITypes,
   System.Actions,
   System.Generics.Collections,
+  Vcl.Base.Forms,
+  Vcl.WinControls,
+  Vcl.Controls,
   Vcl.Forms,
   Vcl.ActionList,
   Vcl.Bar,
@@ -51,8 +54,17 @@ type
     Age: TDateTime;
   end;
 
+  { what the application has in its title bar, on a ground of its own: a long caption ends before it }
+  TTitleTools = class(TCustomControl)
+  protected
+    function PaintedBgColor: TColor; override;
+    procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+  end;
+
   TMainWindow = class(TForm)
   published
+    TitleBar: TTitleBar;
+    MoreButton: TButton;
     CommandBar: TToolBar;
     SearchEdit: TEdit;
     PathBar: TPanel;
@@ -62,7 +74,6 @@ type
     StartBox: TPanel;
     StartOpen: TButton;
     StartNew: TButton;
-    StartMore: TButton;
     StartRepair: TButton;
     StartChecksum: TButton;
     StartPasswords: TButton;
@@ -188,6 +199,7 @@ type
     procedure StartResize(Sender: TObject);
     procedure ActionsUpdate(Action: TBasicAction; var Handled: Boolean);
     procedure MoreClick(Sender: TObject);
+    procedure PlaceTitleTools(Sender: TObject);
     procedure ViewExecute(Sender: TObject);
     procedure DetailsResize(Sender: TObject);
     procedure SearchChange(Sender: TObject);
@@ -218,9 +230,8 @@ type
     { made in code: the designer does not know it }
     PathCrumbs: TBreadcrumb;
     FPreview: TFilePreview;
-    FStartChip: TUpdateChip;
-    FToolChip: TUpdateChip;
-    FToolChipItem: TToolItem;
+    FTitleTools: TTitleTools;
+    FChip: TUpdateChip;
     { lines of ShowDetails }
     FDetailCount: Integer;
     FArchive: TArchive;
@@ -261,8 +272,7 @@ type
     procedure PlaceDetails(Sender: TObject);
     procedure ShowTotals;
     procedure UpdateButtons;
-    procedure AddUpdateChips;
-    procedure PlaceUpdateChips(Sender: TObject);
+    procedure AddUpdateChip;
     procedure ShowProblem(Sender: TObject; E: Exception);
     procedure ExtractWith(const ARequest: TExtractRequest);
     function RequestFor(ATarget: TExtractTarget): TExtractRequest;
@@ -298,7 +308,6 @@ uses
   Winapi.ShellAPI,
   Vcl.Styles,
   Vcl.Themes,
-  Vcl.WinControls,
   Vcl.Svg,
   Vcl.Clipbrd,
   Vcl.Dialogs,
@@ -423,8 +432,10 @@ begin
   PathCrumbs.OnItemClick := CrumbClick;
   Tree.Width := EnsureRange(Settings.TreeWidth, 80, 600);
   FillRecent;
-  AddUpdateChips;
+  AddUpdateChip;
   ApplySettings;
+  { not the first control in the window: that is the menu's button in the title bar }
+  ActiveControl := StartOpen;
   { once the window is there }
   TThread.ForceQueue(nil,
     procedure
@@ -484,9 +495,6 @@ const
 begin
   if RecentList = nil then
     Exit;
-  StartMore.Left := StartPanel.Width - 44;
-  if FStartChip <> nil then
-    PlaceUpdateChips(nil);
   var Width := EnsureRange(Round(StartPanel.Width) - 96, 560, 760);
   var Height: Integer := StartRepair.Top + StartRepair.Height;
   if RecentList.Visible then
@@ -770,9 +778,7 @@ begin
   AddPageItem(Pages, '중국어 번체 (950)', 950);
   AddPageItem(Pages, '서유럽어 (1252)', 1252);
   AddPageItem(Pages, '키릴 문자 (1251)', 1251);
-  var Button := CommandBar.FindByName('more').Bounds;
-  var Place := if FArchive <> nil then CommandBar.ClientToScreen(Point(Button.Left, Button.Bottom))
-    else StartMore.ClientToScreen(Point(0, Round(StartMore.Height)));
+  var Place := MoreButton.ClientToScreen(Point(0, Round(MoreButton.Height)));
   MoreMenu.Popup(Place.X, Place.Y);
 end;
 
@@ -1842,17 +1848,15 @@ begin
   AskForUpdate;
 end;
 
-{ one chip for each of the two views: the toolbar is hidden on the start page }
-procedure TMainWindow.AddUpdateChips;
+procedure TMainWindow.AddUpdateChip;
 begin
-  FStartChip := TUpdateChip.Create(Self);
-  FStartChip.Parent := StartPanel;
-  FStartChip.OnChange := PlaceUpdateChips;
-  FToolChip := TUpdateChip.Create(Self);
-  FToolChipItem := CommandBar.AddControlHost(FToolChip);
-  FToolChipItem.Index := CommandBar.FindByName('more').Index;
-  FToolChipItem.Visible := False;
-  FToolChip.OnChange := PlaceUpdateChips;
+  FTitleTools := TTitleTools.Create(Self);
+  FTitleTools.Parent := TitleBar;
+  MoreButton.Parent := FTitleTools;
+  FChip := TUpdateChip.Create(Self);
+  FChip.Parent := FTitleTools;
+  FChip.OnChange := PlaceTitleTools;
+  PlaceTitleTools(nil);
   UpdateParameters :=
     function: string
     begin
@@ -1860,11 +1864,34 @@ begin
     end;
 end;
 
-procedure TMainWindow.PlaceUpdateChips(Sender: TObject);
+function TTitleTools.PaintedBgColor: TColor;
 begin
-  FToolChipItem.Visible := FToolChip.Visible;
-  FStartChip.SetBounds(StartMore.Left - FStartChip.Width - 8,
-    StartMore.Top + (StartMore.Height - FStartChip.Height) / 2, FStartChip.Width, FStartChip.Height);
+  Result := Theme('bg.secondary');
+  if Parent is TTitleBar then
+  begin
+    { $RRGGBB }
+    var Ground := TTitleBar(Parent).ComputedStyle.Background.Rgb;
+    Result := TColor(RGB(Byte(Ground shr 16), Byte(Ground shr 8), Byte(Ground)));
+  end;
+end;
+
+procedure TTitleTools.DoPaintD2D(ACanvas: TD2DCanvas);
+begin
+  D2D.Clear(PaintedBgColor);
+end;
+
+{ before the window's own buttons, no wider than what is in it: the rest of the bar moves the window }
+procedure TMainWindow.PlaceTitleTools(Sender: TObject);
+const
+  Gap = 6;
+begin
+  if FChip = nil then
+    Exit;
+  var ChipRoom := if FChip.Visible then FChip.Width + 2 * Gap else Gap;
+  var Room := ChipRoom + MoreButton.Width + Gap;
+  FTitleTools.SetBounds(TitleBar.Button(cbMinimize).Left - Room, 0, Room, TitleBar.Height);
+  MoreButton.SetBounds(ChipRoom, (TitleBar.Height - MoreButton.Height) / 2, MoreButton.Width, MoreButton.Height);
+  FChip.SetBounds(Gap, (TitleBar.Height - FChip.Height) / 2, FChip.Width, FChip.Height);
 end;
 
 procedure TMainWindow.HelpExecute(Sender: TObject);
