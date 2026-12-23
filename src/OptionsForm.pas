@@ -29,6 +29,12 @@ type
     RecentCheck: TCheckBox;
     UpdateCheck: TCheckBox;
     ClearRecentButton: TButton;
+    StartTitle: TLabel;
+    PictureLabel: TLabel;
+    PictureCombo: TComboBox;
+    LogoLabel: TLabel;
+    LogoEdit: TEdit;
+    LogoButton: TButton;
     AssociationPage: TPanel;
     AssociationList: TListView;
     AllButton: TButton;
@@ -84,6 +90,8 @@ type
     procedure WindowShow(Sender: TObject);
     procedure PageSelect(Sender: TObject; AIndex: Integer);
     procedure ClearRecentClick(Sender: TObject);
+    procedure PictureChange(Sender: TObject);
+    procedure LogoClick(Sender: TObject);
     procedure AllClick(Sender: TObject);
     procedure NoneClick(Sender: TObject);
     procedure PasswordsClick(Sender: TObject);
@@ -96,11 +104,15 @@ type
     procedure OkClick(Sender: TObject);
   private
     FClearRecent: Boolean;
+    { chosen now: it is read again, even from the same file }
+    FNewLogo: Boolean;
     FExplorerMenu: Boolean;
     { masks; '/' at the end: folders only }
     FExcludes: TArray<string>;
     procedure AddExcludes(const AMasks: TArray<string>);
     procedure ShowExcludes;
+    { the logo is kept, or none is wanted }
+    function TakeLogo: Boolean;
     function Pages: TArray<TPanel>;
   end;
 
@@ -113,11 +125,14 @@ implementation
 uses
   System.Math,
   System.StrUtils,
+  System.UITypes,
+  Vcl.Dialogs,
   Vcl.SelectDirectory,
   LumiZip.Types,
   LumiZip.Engine,
   LumiZip.Settings,
   LumiZip.Shell,
+  LumiZip.StartView,
   PasswordListForm;
 {$ENDREGION}
 
@@ -146,6 +161,9 @@ begin
   FullPathCheck.Checked := Settings.FullPathInTitle;
   RecentCheck.Checked := Settings.KeepRecent;
   UpdateCheck.Checked := Settings.CheckUpdates;
+  PictureCombo.ItemIndex := EnsureRange(Settings.StartPicture, 0, PictureCombo.Items.Count - 1);
+  LogoEdit.Text := Settings.StartPictureFile;
+  PictureChange(nil);
 
   AssociationList.HeaderSort := False;
   for var Extension in AssociableExtensions do
@@ -259,6 +277,46 @@ begin
   ClearRecentButton.Enabled := False;
 end;
 
+procedure TOptionsWindow.PictureChange(Sender: TObject);
+begin
+  var Own := PictureCombo.ItemIndex = Ord(spLogo);
+  LogoLabel.Enabled := Own;
+  LogoEdit.Enabled := Own;
+  LogoButton.Enabled := Own;
+end;
+
+procedure TOptionsWindow.LogoClick(Sender: TObject);
+begin
+  var Dialog := TOpenDialog.Create(nil);
+  try
+    Dialog.Filter := LogoFilter;
+    if not Dialog.Execute then
+      Exit;
+    LogoEdit.Text := Dialog.FileName;
+    FNewLogo := True;
+  finally
+    Dialog.Free;
+  end;
+end;
+
+function TOptionsWindow.TakeLogo: Boolean;
+begin
+  var Name := LogoEdit.Text.Trim(['"', ' ']);
+  if (PictureCombo.ItemIndex <> Ord(spLogo)) or
+    (not FNewLogo and SameText(Name, Settings.StartPictureFile) and FileExists(LogoFile)) then
+    Exit(True);
+  Result := (Name <> '') and KeepLogo(Name);
+  if Result then
+    Settings.StartPictureFile := Name
+  else
+  begin
+    PageList.SelectedIndex := 0;
+    PageSelect(nil, 0);
+    MessageDlg(if Name = '' then '로고로 쓸 그림 파일을 고르세요.'
+      else LogoUnreadable + Name, mtWarning, [mbOK], 0);
+  end;
+end;
+
 procedure TOptionsWindow.AllClick(Sender: TObject);
 begin
   AssociationList.CheckAll(True);
@@ -297,7 +355,7 @@ begin
     Include(Risks, rkNewer);
   if not RecycleCheck.Checked and Settings.UseRecycleBin then
     Include(Risks, rkNoRecycleBin);
-  if not ConfirmRisks(Risks) then
+  if not ConfirmRisks(Risks) or not TakeLogo then
     Exit;
   { Enter in the box closes the window: what was typed counts }
   ExcludeAddClick(nil);
@@ -305,6 +363,7 @@ begin
   Settings.FullPathInTitle := FullPathCheck.Checked;
   Settings.KeepRecent := RecentCheck.Checked;
   Settings.CheckUpdates := UpdateCheck.Checked;
+  Settings.StartPicture := PictureCombo.ItemIndex;
   if FClearRecent or not RecentCheck.Checked then
     Settings.RecentFiles := '';
   Settings.ConflictAction := ConflictCombo.ItemIndex;

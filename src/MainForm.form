@@ -355,6 +355,8 @@ form MainWindow: TMainWindow {
   }
   PageMenu: TPopupMenu {
   }
+  PictureMenu: TPopupMenu {
+  }
   MoreMenu: TPopupMenu {
     Items = [
       {

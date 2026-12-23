@@ -115,6 +115,7 @@ type
     SearchTimer: TTimer;
     ListMenu: TPopupMenu;
     PageMenu: TPopupMenu;
+    PictureMenu: TPopupMenu;
     MoreMenu: TPopupMenu;
     RecentMenu: TPopupMenu;
     Actions: TActionList;
@@ -219,6 +220,10 @@ type
     procedure SearchTick(Sender: TObject);
     procedure CrumbClick(ASender: TObject; AIndex: Integer; AItem: TBreadcrumbItem);
     procedure StyleClick(Sender: TObject);
+    procedure PictureClick(Sender: TObject);
+    procedure LogoClick(Sender: TObject);
+    function PictureChoice(APicture: TStartPicture): TMenuClickEvent;
+    procedure ShowStartPicture;
     procedure RecentOpenClick(Sender: TObject);
     procedure RecentExtractClick(Sender: TObject);
     procedure RecentFolderClick(Sender: TObject);
@@ -472,6 +477,7 @@ begin
   FStart.OnOpenFile := OpenKnownFile;
   FStart.OnExtractFile := ExtractFile;
   FStart.OnForget := ForgetRecent;
+  FStart.PictureButton.OnClick := PictureClick;
   FStart.Align := alClient;
   FStart.Parent := StartPanel;
   FStart.Style := TStartStyle(EnsureRange(Settings.StartStyle, 0, 2));
@@ -511,6 +517,7 @@ procedure TMainWindow.ApplySettings;
 begin
   Application.ColorScheme := TColorScheme(EnsureRange(Settings.ColorScheme, 0, 2));
   FormStyle := if Settings.AlwaysOnTop then fsStayOnTop else fsNormal;
+  ShowStartPicture;
   ApplyColumns;
   ApplyView;
   if FArchive <> nil then
@@ -836,6 +843,58 @@ begin
   Settings.StartStyle := Ord(Style);
   SaveSettings;
   FStart.Style := Style;
+end;
+
+procedure TMainWindow.ShowStartPicture;
+begin
+  FStart.ShowPicture(TStartPicture(EnsureRange(Settings.StartPicture, 0, Ord(High(TStartPicture)))), LogoFile);
+end;
+
+function TMainWindow.PictureChoice(APicture: TStartPicture): TMenuClickEvent;
+begin
+  var Picture := APicture;
+  Result := procedure(Sender: TObject)
+    begin
+      Settings.StartPicture := Ord(Picture);
+      SaveSettings;
+      ShowStartPicture;
+    end;
+end;
+
+procedure TMainWindow.PictureClick(Sender: TObject);
+begin
+  PictureMenu.Items.Clear;
+  PictureMenu.AddItem('로고 파일 고르기(&F)...', LogoClick);
+  PictureMenu.AddItem('-');
+  PictureMenu.AddItem('남산 (기본)(&N)', PictureChoice(spNamsan)).Checked := Settings.StartPicture = Ord(spNamsan);
+  var Own := PictureMenu.AddItem('내 로고(&L)', PictureChoice(spLogo));
+  Own.Enabled := FileExists(LogoFile);
+  Own.Checked := Settings.StartPicture = Ord(spLogo);
+  PictureMenu.AddItem('없음(&X)', PictureChoice(spNone)).Checked := Settings.StartPicture = Ord(spNone);
+  var Button := FStart.PictureButton;
+  var Place := Button.ClientToScreen(Point(0, Round(Button.Height)));
+  PictureMenu.Popup(Place.X, Place.Y);
+end;
+
+procedure TMainWindow.LogoClick(Sender: TObject);
+begin
+  var Dialog := TOpenDialog.Create(Self);
+  try
+    Dialog.Filter := LogoFilter;
+    if not Dialog.Execute then
+      Exit;
+    if not KeepLogo(Dialog.FileName) then
+    begin
+      MessageDlg(LogoUnreadable + Dialog.FileName, mtWarning, [mbOK], 0);
+      Exit;
+    end;
+    Settings.StartPictureFile := Dialog.FileName;
+  finally
+    Dialog.Free;
+  end;
+  Settings.StartPicture := Ord(spLogo);
+  SaveSettings;
+  ShowStartPicture;
 end;
 
 procedure TMainWindow.MoreClick(Sender: TObject);

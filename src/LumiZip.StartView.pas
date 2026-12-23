@@ -30,6 +30,7 @@ uses
 
 type
   TStartStyle = (ssPlaces, ssCards, ssFolders);
+  TStartPicture = (spNamsan, spLogo, spNone);
   TStartCommand = (scOpen, scNew, scRepair, scChecksum, scPasswords, scOptions);
   TStartCommandEvent = procedure(ACommand: TStartCommand) of object;
   TStartFileEvent = procedure(const AFileName: string) of object;
@@ -134,7 +135,14 @@ type
   private
     FIcon: HICON;
     FIconTop: Integer;
+    FPicture: TStartPicture;
+    { of the user's own: its points, and where the room beside the buttons begins }
+    FLogo: TArray<Cardinal>;
+    FLogoWidth: Integer;
+    FLogoHeight: Integer;
+    FLogoLeft: Integer;
     procedure DrawBackdrop(const AArea: TRect);
+    procedure DrawLogo(const AArea: TRect);
   protected
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     function PaintedBgColor: TColor; override;
@@ -176,6 +184,8 @@ type
     FSide: TSideGround;
     FOpen: TButton;
     FNew: TButton;
+    { at the corner of the place for files: changes the picture there }
+    FChange: TButton;
     FPlaces: array[0..3] of TNavItem;
     FTools: array[scRepair..scOptions] of TNavItem;
     FToolsLabel: TLabel;
@@ -223,6 +233,8 @@ type
     { on nothing that shows it: Tab goes on from here }
     procedure TakeFocus;
     procedure ShowRecent(const ANames: TArray<string>);
+    { behind the place for files. A logo that cannot be read: the program's own picture }
+    procedure ShowPicture(APicture: TStartPicture; const ALogoFile: string);
     { looks again at the folders, in a thread }
     procedure Refresh;
     { nothing is read any more: before the archive is opened }
@@ -232,6 +244,7 @@ type
     function SelectedIsRecent: Boolean;
     { of the recent files }
     function MissingFiles: TArray<string>;
+    property PictureButton: TButton read FChange;
     property Style: TStartStyle read FStyle write SetStyle;
     property OnCommand: TStartCommandEvent read FOnCommand write FOnCommand;
     property OnOpenFile: TStartFileEvent read FOnOpen write FOnOpen;
@@ -752,13 +765,39 @@ begin
   end;
 end;
 
+{ in its own colors, at the bottom right beside the buttons, whole }
+procedure TDropArea.DrawLogo(const AArea: TRect);
+const
+  Margin = 24;
+  MaxWidth = 420;
+  MaxHeight = 260;
+begin
+  var Width := Min(AArea.Right - Sc(Margin) - FLogoLeft, Sc(MaxWidth));
+  { the button that changes it is above }
+  var Height := Min(AArea.Height - Sc(2 * Margin + 20), Sc(MaxHeight));
+  if (Width <= 0) or (Height <= 0) then
+    Exit;
+  { a small one is not blown up }
+  var Ratio := Min(Min(Width / FLogoWidth, Height / FLogoHeight), CurrentPPI / USER_DEFAULT_SCREEN_DPI);
+  var Picture := D2D.CreateBitmapFromBuffer(@FLogo[0], FLogoWidth, FLogoHeight);
+  if Picture = nil then
+    Exit;
+  var Right := AArea.Right - Sc(Margin);
+  var Bottom := AArea.Bottom - Sc(Margin);
+  D2D.DrawBitmap(Picture, Rect(Right - Max(Round(FLogoWidth * Ratio), 1), Bottom - Max(Round(FLogoHeight * Ratio), 1),
+    Right, Bottom), 1, bqHighCubic);
+end;
+
 procedure TDropArea.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   D2D.Clear(ParentBgColor);
   var Area := ClientRect;
   Area.Inflate(-1, -1);
   D2D.FillRoundRect(Area, Sc(Rounding) + 2, PaintedBgColor);
-  DrawBackdrop(Area);
+  case FPicture of
+    spNamsan: DrawBackdrop(Area);
+    spLogo: DrawLogo(Area);
+  end;
   D2D.DrawRoundRectOutlineEx(Area, Sc(Rounding) + 2, Theme('accent'), SCDashStroke([4, 3]), 0.8, 1.5);
   if FIcon = 0 then
   begin
@@ -987,6 +1026,14 @@ begin
     Button.Style := 'border: none';
     Button.TabStop := False;
   end;
+  FChange := NewButton('배경 그림 바꾸기', 'image', nil);
+  FChange.Parent := FDropArea;
+  FChange.Display := bdIcon;
+  FChange.Variant := bvGhost;
+  FChange.Style := 'padding: 0px; border: none';
+  FChange.TabStop := False;
+  FChange.Hint := '배경 그림 바꾸기';
+  FChange.ShowHint := True;
   for var I := 0 to High(FPlaces) do
   begin
     FPlaces[I] := NewItem(PlaceNames[I], PlacePress);
@@ -1061,6 +1108,24 @@ begin
   FSummary.FExtract.Parent := FSummary;
   FTree.RootFolder := '';
   FFiles.RootFolder := FFolders[1];
+end;
+
+procedure TStartPage.ShowPicture(APicture: TStartPicture; const ALogoFile: string);
+begin
+  FDropArea.FLogo := nil;
+  if APicture = spLogo then
+  begin
+    var Bytes: TBytes;
+    if not SCLoadImageSource(ALogoFile, Bytes) or
+      not SCDecodeImageToBuffer(Bytes, FDropArea.FLogoWidth, FDropArea.FLogoHeight, FDropArea.FLogo) or
+      (FDropArea.FLogo = nil) then
+    begin
+      FDropArea.FLogo := nil;
+      APicture := spNamsan;
+    end;
+  end;
+  FDropArea.FPicture := APicture;
+  FDropArea.Invalidate;
 end;
 
 procedure TStartPage.SetStyle(AValue: TStartStyle);
@@ -1322,6 +1387,7 @@ const
   ButtonDrop = 24;
   ButtonWidth = 168;
   ButtonHeight = 40;
+  ChangeSize = 30;
 begin
   var Margin := if ClientWidth < Sc(700) then Sc(16) else Sc(28);
   var Width := ClientWidth - 2 * Margin;
@@ -1364,6 +1430,8 @@ begin
     Round(FDropArea.Height) - Sc(ButtonHeight + 12));
   FOpen.SetBounds(Width div 2 - Sc(ButtonWidth) - Sc(5), ButtonTop, Sc(ButtonWidth), Sc(ButtonHeight));
   FNew.SetBounds(Width div 2 + Sc(5), ButtonTop, Sc(ButtonWidth), Sc(ButtonHeight));
+  FDropArea.FLogoLeft := Width div 2 + Sc(5 + ButtonWidth + Gap);
+  FChange.SetBounds(Width - Sc(ChangeSize + 8), Sc(8), Sc(ChangeSize), Sc(ChangeSize));
   FDropArea.Invalidate;
 end;
 

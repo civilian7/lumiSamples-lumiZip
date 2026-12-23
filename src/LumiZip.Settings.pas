@@ -42,6 +42,9 @@ type
     { the main window }
     { of the start page, a TStartStyle }
     property StartStyle: Integer = 1;
+    { behind its place for files, a TStartPicture; and where the user's own came from: LogoFile is a copy of it }
+    property StartPicture: Integer = 0;
+    property StartPictureFile: string;
     property ColorScheme: Integer = 0;
     property CheckUpdates: Boolean = True;
     property AlwaysOnTop: Boolean;
@@ -94,6 +97,14 @@ type
 
 function Settings: TZipSettings;
 procedure SaveSettings;
+const
+  LogoFilter = '그림 파일|*.png;*.jpg;*.jpeg;*.bmp;*.gif|모든 파일|*.*';
+  LogoUnreadable = '그림을 읽을 수 없습니다. PNG, JPG, BMP, GIF 파일을 고르세요.'#13#10;
+
+{ the user's own picture for the start page }
+function LogoFile: string;
+{ makes LogoFile of a picture. False: it cannot be read, or not be kept }
+function KeepLogo(const APicture: string): Boolean;
 { for files that are opened from an archive; gone when the program ends }
 function WorkFolder: string;
 { AFile of it is open in another program: the folder stays when this program ends, and is deleted by a later start only
@@ -104,9 +115,13 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Winapi.Windows,
   System.IOUtils,
   System.NetEncoding,
   System.Crypt,
+  System.AppInfo,
+  Vcl.Graphics,
+  Vcl.Wic,
   Vcl.Forms;
 {$ENDREGION}
 
@@ -135,6 +150,37 @@ end;
 procedure SaveSettings;
 begin
   Application.SaveSettings(Settings);
+end;
+
+function LogoFile: string;
+begin
+  Result := TPath.Combine(TAppInfo.Paths.Config, 'start-logo.png');
+end;
+
+function KeepLogo(const APicture: string): Boolean;
+const
+  { a photo would be read for every start }
+  MaxWidth = 1200;
+  MaxHeight = 800;
+begin
+  Result := False;
+  var Picture := TWic.LoadThumbnail(APicture, MaxWidth, MaxHeight);
+  if Picture = nil then
+    Exit;
+  try
+    { the old one stays until the new one is whole }
+    var Made := LogoFile + '.tmp';
+    try
+      ForceDirectories(ExtractFileDir(Made));
+      Result := TWic.SaveToFile(Picture, Made) and
+        MoveFileEx(PChar(Made), PChar(LogoFile), MOVEFILE_REPLACE_EXISTING);
+    finally
+      if FileExists(Made) then
+        System.SysUtils.DeleteFile(Made);
+    end;
+  finally
+    Picture.Free;
+  end;
 end;
 
 const

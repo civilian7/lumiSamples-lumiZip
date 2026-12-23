@@ -65,6 +65,37 @@ form OptionsWindow: TOptionsWindow {
       Caption = "최근 파일 목록 지우기"
       OnClick = ClearRecentClick
     }
+    StartTitle: TLabel {
+      Bounds = (12, 186, 486, 20)
+      Caption = "첫 화면"
+      Style = "font-weight: 600"
+    }
+    PictureLabel: TLabel {
+      Bounds = (12, 218, 200, 20)
+      Caption = "배경 그림:"
+    }
+    PictureCombo: TComboBox {
+      Bounds = (220, 214, 200, 24)
+      ReadOnly = true
+      Items = """
+        남산 (기본)
+        내 로고
+        없음
+        """
+      OnChange = PictureChange
+    }
+    LogoLabel: TLabel {
+      Bounds = (12, 254, 200, 20)
+      Caption = "로고 파일:"
+    }
+    LogoEdit: TEdit {
+      Bounds = (220, 250, 186, 24)
+    }
+    LogoButton: TButton {
+      Bounds = (414, 248, 88, 28)
+      Caption = "찾아보기"
+      OnClick = LogoClick
+    }
   }
   AssociationPage: TPanel {
     Bounds = (182, 20, 518, 400)
