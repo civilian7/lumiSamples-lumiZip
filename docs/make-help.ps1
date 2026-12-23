@@ -31,6 +31,9 @@ $ids = [regex]::Matches($html, ' id="([^"]+)"') | ForEach-Object { $_.Groups[1].
 $lost = [regex]::Matches($html, 'href="#([^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -notin $ids }
 if ($lost) { throw "manual.md has links to headings that are not there: $($lost -join ', ')" }
 
+# the numbers on the pictures, in their colour
+$html = $html -replace '([\u2460-\u2473])', '<span class="mark">$1</span>'
+
 # the start of the manual: what one wants to do, and the parts
 $first = [regex]'<table>'
 $html = $first.Replace($html, '<table class="tasks">', 1)
@@ -46,10 +49,10 @@ $contents = -join ($entries | ForEach-Object {
 
 $style = @'
 :root { color-scheme: light dark; --text: #202020; --quiet: #5c6370; --back: #ffffff; --soft: #f4f5f7; --line: #dcdfe4; --link: #0060c0;
-  --note: #eef5fd; --note-line: #3b8ede; --mark: #fff0a8 }
+  --note: #eef5fd; --note-line: #3b8ede; --mark: #fff0a8; --red: #c92a2b }
 @media (prefers-color-scheme: dark) {
   :root { --text: #e6e6e6; --quiet: #a8adb7; --back: #1e1e1e; --soft: #2a2a2a; --line: #444444; --link: #4fc1ff;
-    --note: #22303f; --note-line: #4fa3e8; --mark: #6b5a00 }
+    --note: #22303f; --note-line: #4fa3e8; --mark: #6b5a00; --red: #ff7b7b }
 }
 * { box-sizing: border-box }
 html { scroll-padding-top: 20px }
@@ -78,6 +81,7 @@ a { color: var(--link) }
 a:focus-visible, input:focus-visible, summary:focus-visible, button:focus-visible { outline: 3px solid var(--note-line); outline-offset: 1px }
 li { margin: 5px 0 }
 img { display: block; max-width: 100%; margin: 14px 0; border: 1px solid var(--line); border-radius: 8px }
+.mark { color: var(--red); font-size: 1.3em; font-weight: 700; line-height: 1; vertical-align: -0.08em } td:has(.mark) { white-space: nowrap } td .mark { margin-right: 4px }
 img.drawing { width: 580px }
 table.tasks { display: table; width: 100% } .tasks th { display: none } .tasks td { border-width: 1px 0 } .tasks td:last-child { width: 40% }
 .tasks a, .parts a { text-decoration: none } .tasks a:hover, .parts a:hover { text-decoration: underline }
