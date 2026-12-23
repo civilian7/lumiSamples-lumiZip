@@ -32,6 +32,12 @@ $lost = [regex]::Matches($html, 'href="#([^"]+)"') | ForEach-Object { $_.Groups[
 if ($lost) { throw "manual.md has links to headings that are not there: $($lost -join ', ')" }
 
 # the numbers on the pictures, in their colour
+# ```console: comments and prompts in colours of their own
+$html = [regex]::Replace($html, '(?s)<pre><code class="language-console">(.*?)</code></pre>', {
+    param($found)
+    $text = $found.Groups[1].Value -replace '(?m)^(#[^\r\n]*)', '<span class="say">$1</span>' -replace '(?m)^&gt; ', '<span class="prompt">&gt; </span>'
+    '<pre class="console"><code>' + $text + '</code></pre>'
+})
 $html = $html -replace '([\u2460-\u2473])', '<span class="mark">$1</span>'
 
 # the start of the manual: what one wants to do, and the parts
@@ -94,6 +100,7 @@ table { border-collapse: collapse; margin: 16px 0; display: block; overflow-x: a
 th { white-space: nowrap; background: var(--soft) } th, td { padding: 6px 12px; border: 1px solid var(--line); text-align: left }
 code { padding: 2px 6px; border-radius: 4px; background: var(--soft); font: 13px Consolas, "Malgun Gothic", monospace }
 pre { padding: 12px 16px; border-radius: 6px; background: var(--soft); overflow-x: auto } pre code { padding: 0 }
+pre.console { background: #1e1e1e; color: #e6e6e6 } pre.console code { background: none; color: inherit } .say { color: #7fbf7f } .prompt { color: #8a8a8a; user-select: none }
 .hit { animation: hit 2.5s ease-out } @keyframes hit { from { background: var(--mark) } }
 @media (max-width: 960px) {
   html { scroll-padding-top: 72px }

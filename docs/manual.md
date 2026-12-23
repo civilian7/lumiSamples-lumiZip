@@ -929,11 +929,18 @@ ISO는 ISO 9660, Joliet, UDF로 된 이미지를 모두 엽니다. Windows 설�
 
 기본 폴더에 설치한 프로그램은 `%LOCALAPPDATA%\Programs\lumiZip\app\LumiZip.exe`에 있습니다.
 
-```
-LumiZip c 백업.zip 문서 사진            압축
-LumiZip x 백업.zip -o:D:\풀 곳          풀기
-LumiZip s D:\작업 -o:\\nas\보관 -y      폴더 보관, 묻지 않음
-LumiZip t 백업.zip                      테스트
+```console
+# 압축
+> LumiZip c 백업.zip 문서 사진
+
+# 풀기
+> LumiZip x 백업.zip -o:D:\받은파일
+
+# 폴더 보관, 묻지 않음
+> LumiZip s D:\작업 -o:\\nas\보관 -y
+
+# 테스트
+> LumiZip t 백업.zip
 ```
 
 전체 명령과 스위치는 [개발 문서의 명령줄 절](lumizip.md#명령줄)에 있습니다.
