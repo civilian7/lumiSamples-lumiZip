@@ -31,7 +31,7 @@ $ids = [regex]::Matches($html, ' id="([^"]+)"') | ForEach-Object { $_.Groups[1].
 $lost = [regex]::Matches($html, 'href="#([^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -notin $ids }
 if ($lost) { throw "manual.md has links to headings that are not there: $($lost -join ', ')" }
 
-# the start of the manual: what one wants to do, and the parts, as cards
+# the start of the manual: what one wants to do, and the parts
 $first = [regex]'<table>'
 $html = $first.Replace($html, '<table class="tasks">', 1)
 $first = [regex]'<ul>(?=\s*<li>\s*(<p>)?<strong>1부)'
@@ -82,11 +82,8 @@ img.drawing { width: 580px }
 table.tasks { display: table; width: 100% } .tasks th { display: none } .tasks td { border-width: 1px 0 } .tasks td:last-child { width: 40% }
 .tasks a, .parts a { text-decoration: none } .tasks a:hover, .parts a:hover { text-decoration: underline }
 .tasks td:last-child a::after { content: " →" }
-.parts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 28px 0 0; padding: 0; list-style: none }
-.parts > li { margin: 0; padding: 14px 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft) }
-.parts > li:nth-child(2) { grid-column: span 2 } .parts > li:nth-child(2) ul { columns: 2; column-gap: 20px }
-.parts strong { display: block; padding-bottom: 8px; border-bottom: 1px solid var(--line) }
-.parts ul { margin: 8px 0 0; padding: 0; list-style: none } .parts ul li { margin: 0; break-inside: avoid } .parts ul a { display: block; padding: 3px 0 }
+.parts { margin: 28px 0 0; padding: 0; list-style: none } .parts > li { margin: 0 0 16px }
+.parts ul { margin: 4px 0 0; padding-left: 30px; list-style-type: "-  " } .parts ul li { margin: 2px 0 }
 blockquote { margin: 20px 0; padding: 4px 20px; border-left: 5px solid var(--note-line); border-radius: 0 8px 8px 0; background: var(--note) }
 summary { padding: 10px 0; cursor: pointer; font-weight: 600 }
 table { border-collapse: collapse; margin: 16px 0; display: block; overflow-x: auto; font-size: 14px }
@@ -101,7 +98,6 @@ pre { padding: 12px 16px; border-radius: 6px; background: var(--soft); overflow-
     color: var(--text); background: var(--back); font: inherit }
   nav { z-index: 1; visibility: hidden; width: min(340px, 100%); padding-top: 72px } nav.shown { visibility: visible }
 }
-@media (max-width: 640px) { .parts { grid-template-columns: 1fr } .parts > li:nth-child(2) { grid-column: auto } .parts > li:nth-child(2) ul { columns: 1 } }
 @media print { nav, #menu { display: none } main { max-width: none; margin: 0; padding: 0 } h2, h3 { break-after: avoid } img, blockquote { break-inside: avoid } }
 '@
 $script = @'
