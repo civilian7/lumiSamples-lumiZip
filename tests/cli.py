@@ -1,5 +1,6 @@
 """The program's own command line (bin/LumiZip.exe), silent (-y): what a script or Explorer's menu starts."""
-import _winapi, concurrent.futures, ctypes, os, random, shutil, subprocess, sys, tarfile, time, unicodedata, zipfile
+import _winapi, concurrent.futures, ctypes, gzip, io, os, random, shutil, subprocess, sys, tarfile, time, unicodedata, zipfile
+from compression import zstd
 from pathlib import Path
 
 import udf_images
@@ -145,6 +146,54 @@ def formats(d):
         run('x', a, f'-o:{d / name}')
         assert files(d / name)['자료/하위/둘.txt'] == b'two' * 5000, name
     run('c', d / 'b.7z', s, '-fmt:없음', ok=1)
+
+
+@test
+def packed_streams(d):
+    """tgz, tzst, gz and zst are packed in blocks side by side: other programs read them as one stream"""
+    s = source(d)
+    text = b''.join(b'%d line of text\n' % (i * 7919 % 100003) for i in range(700000))
+    (s / 'large.txt').write_bytes(text)
+    (s / 'noise.bin').write_bytes(random.randbytes(5 << 20))
+    (s / 'block.bin').write_bytes(bytes(4 << 20))
+    (s / 'empty').write_bytes(b'')
+    for i in range(400):
+        (s / '하위' / f'{i}.txt').write_bytes(text[i * 100:i * 200])
+    want = {'자료/' + k: v for k, v in files(s).items()}
+    for name, level in (('tgz', 5), ('tgz', 0), ('tgz', 9), ('tzst', 5), ('tzst', 9)):
+        a = d / f'{name}{level}.{name}'
+        run('c', a, s, f'-l:{level}')
+        run('x', a, f'-o:{d / "own"}', '-aoa')
+        assert files(d / 'own') == want, a
+        raw = a.read_bytes()
+        with tarfile.open(fileobj=io.BytesIO(gzip.decompress(raw) if name == 'tgz' else zstd.decompress(raw))) as t:
+            assert {m.name: t.extractfile(m).read() for m in t if m.isfile()} == want, a
+    for name, unpack in (('gz', gzip.decompress), ('zst', zstd.decompress)):
+        for f in ('large.txt', 'block.bin', 'empty', '하나.txt'):
+            a = d / f'{f}.{name}'
+            run('c', a, s / f)
+            assert unpack(a.read_bytes()) == (s / f).read_bytes(), a
+    run('c', d / 'parts.tgz', s, '-v:1m')
+    joined = b''.join(p.read_bytes() for p in sorted(d.glob('parts.tgz.*')))
+    assert len(list(d.glob('parts.tgz.*'))) > 3 and gzip.decompress(joined)
+    run('x', d / 'parts.tgz.001', f'-o:{d / "parts"}')
+    assert files(d / 'parts') == want
+
+
+@test
+def unreadable(d):
+    """a file nobody may open is told about, the others are in the archive"""
+    s = source(d)
+    k = ctypes.windll.kernel32
+    k.CreateFileW.restype = ctypes.c_void_p
+    h = k.CreateFileW(str(s / '하나.txt'), 0x80000000, 0, None, 3, 0, None)
+    try:
+        for name in ('zip', 'tar', 'tgz', '7z', 'iso'):
+            run('c', d / f'a.{name}', s, ok=1)
+            run('x', d / f'a.{name}', f'-o:{d / name}')
+            assert sorted(files(d / name)) == ['자료/skip.tmp', '자료/하위/둘.txt'], name
+    finally:
+        k.CloseHandle(ctypes.c_void_p(h))
 
 
 @test

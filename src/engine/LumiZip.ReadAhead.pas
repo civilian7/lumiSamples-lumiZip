@@ -52,7 +52,8 @@ uses
 {$ENDREGION}
 
 const
-  ThreadMax = 16;
+  { most of the time they wait for the virus scanner }
+  ThreadMax = 32;
   SlotMax = 256;
   { must not be more than a block of the compressors }
   SmallSize = 256 * 1024;

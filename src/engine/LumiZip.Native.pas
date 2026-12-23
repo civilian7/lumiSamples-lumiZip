@@ -56,7 +56,11 @@ uses
   System.DateUtils,
   System.StrUtils,
   System.Generics.Collections,
-  Winapi.Windows;
+  Winapi.Windows,
+  LumiZip.Codec,
+  LumiZip.Deflate,
+  LumiZip.ReadAhead,
+  LumiZip.StreamPacker;
 {$ENDREGION}
 
 const
@@ -134,6 +138,8 @@ type
     PackedFile: TVolumeReader;
     Counted: Int64;
     Output: TVolumeWriter;
+    { between the library and Output, for what is packed here }
+    Packer: TStreamPacker;
     State: TJobState;
     { progress by what is read, when the sizes of the files are not known }
     CountInput: Boolean;
@@ -152,6 +158,8 @@ destructor TBridge.Destroy;
 begin
   if Handle <> nil then
     LaClose(Handle);
+  { closing may still write }
+  Packer.Free;
   Source.Free;
   PackedFile.Free;
   inherited;
@@ -213,7 +221,10 @@ begin
   Result := -1;
   try
     Bridge.State.Check;
-    Bridge.Output.Write(ABuffer^, ASize);
+    if Bridge.Packer <> nil then
+      Bridge.Packer.Write(ABuffer^, ASize)
+    else
+      Bridge.Output.Write(ABuffer^, ASize);
     if Bridge.CountOutput then
       Bridge.State.AdvanceTail(ASize);
     Result := ASize;
@@ -518,42 +529,53 @@ begin
   NeedNative;
   var Buffer: TBytes;
   SetLength(Buffer, BufferSize);
+  var Paths := TStringList.Create;
+  var Files: TReadAhead := nil;
   var Bridge := TBridge.Create;
   try
+    for var Source in ASources do
+      if not Source.Folder then
+        Paths.Add(Source.FullPath);
+    Files := TReadAhead.Create(Paths.ToStringArray);
     Bridge.Output := AOutput;
     Bridge.State := AState;
-    Bridge.Handle := LaOpenWrite(OnWrite, Bridge, Ord(AFormat) + 1, Ord(AFilter), ALevel, AThreads);
+    { the library packs on one core }
+    var Filter := AFilter;
+    if (AFilter = nlGzip) or (AFilter = nlZstd) and HasZstd then
+    begin
+      Bridge.Packer := TStreamPacker.Create(AOutput, if AFilter = nlGzip then bcDeflate else bcZstd, ALevel, AThreads);
+      Filter := nlNone;
+    end;
+    Bridge.Handle := LaOpenWrite(OnWrite, Bridge, Ord(AFormat) + 1, Ord(Filter), ALevel, AThreads);
     for var Source in ASources do
     begin
       AState.Check;
       AState.Current := Source.FullPath;
-      var Input: TFileStream := nil;
-      if not Source.Folder then
-        try
-          Input := TFileStream.Create(LongPath(Source.FullPath), fmOpenRead or fmShareDenyNone);
-        except
-          on Problem: Exception do
-          begin
-            AState.AddProblem(Source.FullPath + ': ' + Problem.Message);
-            AState.ItemDone;
-            Continue;
-          end;
-        end;
+      { a small file is all in Data already }
+      var Content := if Source.Folder then Default(TReadFile) else Files.Take;
+      if Content.Failure <> '' then
+      begin
+        AState.AddProblem(Source.FullPath + ': ' + Content.Failure);
+        AState.ItemDone;
+        Continue;
+      end;
+      var Input := Content.Stream;
       try
         { the size goes in front of the data: exactly that many bytes follow }
-        var Left: Int64 := if Input <> nil then Input.Size else 0;
+        var Left: Int64 := if Input <> nil then Input.Size else Length(Content.Data);
         var Stamp: Int64 := if Source.Modified > 0 then DateTimeToUnix(Source.Modified, False) else NoTime;
         if LaBegin(Bridge.Handle, PChar(Source.ItemPath), Left, Stamp, Ord(Source.Folder)) < 0 then
           Bridge.Fail('압축하지 못했습니다.');
         while Left > 0 do
         begin
-          var Count := Input.Read(Buffer[0], Min(Left, Length(Buffer)));
+          var Part := if Input = nil then Content.Data else Buffer;
+          var Count := if Input = nil then Length(Part) else Input.Read(Part[0], Min(Left, Length(Part)));
           if Count <= 0 then
             raise EArchiveProblem.Create('압축하는 동안 파일이 작아졌습니다: ' + Source.FullPath);
           var Place := 0;
           while Place < Count do
           begin
-            var Taken := LaWrite(Bridge.Handle, @Buffer[Place], Count - Place);
+            var Taken := LaWrite(Bridge.Handle, @Part[Place], Count - Place);
             if Taken <= 0 then
               Bridge.Fail('압축하지 못했습니다.');
             Inc(Place, Taken);
@@ -571,8 +593,12 @@ begin
     Bridge.CountOutput := True;
     if LaFinish(Bridge.Handle) < 0 then
       Bridge.Fail('압축 파일을 끝맺지 못했습니다.');
+    if Bridge.Packer <> nil then
+      Bridge.Packer.Finish;
   finally
     Bridge.Free;
+    Files.Free;
+    Paths.Free;
   end;
 end;
 
