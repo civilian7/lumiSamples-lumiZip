@@ -227,10 +227,10 @@ begin
   ABlock.OutputSize := Length(ABlock.Output) - Integer(AStream.avail_out);
 end;
 
-{ our 1 .. 9 as Zstandard's 1 .. 22: 5 is its default, 9 still takes seconds, not minutes }
+{ our 1 .. 9 as Zstandard's 1 .. 22: 9 still takes seconds, not minutes }
 function ZstdLevel(ALevel: Integer): Integer;
 begin
-  Result := if ALevel <= 2 then 1 else if ALevel <= 5 then 3 else if ALevel <= 7 then 7 else 15;
+  Result := if ALevel <= 2 then 1 else if ALevel <= 4 then 3 else if ALevel = 5 then 5 else if ALevel <= 7 then 7 else 15;
 end;
 
 procedure CompressFrame(AContext: Pointer; ABlock: TDeflateBlock; ALevel: Integer);
