@@ -31,6 +31,7 @@ uses
   Vcl.Timers,
   Vcl.Breadcrumb,
   Vcl.Direct2D,
+  Vcl.Style,
   Launcher.Prompt,
   LumiZip.Types,
   LumiZip.Zip,
@@ -62,6 +63,18 @@ type
   protected
     function PaintedBgColor: TColor; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+  end;
+
+  { to what this program was made with. A link of the platform has no line under it }
+  TStudioLink = class(TLinkLabel)
+  private
+    FHot: Boolean;
+    procedure CMMouseEnter(var Message: TMessage); message CM_MOUSEENTER;
+    procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
+  protected
+    procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+  public
+    constructor Create(AOwner: TComponent); override;
   end;
 
   TMainWindow = class(TForm)
@@ -230,6 +243,7 @@ type
     FPreview: TFilePreview;
     FStart: TStartPage;
     FTitleTools: TTitleTools;
+    FStudio: TStudioLink;
     FChip: TUpdateChip;
     { lines of ShowDetails }
     FDetailCount: Integer;
@@ -451,7 +465,6 @@ begin
   PathCrumbs.Anchors := [akLeft, akTop, akRight];
   PathCrumbs.OnItemClick := CrumbClick;
   Tree.Width := EnsureRange(Settings.TreeWidth, 80, 600);
-  StatusBar.Panels.Find('studio').Control := NewStudioLink(Self);
   FStart := TStartPage.Create(Self);
   FStart.Menu := RecentMenu;
   FCanUpdate := LauncherFile <> '';
@@ -2037,6 +2050,8 @@ begin
   FTitleTools.Parent := TitleBar;
   StyleButton.Parent := FTitleTools;
   MoreButton.Parent := FTitleTools;
+  FStudio := TStudioLink.Create(Self);
+  FStudio.Parent := FTitleTools;
   FChip := TUpdateChip.Create(Self);
   FChip.Parent := FTitleTools;
   { as the window's own buttons: they take no focus (WMNCHitTest) }
@@ -2066,6 +2081,42 @@ begin
   D2D.Clear(PaintedBgColor);
 end;
 
+constructor TStudioLink.Create(AOwner: TComponent);
+begin
+  inherited;
+  AutoSize := False;
+  Alignment := taCenter;
+  Width := 76;
+  Height := 24;
+  { as the window's own buttons }
+  TabStop := False;
+  Caption := 'lumiStudio';
+  URL := 'https://github.com/civilian7/lumiStudio';
+  Hint := 'lumiZip을 만든 개발 도구, lumiStudio 홈페이지 열기';
+  ShowHint := True;
+end;
+
+procedure TStudioLink.DoPaintD2D(ACanvas: TD2DCanvas);
+begin
+  D2D.Clear(ParentBgColor);
+  StyleApplyFont(ResolvedStyle(if FHot then Vcl.Style.ssHover else Vcl.Style.ssNormal));
+  D2D.DrawTextRect(ClientRect, Caption, Alignment, Theme(if FHot then 'accent' else 'text.secondary'), 1.0, 4, True, FHot);
+end;
+
+procedure TStudioLink.CMMouseEnter(var Message: TMessage);
+begin
+  inherited;
+  FHot := True;
+  Invalidate;
+end;
+
+procedure TStudioLink.CMMouseLeave(var Message: TMessage);
+begin
+  inherited;
+  FHot := False;
+  Invalidate;
+end;
+
 { the title bar gives the mouse only to controls that take the focus: anywhere else it moves the window }
 procedure TMainWindow.WMNCHitTest(var Message: TWMNCHitTest);
 
@@ -2079,7 +2130,7 @@ procedure TMainWindow.WMNCHitTest(var Message: TWMNCHitTest);
 
 begin
   inherited;
-  if (Message.Result = HTCAPTION) and (IsOver(FChip) or IsOver(StyleButton) or IsOver(MoreButton)) then
+  if (Message.Result = HTCAPTION) and (IsOver(FChip) or IsOver(FStudio) or IsOver(StyleButton) or IsOver(MoreButton)) then
     Message.Result := HTCLIENT;
 end;
 
@@ -2091,11 +2142,13 @@ begin
   if FChip = nil then
     Exit;
   var ChipRoom := if FChip.Visible then FChip.Width + 2 * Gap else Gap;
+  var StudioRoom := FStudio.Width + Gap;
   var StyleRoom := if StyleButton.Visible then StyleButton.Width + 2 else 0;
-  var Room := ChipRoom + StyleRoom + MoreButton.Width + Gap;
+  var Room := ChipRoom + StudioRoom + StyleRoom + MoreButton.Width + Gap;
   FTitleTools.SetBounds(TitleBar.Button(cbMinimize).Left - Room, 0, Room, TitleBar.Height);
-  StyleButton.SetBounds(ChipRoom, (TitleBar.Height - StyleButton.Height) / 2, StyleButton.Width, StyleButton.Height);
-  MoreButton.SetBounds(ChipRoom + StyleRoom, (TitleBar.Height - MoreButton.Height) / 2, MoreButton.Width, MoreButton.Height);
+  FStudio.SetBounds(ChipRoom, (TitleBar.Height - FStudio.Height) / 2, FStudio.Width, FStudio.Height);
+  StyleButton.SetBounds(ChipRoom + StudioRoom, (TitleBar.Height - StyleButton.Height) / 2, StyleButton.Width, StyleButton.Height);
+  MoreButton.SetBounds(ChipRoom + StudioRoom + StyleRoom, (TitleBar.Height - MoreButton.Height) / 2, MoreButton.Width, MoreButton.Height);
   FChip.SetBounds(Gap, (TitleBar.Height - FChip.Height) / 2, FChip.Width, FChip.Height);
 end;
 

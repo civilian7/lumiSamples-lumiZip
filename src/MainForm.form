@@ -4,6 +4,8 @@ form MainWindow: TMainWindow {
   Caption = "lumiZip"
   Width = 1024
   Height = 700
+  Constraints.MinWidth = 720
+  Constraints.MinHeight = 480
   RememberState = true
   OnCreate = WindowCreate
   OnClose = WindowClose
@@ -150,11 +152,6 @@ form MainWindow: TMainWindow {
       {
         Name = "total"
         AutoSizeToText = true
-        PanelAlign = spaRight
-      }
-      {
-        Name = "studio"
-        Width = 84
         PanelAlign = spaRight
       }
     ]

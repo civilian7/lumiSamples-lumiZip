@@ -4,6 +4,8 @@ form ViewerWindow: TViewerWindow {
   Caption = "lumiZip"
   Width = 1100
   Height = 760
+  Constraints.MinWidth = 480
+  Constraints.MinHeight = 360
   StartPosition = spScreenCenter
   OnShow = WindowShow
   OnClose = WindowClose
