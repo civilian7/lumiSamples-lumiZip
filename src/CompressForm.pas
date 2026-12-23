@@ -266,9 +266,18 @@ end;
 
 procedure TCompressWindow.AddPaths(const APaths: TArray<string>);
 begin
-  for var Path in APaths do
-    if not MatchText(Path, FPaths) then
-      FPaths := FPaths + [Path];
+  { there may be very many: neither searched nor copied for each }
+  var Known := TDictionary<string, Boolean>.Create;
+  var Paths := TList<string>.Create;
+  try
+    for var Path in FPaths + APaths do
+      if Known.TryAdd(Path.ToLower, True) then
+        Paths.Add(Path);
+    FPaths := Paths.ToArray;
+  finally
+    Paths.Free;
+    Known.Free;
+  end;
   ShowFiles;
 end;
 

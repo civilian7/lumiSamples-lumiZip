@@ -2,6 +2,8 @@
 import _winapi, concurrent.futures, ctypes, os, random, shutil, subprocess, sys, tarfile, time, unicodedata, zipfile
 from pathlib import Path
 
+import udf_images
+
 ROOT = Path(__file__).resolve().parent.parent
 EXE = ROOT / 'bin' / 'LumiZip.exe'
 WORK = ROOT / 'out' / 'test' / 'cli'
@@ -736,6 +738,84 @@ def in_use(d):
     finally:
         unlock()
     assert files(o) == {'1': b'new1', '2': b'old', '3': b'new3'}, files(o)
+
+
+@test
+def udf(d):
+    """images as Windows writes them, in every revision it knows; with an ISO 9660 list beside it the UDF one counts"""
+    s = source(d)
+    (s / '빈 파일').write_bytes(b'')
+    (s / '큰 파일.bin').write_bytes(random.randbytes(3 << 20))
+    for i in range(200):
+        (s / '하위' / f'파일 {i}.txt').write_bytes(b'%d' % i)
+    udf_images.imapi(s, d, 'a102:4:102', 'a201:4:201', 'a250:4:250', 'both:7:102', 'joliet:3:0')
+    for name in ('a102', 'a201', 'a250', 'both', 'joliet'):
+        listed = run('l', d / f'{name}.iso')
+        assert '큰 파일.bin' in listed and not [l for l in listed.splitlines() if l.endswith(' .')], (name, listed[:300])
+        run('t', d / f'{name}.iso')
+        run('x', d / f'{name}.iso', f'-o:{d / name}')
+        assert files(d / name) == files(s), name
+    run('x', d / 'a250.iso', '하위', f'-o:{d / "part"}')
+    assert len(files(d / 'part')) == 201
+
+
+@test
+def udf_by_hand(d):
+    """what Windows does not write; and a damaged entry, a cut image, one written in packets"""
+    want = udf_images.by_hand(d / 'a.iso')
+    run('x', d / 'a.iso', f'-o:{d / "out"}', ok=1)
+    assert files(d / 'out') == want, sorted(files(d / 'out'))
+    whole = (d / 'a.iso').read_bytes()
+    (d / 'cut.iso').write_bytes(whole[:(udf_images.PART + 9) * 2048])
+    run('x', d / 'cut.iso', f'-o:{d / "cut"}', ok=1)
+    assert files(d / 'cut')['embedded.txt'] == b'hello' and '한글 이름.txt' not in files(d / 'cut')
+    for seed in range(12):
+        chance = random.Random(seed)
+        harmed = bytearray(whole)
+        for _ in range(40):
+            harmed[chance.choice([32, 33, 256] + list(range(300, 318))) * 2048 + chance.randrange(500)] = chance.randrange(256)
+        (d / 'harmed.iso').write_bytes(harmed)
+        run('x', d / 'harmed.iso', f'-o:{d / "harmed"}', ok=None)
+    udf_images.by_hand(d / 'packets.iso', spared=True)
+    run('l', d / 'packets.iso', ok=1)
+
+
+@test
+def tar_top(d):
+    """`tar c .` lists the folder itself; it is no item, and those behind it stay the right ones"""
+    s = source(d)
+    with tarfile.open(d / 'a.tar', 'w') as t:
+        t.add(s, '.')
+    assert './' in tarfile.open(d / 'a.tar').getnames() or '.' in tarfile.open(d / 'a.tar').getnames()
+    assert len(run('l', d / 'a.tar').strip().splitlines()) == 4
+    run('x', d / 'a.tar', '하위/둘.txt', f'-o:{d / "part"}')
+    assert files(d / 'part') == {'하위/둘.txt': b'two' * 5000}
+    run('x', d / 'a.tar', f'-o:{d / "out"}')
+    assert files(d / 'out') == files(s)
+
+
+@test
+def password_many(d):
+    """the keys are made side by side: each file still has its own"""
+    s = d / 'many'
+    s.mkdir()
+    for i in range(500):
+        (s / f'{i}.txt').write_bytes(b'%d ' % i * (i % 7 * 300))
+    (s / 'large.bin').write_bytes(random.randbytes(1000) * 5000)
+    run('c', d / 'a.zip', s, '-p:abc', '-storeroot:no')
+    with zipfile.ZipFile(d / 'a.zip') as z:
+        assert all(i.flag_bits & 1 for i in z.infolist() if i.file_size)
+        salts = set()
+        for i in z.infolist():
+            if i.file_size:
+                z.fp.seek(i.header_offset + 26)
+                n, e = int.from_bytes(z.fp.read(2), 'little'), int.from_bytes(z.fp.read(2), 'little')
+                z.fp.seek(n + e, 1)
+                salts.add(z.fp.read(16))
+        assert len(salts) == sum(bool(i.file_size) for i in z.infolist())
+    run('t', d / 'a.zip', '-p:xyz', ok=1)
+    run('x', d / 'a.zip', '-p:abc', f'-o:{d / "out"}')
+    assert files(d / 'out') == files(s)
 
 
 def one(t):

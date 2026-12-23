@@ -81,7 +81,11 @@ type
     FPaused: Boolean;
     FDone: Int64;
     FTotal: Int64;
-    FFiles: Integer;
+    FItems: Integer;
+    FItemsDone: Integer;
+    FTail: Int64;
+    FTailDone: Int64;
+    FStage: Integer;
     FTitle: string;
     FCurrent: string;
     FProblems: TStringList;
@@ -100,8 +104,12 @@ type
     { the engine's side: waits while paused, raises EJobCancelled once cancelled }
     procedure Check;
     procedure Advance(ABytes: Int64);
-    procedure Start(ATotal: Int64);
-    procedure FileDone;
+    { a new stage of the job. AItems: how many files and folders there are to it, 0: that says nothing here. ATail: bytes
+      that are moved once more when all has been read }
+    procedure Start(ATotal: Int64; AItems: Integer = 0; ATail: Int64 = 0);
+    { over with it, whether it went well or not }
+    procedure ItemDone;
+    procedure AdvanceTail(ABytes: Int64);
     procedure AddProblem(const AText: string);
     { nothing went wrong, but the user should know }
     procedure AddNote(const AText: string);
@@ -111,12 +119,20 @@ type
     { to be read when the job has ended }
     function Notes: TArray<string>;
     function ProblemCount: Integer;
+    { 0 .. 1; a small file takes its time too, so files count beside their bytes }
+    function Fraction: Double;
+    { never 100: only its end tells that a job is done }
     function Percent: Integer;
+    { False: nobody knows how much there is to do }
+    function Measured: Boolean;
     property Cancelled: Boolean read FCancelled;
     property Paused: Boolean read FPaused write SetPaused;
     property Done: Int64 read FDone;
     property Total: Int64 read FTotal;
-    property Files: Integer read FFiles;
+    property Items: Integer read FItems;
+    property ItemsDone: Integer read FItemsDone;
+    { another number with every Start }
+    property Stage: Integer read FStage;
     property Title: string read GetTitle write SetTitle;
     property Current: string read GetCurrent write SetCurrent;
     property OnConflict: TConflictEvent read FOnConflict write FOnConflict;
@@ -180,6 +196,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Math,
   Win32.Globalization;
 {$ENDREGION}
 
@@ -309,15 +326,26 @@ begin
   Check;
 end;
 
-procedure TJobState.Start(ATotal: Int64);
+procedure TJobState.Start(ATotal: Int64; AItems: Integer; ATail: Int64);
 begin
   FTotal := ATotal;
+  FItems := AItems;
+  FTail := ATail;
   TInterlocked.Exchange(FDone, 0);
+  TInterlocked.Exchange(FItemsDone, 0);
+  TInterlocked.Exchange(FTailDone, 0);
+  TInterlocked.Increment(FStage);
 end;
 
-procedure TJobState.FileDone;
+procedure TJobState.ItemDone;
 begin
-  TInterlocked.Increment(FFiles);
+  TInterlocked.Increment(FItemsDone);
+end;
+
+procedure TJobState.AdvanceTail(ABytes: Int64);
+begin
+  TInterlocked.Add(FTailDone, ABytes);
+  Check;
 end;
 
 procedure TJobState.AddProblem(const AText: string);
@@ -385,13 +413,26 @@ begin
   end;
 end;
 
+function TJobState.Measured: Boolean;
+begin
+  Result := (FTotal > 0) or (FItems > 0);
+end;
+
+function TJobState.Fraction: Double;
+const
+  { opening and closing a file takes about as long as this many bytes }
+  ItemWeight = 64 * 1024;
+begin
+  if not Measured then
+    Exit(0);
+  var Whole: Double := FTotal + FTail + Int64(FItems) * ItemWeight;
+  var Over: Double := Min(FDone, FTotal) + Min(FTailDone, FTail) + Int64(Min(FItemsDone, FItems)) * ItemWeight;
+  Result := Over / Whole;
+end;
+
 function TJobState.Percent: Integer;
 begin
-  if FTotal <= 0 then
-    Exit(0);
-  Result := FDone * 100 div FTotal;
-  if Result > 100 then
-    Result := 100;
+  Result := Min(Trunc(Fraction * 100), 99);
 end;
 
 function TJobState.GetCurrent: string;

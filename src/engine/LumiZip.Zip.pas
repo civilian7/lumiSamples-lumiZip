@@ -227,7 +227,6 @@ const
     programs pass over it }
   ExtraSegments = $4C5A;
 
-  AesStrength256 = 3;
   AesCodeSize = 10;
   CryptoHeaderSize = 12;
   BufferSize = 1 shl 18;
@@ -1011,7 +1010,6 @@ begin
     else
       DecodeItem(AStream, AItem, AItem.PackedSize, Target, FPassword, AState);
     Complete := True;
-    AState.FileDone;
   finally
     ASink.Close(AItem, Target, Complete);
   end;
@@ -1024,7 +1022,7 @@ begin
   var Total: Int64 := 0;
   for var Item in Wanted do
     Inc(Total, Max(Item.Size, 0));
-  AState.Start(Total);
+  AState.Start(Total, Length(Wanted));
 
   ForEachItem(FFileName, Wanted, 16, AState,
     procedure(ASource: TVolumeReader; AItem: TArchiveItem)
@@ -1276,11 +1274,11 @@ begin
         Block.Output := Block.Input;
         Block.OutputSize := Block.InputSize;
       end;
-      var Salt: TBytes := nil;
-      if (FOptions.Password <> '') and (Block.InputSize > 0) then
+      var Salt := Block.Salt;
+      if Block.Aes <> nil then
       begin
-        Salt := TZipAes.RandomSalt(AesStrength256);
-        Entry.Aes := TZipAes.Create(StoredPassword(FOptions.Password), Salt, AesStrength256);
+        Entry.Aes := Block.Aes;
+        Block.Aes := nil;
         Entry.Flags := Entry.Flags or FlagEncrypted;
         AesSize := Length(Salt) + 2 + AesCodeSize;
       end;
@@ -1347,7 +1345,7 @@ begin
         Head[1] := Length(Table);
         Entry.Extra := Entry.Extra + BytesOf(Head, SizeOf(Head)) + Table;
       end;
-      AState.FileDone;
+      AState.ItemDone;
     end;
     AState.Advance(Block.InputSize);
   finally
@@ -1388,6 +1386,7 @@ begin
   if AContent.Failure <> '' then
   begin
     AState.AddProblem(ASource.FullPath + ': ' + AContent.Failure);
+    AState.ItemDone;
     Exit;
   end;
   var Input := AContent.Stream;
@@ -1396,6 +1395,7 @@ begin
     var First := True;
     var Finished := False;
     var Dictionary: TBytes := nil;
+    var Password := if FOptions.Password = '' then nil else StoredPassword(FOptions.Password);
     var BlockIndex := 0;
     var BlockSize := if Entry.Method = MethodZstd then ZstdBlockSize else DeflateBlockSize;
     { the workers read it, each its own blocks }
@@ -1450,6 +1450,8 @@ begin
       Block.Last := Finished;
       if (Block.InputSize = 0) and First then
         Block.Codec := bcStore;
+      if First and (Block.InputSize > 0) then
+        Block.Password := Password;
       Inc(BlockIndex);
       Dictionary := nil;
       { a segment starts without what came before it, so that it can be read alone }
@@ -1746,7 +1748,7 @@ begin
             Inc(Total, Item.PackedSize);
         for var Source in AChanges.Add do
           Inc(Total, Source.Size);
-        AState.Start(Total);
+        AState.Start(Total, AArchive.Items.Count - Gone.Count + Length(AChanges.Add));
 
         Output := TVolumeWriter.Create(Temporary, 0, vsZip);
         Writer := TZipWriter.Create(Output, AOptions);
@@ -1759,6 +1761,7 @@ begin
             if not AChanges.Rename.TryGetValue(Item, NewPath) then
               NewPath := '';
           Writer.CopyItem(AArchive.Stream, TZipItem(Item), NewPath, AState);
+          AState.ItemDone;
         end;
         Writer.AddFiles(AChanges.Add, AState);
         { a file that could not be read leaves what the archive has of it }

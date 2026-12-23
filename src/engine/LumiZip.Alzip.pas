@@ -600,7 +600,6 @@ begin
     { and the authentication code }
     Drain(Source);
     Complete := True;
-    AState.FileDone;
   finally
     Source.Free;
     ASink.Close(AItem, Target, Complete);
@@ -685,11 +684,11 @@ begin
               raise EArchiveProblem.Create('데이터가 손상되었습니다.');
           end;
           Complete := True;
-          if Target <> nil then
-            AState.FileDone;
         finally
           if Target <> nil then
             ASink.Close(Each, Target, Complete);
+          if Wanted[Each.Position] then
+            AState.ItemDone;
         end;
       except
         on EJobCancelled do
@@ -718,7 +717,7 @@ begin
   var Total: Int64 := 0;
   for var Item in Wanted do
     Inc(Total, Item.Size);
-  AState.Start(Total);
+  AState.Start(Total, Length(Wanted));
   if FSolid then
     ExtractSolid(Wanted, ASink, AState)
   else

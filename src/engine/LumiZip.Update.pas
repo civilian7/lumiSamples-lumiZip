@@ -262,11 +262,12 @@ begin
     var Total: Int64 := 0;
     for var Pair in Pairs do
       Inc(Total, Pair.Key.Size);
-    AState.Start(Total);
+    AState.Start(Total, Length(Pairs));
     ForEachIndex(Length(Pairs), Max(TThread.ProcessorCount, 8),
       procedure(APlace: Integer)
       begin
         Same[APlace] := HasSameContents(Pairs[APlace].Key, Pairs[APlace].Value, AState);
+        AState.ItemDone;
       end);
     for var I := 0 to High(Pairs) do
       if Same[I] then
@@ -398,7 +399,7 @@ begin
     var Total: Int64 := 0;
     for var Source in Plan.Add do
       Inc(Total, Source.Size);
-    AState.Start(Total);
+    AState.Start(Total, Length(Plan.Add));
     Rewrite := Append(Archive, Plan, Options, AState);
   finally
     Plan.Free;

@@ -1373,6 +1373,9 @@ begin
 
   var Items: TArray<TArchiveItem> := nil;
   var Lines: TArray<Integer> := nil;
+  SetLength(Items, List.Items.Count);
+  SetLength(Lines, List.Items.Count);
+  var Count := 0;
   var Index := 0;
   for var I := 0 to List.Items.Count - 1 do
   begin
@@ -1380,10 +1383,13 @@ begin
     if Row.Folder then
       Continue;
     if Row = Chosen then
-      Index := Length(Items);
-    Items := Items + [Row.Item];
-    Lines := Lines + [I];
+      Index := Count;
+    Items[Count] := Row.Item;
+    Lines[Count] := I;
+    Inc(Count);
   end;
+  SetLength(Items, Count);
+  SetLength(Lines, Count);
   var OpenIt := ViewFiles(FArchive, Items, Index);
   List.ClearSelection;
   List.SelectedIndex := Lines[Index];

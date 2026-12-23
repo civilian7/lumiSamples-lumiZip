@@ -168,6 +168,8 @@ function TotalSize(const ASources: TSourceEntries): Int64;
 { files that CreateArchive would replace }
 function ExistingOutput(const AOptions: TCreateOptions): TArray<string>;
 procedure CreateArchive(const AOptions: TCreateOptions; const ASources: TSourceEntries; AState: TJobState);
+{ for good: AFiles, then those of AFolders with nothing left in them. A folder that got something new stays }
+procedure DeleteSources(const AFiles, AFolders: TArray<string>; AState: TJobState);
 { to the recycle bin, or for good }
 procedure RemoveFiles(const APaths: TArray<string>; ARecycle: Boolean);
 { False: network and removable drives have no recycle bin }
@@ -190,11 +192,13 @@ uses
   System.DateUtils,
   System.Masks,
   System.Hash,
+  System.Generics.Defaults,
   Winapi.Windows,
   Winapi.ShellAPI,
   LumiZip.Volumes,
   LumiZip.Codec,
   LumiZip.Alzip,
+  LumiZip.Udf,
   LumiZip.Ignore,
   LumiZip.Update,
   LumiZip.Workers,
@@ -276,6 +280,37 @@ end;
 
 { opening }
 
+{ most images have an ISO 9660 list too. On those of Windows it holds nothing but a note that says to use the other }
+function OpenUdf(const AFileName: string; ACodePage: Integer; AState: TJobState): TArchive;
+begin
+  var Reason := '';
+  try
+    Exit(TUdfArchive.Create(AFileName, AState));
+  except
+    on EJobCancelled do
+      raise;
+    on Problem: Exception do
+      Reason := Problem.Message;
+  end;
+  Result := nil;
+  try
+    Result := TNativeArchive.Create(AFileName, ACodePage, AState);
+  except
+    on EJobCancelled do
+      raise;
+    on EArchiveProblem do
+      { the first reason says more }
+      Result := nil;
+  end;
+  if (Result <> nil) and (Result.Items.Count > 0) then
+  begin
+    AState.AddProblem(Reason + ' ISO 9660 목록을 대신 보여 줍니다. 빠진 파일이 있을 수 있습니다.');
+    Exit;
+  end;
+  Result.Free;
+  raise EArchiveProblem.Create(Reason);
+end;
+
 function OpenArchive(const AFileName: string; ACodePage: Integer; AState: TJobState): TArchive;
 begin
   var Main := TVolumes.MainPart(ExpandFileName(AFileName));
@@ -303,7 +338,8 @@ begin
     Exit(TAlzArchive.Create(Main, ACodePage, AState));
   if Signature = SignatureEgg then
     Exit(TEggArchive.Create(Main, ACodePage, AState));
-  Result := TNativeArchive.Create(Main, ACodePage, AState);
+  Result := if TUdfArchive.Recognize(Main) then OpenUdf(Main, ACodePage, AState)
+    else TNativeArchive.Create(Main, ACodePage, AState);
 end;
 
 { stored, deflate, Zstandard }
@@ -320,13 +356,26 @@ begin
     Exit;
   end;
 
+  var Wanted := if AItems = nil then AArchive.Items.ToArray else AItems;
   var Known: TArchiveItems := nil;
   var Others: TArchiveItems := nil;
-  for var Item in (if AItems = nil then AArchive.Items.ToArray else AItems) do
+  SetLength(Known, Length(Wanted));
+  SetLength(Others, Length(Wanted));
+  var KnownCount := 0;
+  var OtherCount := 0;
+  for var Item in Wanted do
     if CanDecode(TZipItem(Item).DataMethod) then
-      Known := Known + [Item]
+    begin
+      Known[KnownCount] := Item;
+      Inc(KnownCount);
+    end
     else
-      Others := Others + [Item];
+    begin
+      Others[OtherCount] := Item;
+      Inc(OtherCount);
+    end;
+  SetLength(Known, KnownCount);
+  SetLength(Others, OtherCount);
   if (Known <> nil) or (Others = nil) then
     AArchive.Extract(Known, ASink, AState);
   if Others <> nil then
@@ -1367,6 +1416,7 @@ begin
         Writer.WriteStub(ParamStr(0));
       Writer.Comment := AOptions.Comment;
       Writer.AddFiles(ASources, AState);
+      AState.Current := '압축 파일을 마무리하고 있습니다.';
       Writer.Finish;
     finally
       Writer.Free;
@@ -1448,7 +1498,8 @@ begin
     if SameText(Source.FullPath, AOptions.FileName) or MatchText(Source.FullPath, Replaced) then
       raise EArchiveProblem.Create('만들 압축 파일이 압축할 파일 목록에 들어 있습니다: ' + Source.FullPath);
 
-  AState.Start(TotalSize(ASources));
+  var Total := TotalSize(ASources);
+  AState.Start(Total, Length(ASources), if AOptions.Kind = akIso then Total else 0);
   { written under another name first: what was there stays until the new one is whole }
   var Split := AOptions.VolumeSize > 0;
   var WritePath := AOptions.FileName + '.lumizip.tmp';
@@ -1481,16 +1532,83 @@ begin
   end;
 end;
 
+{ 0: it is gone }
+function DeleteOne(const APath: string; AFolder: Boolean): Cardinal;
+
+  function Tried: Cardinal;
+  begin
+    var Name := LongPath(APath);
+    var Gone := if AFolder then RemoveDirectory(PChar(Name)) else Winapi.Windows.DeleteFile(PChar(Name));
+    Result := if Gone then 0 else GetLastError;
+    if (Result = ERROR_FILE_NOT_FOUND) or (Result = ERROR_PATH_NOT_FOUND) then
+      Result := 0;
+  end;
+
+begin
+  Result := Tried;
+  if Result <> ERROR_ACCESS_DENIED then
+    Exit;
+  var Name := LongPath(APath);
+  var Attributes := GetFileAttributes(PChar(Name));
+  if (Attributes = INVALID_FILE_ATTRIBUTES) or (Attributes and FILE_ATTRIBUTE_READONLY = 0) then
+    Exit;
+  SetFileAttributes(PChar(Name), Attributes and not FILE_ATTRIBUTE_READONLY);
+  Result := Tried;
+  if Result <> 0 then
+    SetFileAttributes(PChar(Name), Attributes);
+end;
+
+procedure DeleteSources(const AFiles, AFolders: TArray<string>; AState: TJobState);
+const
+  DeleteThreads = 16;
+begin
+  var Files := AFiles;
+  var Failed := 0;
+  AState.Start(0, Length(AFiles) + Length(AFolders));
+  ForEachIndex(Length(Files), DeleteThreads,
+    procedure(APlace: Integer)
+    begin
+      AState.Check;
+      AState.Current := Files[APlace];
+      var Reason := DeleteOne(Files[APlace], False);
+      { with very many the first ones tell enough }
+      if (Reason <> 0) and (TInterlocked.Increment(Failed) <= 20) then
+        AState.AddProblem(Files[APlace] + ': 삭제하지 못했습니다. ' + SysErrorMessage(Reason));
+      AState.ItemDone;
+    end);
+  if Failed > 20 then
+    AState.AddProblem(Format('삭제하지 못한 파일이 모두 %d개 있습니다.', [Failed]));
+
+  { what is in a folder has a longer path than the folder }
+  var Folders := Copy(AFolders);
+  TArray.Sort<string>(Folders, TComparer<string>.Construct(
+    function(const ALeft, ARight: string): Integer
+    begin
+      Result := Length(ARight) - Length(ALeft);
+    end));
+  var Kept := '';
+  for var Folder in Folders do
+  begin
+    AState.Check;
+    var Reason := DeleteOne(Folder, True);
+    if Reason = ERROR_DIR_NOT_EMPTY then
+      Kept := Folder
+    else if Reason <> 0 then
+      AState.AddProblem(Folder + ': 삭제하지 못했습니다. ' + SysErrorMessage(Reason));
+    AState.ItemDone;
+  end;
+  if (Kept <> '') and (Failed = 0) then
+    AState.AddNote('압축하지 않은 파일이 있어 폴더를 남겨 두었습니다: ' + Kept);
+end;
+
 procedure RemoveFiles(const APaths: TArray<string>; ARecycle: Boolean);
 var
   Operation: TSHFileOpStruct;
 begin
   if APaths = nil then
     Exit;
-  var Names := '';
-  for var Path in APaths do
-    Names := Names + Path + #0;
-  Names := Names + #0;
+  { and one more at the end }
+  var Names := string.Join(#0, APaths) + #0#0;
   FillChar(Operation, SizeOf(Operation), 0);
   Operation.wFunc := FO_DELETE;
   Operation.pFrom := PChar(Names);

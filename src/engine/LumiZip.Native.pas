@@ -28,6 +28,7 @@ type
     { the page the names were read with }
     FNamePage: Integer;
     FMissingNames: Boolean;
+    function IsTop(const AEntry): Boolean;
     function ReadList(ABridge: TObject; AState: TJobState): Integer;
     function ItemName(const AEntry; AIndex: Integer): string;
   protected
@@ -136,6 +137,8 @@ type
     State: TJobState;
     { progress by what is read, when the sizes of the files are not known }
     CountInput: Boolean;
+    { the end of the archive is being written }
+    CountOutput: Boolean;
     Cancelled: Boolean;
     Failure: string;
     Handle: Pointer;
@@ -211,6 +214,8 @@ begin
   try
     Bridge.State.Check;
     Bridge.Output.Write(ABuffer^, ASize);
+    if Bridge.CountOutput then
+      Bridge.State.AdvanceTail(ASize);
     Result := ASize;
   except
     on EJobCancelled do
@@ -276,6 +281,19 @@ begin
     Result := Format('%d', [AIndex + 1]);
 end;
 
+{ the folder that everything is in: ISO images and some tar files list it as '.' }
+function TNativeArchive.IsTop(const AEntry): Boolean;
+begin
+  var Entry: TNativeEntry := TNativeEntry(AEntry);
+  if FRaw or (Entry.Kind <> KindFolder) then
+    Exit(False);
+  var Name := '';
+  if Entry.Name <> nil then
+    Name := Entry.Name;
+  Name := NormalizeItemPath(Name);
+  Result := (Name = '.') or (Name = '') and (Entry.Name <> nil) and (Entry.Name^ <> #0);
+end;
+
 { 0: to the end; -1: an error on the way }
 function TNativeArchive.ReadList(ABridge: TObject; AState: TJobState): Integer;
 var
@@ -285,6 +303,11 @@ begin
   Result := LaNext(Bridge.Handle, Entry);
   while Result = 1 do
   begin
+    if IsTop(Entry) then
+    begin
+      Result := LaNext(Bridge.Handle, Entry);
+      Continue;
+    end;
     var Item := TArchiveItem.Create;
     FItems.Add(Item);
     Item.Position := FItems.Count - 1;
@@ -389,7 +412,6 @@ begin
         AState.Advance(Count);
     end;
     Complete := True;
-    AState.FileDone;
   finally
     ASink.Close(AItem, Target, Complete);
   end;
@@ -417,7 +439,10 @@ begin
   var Bridge := OpenBridge(FFileName, FNamePage, FRaw, AState);
   try
     Bridge.CountInput := not SizesKnown;
-    AState.Start(if SizesKnown then Total else Bridge.InputSize);
+    if SizesKnown then
+      AState.Start(Total, Left)
+    else
+      AState.Start(Bridge.InputSize);
     var Index := 0;
     while Left > 0 do
     begin
@@ -426,6 +451,8 @@ begin
         Bridge.Fail('파일이 손상되었습니다.');
       if (Status = 0) or (Index >= FItems.Count) then
         Break;
+      if IsTop(Entry) then
+        Continue;
       if Wanted[Index] then
       begin
         Dec(Left);
@@ -437,6 +464,7 @@ begin
           on Problem: Exception do
             AState.AddProblem(FItems[Index].Path + ': ' + Problem.Message);
         end;
+        AState.ItemDone;
       end;
       Inc(Index);
     end;
@@ -474,6 +502,7 @@ begin
         on Problem: Exception do
           AState.AddProblem(Item.Path + ': ' + Problem.Message);
       end;
+      AState.ItemDone;
     end;
     for var Item in Wanted.Values do
       AState.AddProblem(Item.Path + ': 지원하지 않는 압축 방식입니다(' + Item.Method + ').');
@@ -506,6 +535,7 @@ begin
           on Problem: Exception do
           begin
             AState.AddProblem(Source.FullPath + ': ' + Problem.Message);
+            AState.ItemDone;
             Continue;
           end;
         end;
@@ -531,11 +561,14 @@ begin
           Dec(Left, Count);
           AState.Advance(Count);
         end;
-        AState.FileDone;
+        AState.ItemDone;
       finally
         Input.Free;
       end;
     end;
+    { an ISO image is only put together now, from a copy of everything }
+    AState.Current := '압축 파일을 마무리하고 있습니다.';
+    Bridge.CountOutput := True;
     if LaFinish(Bridge.Handle) < 0 then
       Bridge.Fail('압축 파일을 끝맺지 못했습니다.');
   finally

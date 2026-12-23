@@ -13,7 +13,8 @@ uses
   System.SysUtils,
   System.Classes,
   System.SyncObjs,
-  System.Generics.Collections;
+  System.Generics.Collections,
+  LumiZip.Crypto;
 {$ENDREGION}
 
 const
@@ -42,6 +43,10 @@ type
     Output: TBytes;
     OutputSize: Integer;
     Crc: Cardinal;
+    { not nil: the worker makes the keys for a new salt as well. That takes longer than to pack a small file }
+    Password: TBytes;
+    Salt: TBytes;
+    Aes: TZipAes;
     { the caller's }
     Owner: TObject;
     First: Boolean;
@@ -138,6 +143,7 @@ end;
 
 destructor TDeflateBlock.Destroy;
 begin
+  Aes.Free;
   FReady.Free;
   inherited;
 end;
@@ -307,6 +313,11 @@ begin
               Block.Output := Block.Input;
               Block.OutputSize := Block.InputSize;
             end;
+        end;
+        if Block.Password <> nil then
+        begin
+          Block.Salt := TZipAes.RandomSalt(AesStrength256);
+          Block.Aes := TZipAes.Create(Block.Password, Block.Salt, AesStrength256);
         end;
         { given back here, side by side; the caller may store a whole file instead }
         if Block.SourcePath <> '' then

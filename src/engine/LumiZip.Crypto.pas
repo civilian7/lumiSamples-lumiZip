@@ -11,6 +11,9 @@ uses
   System.SysUtils;
 {$ENDREGION}
 
+const
+  AesStrength256 = 3;
+
 type
   TItemCipher = class abstract
   public

@@ -117,6 +117,7 @@ begin
               on Problem: Exception do
                 AState.AddProblem(AItems[Index].Path + ': ' + Problem.Message);
             end;
+            AState.ItemDone;
           end;
         finally
           Source.Free;

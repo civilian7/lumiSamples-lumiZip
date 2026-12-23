@@ -447,13 +447,14 @@ begin
     end, AOptions, var Problems);
 end;
 
-{ what may be deleted after ASources were packed: APaths when that is all there is in them, else file by file those
-  that are still as they were. What was left out stays, what came or changed meanwhile, what is behind a link, and the
-  archive itself when it was made in one of the folders }
+{ what may be deleted after ASources were packed: the files that are still as they were. True: that is all there is in
+  APaths, so their folders may go too. What was left out stays, what came or changed meanwhile, what is behind a link,
+  and the archive itself when it was made in one of the folders }
 function PackedOnly(const APaths: TArray<string>; const ASources: TSourceEntries; const AFilter: TSourceFilter;
-  ALeftOut: Integer): TArray<string>;
+  ALeftOut: Integer; out AFiles, AFolders: TArray<string>): Boolean;
 begin
-  Result := nil;
+  var Files := TList<string>.Create;
+  var Folders := TList<string>.Create;
   var Now_ := TDictionary<string, TSourceEntry>.Create;
   try
     var LeftOut := 0;
@@ -466,12 +467,18 @@ begin
       var Same := Now_.TryGetValue(Source.FullPath, Present) and (Present.Folder = Source.Folder) and
         (Source.Folder or (Present.Size = Source.Size) and (Present.UnixTime = Source.UnixTime));
       Whole := Whole and Same;
-      if Same and not Source.Folder and not Source.ThroughLink then
-        Result := Result + [Source.FullPath];
+      if Same and not Source.ThroughLink then
+        if Source.Folder then
+          Folders.Add(Source.FullPath)
+        else
+          Files.Add(Source.FullPath);
     end;
-    if Whole then
-      Result := APaths;
+    Result := Whole;
+    AFiles := Files.ToArray;
+    AFolders := if Whole then Folders.ToArray else nil;
   finally
+    Folders.Free;
+    Files.Free;
     Now_.Free;
   end;
 end;
@@ -491,7 +498,14 @@ begin
       { a file that could not be read is not in the archive: nothing is deleted then }
       if not Options.DeleteSources or (AState.ProblemCount > Before) then
         Exit;
-      RemoveFiles(PackedOnly(Paths, Sources, Filter, LeftOut), Settings.UseRecycleBin);
+      AState.Title := '원본 삭제';
+      AState.Current := '';
+      AState.Start(0);
+      var Whole := PackedOnly(Paths, Sources, Filter, LeftOut, var Files, var Folders);
+      if Settings.UseRecycleBin then
+        RemoveFiles(if Whole then Paths else Files, True)
+      else
+        DeleteSources(Files, Folders, AState);
     end, AJob, var Problems);
 end;
 

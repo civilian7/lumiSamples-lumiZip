@@ -269,7 +269,9 @@ LumiZip t 백업.zip                      테스트
 | 압축 | ZIP, ZIP(Zstandard), EXE, 7Z, TAR, TGZ, TXZ, TZST, ISO, GZ, XZ, ZST |
 | 풀기 | 위 형식과 ALZ, EGG, RAR, BZ2, TBZ, CAB, LZH, CPIO, DEB, RPM, AR, WARC, LZMA, Z |
 
-암호가 걸린 7Z와 RAR, 목록까지 암호화한 EGG는 풀지 못합니다.
+ISO는 ISO 9660, Joliet, UDF로 된 이미지를 모두 엽니다. Windows 설치 이미지처럼 UDF와 ISO 9660이 함께 있으면 UDF 목록을 보여 줍니다.
+
+암호가 걸린 7Z와 RAR, 목록까지 암호화한 EGG, CD-R이나 CD-RW에 여러 번 나누어 기록한 UDF는 풀지 못합니다.
 
 ## 문제가 생겼을 때
 

@@ -57,6 +57,9 @@ type
     FCancelled: Boolean;
     { when ShowState ran last, by FWatch }
     FShown: Int64;
+    { the stage of the job that is shown, and when it began }
+    FStage: Integer;
+    FStageStart: Int64;
     procedure ShowState;
     procedure JobEnded;
     function AskConflict(const AQuestion: TConflictQuestion; out AForAll: Boolean): TConflictAction;
@@ -201,24 +204,38 @@ end;
 procedure TProgressWindow.ShowState;
 begin
   FShown := FWatch.ElapsedMilliseconds;
-  Caption := if FState.Total > 0 then Format('%d%% %s - lumiZip', [FState.Percent, FState.Title])
+  if FState.Stage <> FStage then
+  begin
+    { the first one began with the job }
+    if FStage > 0 then
+      FStageStart := FShown;
+    FStage := FState.Stage;
+  end;
+  var Percent := if FEnded and not FCancelled then 100 else FState.Percent;
+  Caption := if FState.Measured then Format('%d%% %s - lumiZip', [Percent, FState.Title])
     else FState.Title + ' - lumiZip';
   TitleLabel.Caption := FState.Title;
   CurrentLabel.Caption := FState.Current;
-  Bar.Indeterminate := (FState.Total <= 0) and not FEnded;
-  Bar.Position := if FEnded and not FCancelled then 100 else FState.Percent;
+  Bar.Indeterminate := not FState.Measured and not FEnded;
+  Bar.Position := Percent;
 
-  var Seconds := FWatch.ElapsedMilliseconds / 1000;
+  var Seconds := FShown / 1000;
   var Done := FState.Done;
+  var Amounts: TArray<string> := nil;
+  if FState.Items > 1 then
+    Amounts := [FormatFloat('#,##0', Min(FState.ItemsDone, FState.Items)) + ' / ' + FormatFloat('#,##0', FState.Items) + '개'];
   if FState.Total > 0 then
-    SizeLabel.Caption := Format('%s / %s', [SizeText(Done), SizeText(FState.Total)]);
+    Amounts := Amounts + [Format('%s / %s', [SizeText(Done), SizeText(FState.Total)])];
+  SizeLabel.Caption := string.Join('    ', Amounts);
   var Text := Format('경과 시간: %s', [FormatDateTime('nn:ss', Seconds / SecsPerDay)]);
-  if (Seconds > 1) and (Done > 0) then
+  var StageSeconds := (FShown - FStageStart) / 1000;
+  if StageSeconds > 1 then
   begin
-    var Speed := Done / Seconds;
-    Text := Text + Format('    속도: %s/초', [SizeText(Round(Speed))]);
-    if not FEnded and (FState.Total > Done) then
-      Text := Text + Format('    남은 시간: %s', [FormatDateTime('nn:ss', (FState.Total - Done) / Speed / SecsPerDay)]);
+    if Done > 0 then
+      Text := Text + Format('    속도: %s/초', [SizeText(Round(Done / StageSeconds))]);
+    var Fraction := FState.Fraction;
+    if not FEnded and (Fraction > 0) and (Fraction < 1) then
+      Text := Text + Format('    남은 시간: %s', [FormatDateTime('nn:ss', StageSeconds * (1 - Fraction) / Fraction / SecsPerDay)]);
   end;
   TimeLabel.Caption := Text;
 end;
