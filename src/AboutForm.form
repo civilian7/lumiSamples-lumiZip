@@ -52,9 +52,16 @@ form AboutWindow: TAboutWindow {
     Caption = "라이선스"
   }
   LicenseLabel: TLabel {
-    Bounds = (110, 158, 330, 24)
+    Bounds = (110, 158, 44, 24)
     AutoSize = false
     Caption = "MIT"
+  }
+  LicenseLink: TLinkLabel {
+    Bounds = (154, 158, 200, 24)
+    AutoSize = false
+    Caption = "라이선스 전문 보기"
+    TabOrder = 3
+    OnClick = LicenseLinkClick
   }
   LibraryCaption: TLabel {
     Bounds = (20, 188, 90, 24)

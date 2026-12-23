@@ -24,9 +24,11 @@ type
     SourceLink: TLinkLabel;
     LicenseCaption: TLabel;
     LicenseLabel: TLabel;
+    LicenseLink: TLinkLabel;
     LibraryCaption: TLabel;
     LibraryLabel: TLabel;
     OkButton: TButton;
+    procedure LicenseLinkClick(Sender: TObject);
   end;
 
 { AProgram: its name and version }
@@ -39,10 +41,20 @@ uses
   System.SysUtils,
   Winapi.Windows,
   Vcl.Color,
-  Vcl.Themes;
+  Vcl.Themes,
+  LumiZip.Shell;
 {$ENDREGION}
 
 {$R *.form}
+
+procedure TAboutWindow.LicenseLinkClick(Sender: TObject);
+const
+  Online = 'https://github.com/civilian7/lumiStudio-samples/blob/main/lumiZip/docs/licenses.txt';
+begin
+  { docs\make-help.ps1 puts it there for a release }
+  var FileName := ExtractFilePath(ParamStr(0)) + 'licenses.txt';
+  OpenInBrowser(if FileExists(FileName) then FileName else Online);
+end;
 
 procedure ShowAbout(const AProgram: string);
 begin
@@ -54,6 +66,7 @@ begin
     var LinkStyle := Format('color: #%.2x%.2x%.2x', [GetRValue(Link), GetGValue(Link), GetBValue(Link)]);
     Window.StudioLink.Style := LinkStyle;
     Window.SourceLink.Style := LinkStyle;
+    Window.LicenseLink.Style := LinkStyle;
     Window.ActiveControl := Window.OkButton;
     Window.ShowModal;
   finally

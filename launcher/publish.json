@@ -4,7 +4,8 @@
     "lumiarc.dll",
     "lumizipmenu.dll",
     "Highlighters",
-    "help.html"
+    "help.html",
+    "licenses.txt"
   ],
   "prepare": "docs/make-help.ps1",
   "keepReleases": 1,

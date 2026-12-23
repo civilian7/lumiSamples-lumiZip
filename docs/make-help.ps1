@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Makes bin\help.html of docs\manual.md: one file, with its pictures. publish.ps1 runs it (publish.json: prepare).
+Makes bin\help.html of docs\manual.md: one file, with its pictures, and puts the licenses beside it. publish.ps1 runs it (publish.json: prepare).
 #>
 #Requires -Version 7
 param([string]$OutFile = (Join-Path $PSScriptRoot '..\bin\help.html'))
@@ -47,3 +47,4 @@ $page = "<!DOCTYPE html>`n<html lang=`"ko`">`n<head>`n<meta charset=`"utf-8`">`n
     "<style>`n$style`n</style>`n</head>`n<body>`n$html</body>`n</html>`n"
 New-Item -ItemType Directory (Split-Path $OutFile) -Force | Out-Null
 [IO.File]::WriteAllText($OutFile, $page.Replace("`r`n", "`n"))
+Copy-Item (Join-Path $PSScriptRoot 'licenses.txt') (Split-Path $OutFile)
