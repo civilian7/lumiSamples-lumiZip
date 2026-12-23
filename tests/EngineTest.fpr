@@ -33,6 +33,25 @@ begin
       Result := Result + [ParamStr(I)];
 end;
 
+{ what a user does in the progress window, once the job has come to --interrupt=percent: pauses for a while and says how
+  far the job went on meanwhile, then stops it and says how long that took }
+procedure Interrupt(AState: TJobState; APercent: Integer; var AStopped: TStopwatch);
+const
+  { what is under way may be finished }
+  Settling = 2500;
+  Pause = 700;
+begin
+  while AState.Percent < APercent do
+    Sleep(1);
+  AState.Paused := True;
+  Sleep(Settling);
+  var Before := AState.Done;
+  Sleep(Pause);
+  WriteLn('at=', AState.Percent, ' moved=', AState.Done - Before);
+  AStopped := TStopwatch.StartNew;
+  AState.Cancel;
+end;
+
 procedure Run(AState: TJobState);
 begin
   var Command := ParamStr(1);
@@ -135,12 +154,22 @@ begin
   var State := TJobState.Create;
   try
     var Watch := TStopwatch.StartNew;
+    var Stopped: TStopwatch;
+    var Percent := StrToInt(Option('interrupt', '0'));
+    if Percent > 0 then
+      TThread.CreateAnonymousThread(
+        procedure
+        begin
+          Interrupt(State, Percent, Stopped);
+        end).Start;
     try
       Run(State);
     except
       on Problem: Exception do
       begin
         WriteLn('ERROR ', Problem.ClassName, ' ', Problem.Message);
+        if Problem is EJobCancelled then
+          WriteLn('stopped=', Stopped.ElapsedMilliseconds);
         ExitCode := 2;
       end;
     end;

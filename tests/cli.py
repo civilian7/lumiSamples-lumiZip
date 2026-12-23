@@ -1,5 +1,5 @@
 """The program's own command line (bin/LumiZip.exe), silent (-y): what a script or Explorer's menu starts."""
-import _winapi, concurrent.futures, ctypes, gzip, io, os, random, shutil, subprocess, sys, tarfile, time, unicodedata, zipfile
+import _winapi, concurrent.futures, ctypes, datetime, gzip, io, lzma, msvcrt, os, random, shutil, subprocess, sys, tarfile, time, unicodedata, zipfile
 from compression import zstd
 from pathlib import Path
 
@@ -178,6 +178,199 @@ def packed_streams(d):
     assert len(list(d.glob('parts.tgz.*'))) > 3 and gzip.decompress(joined)
     run('x', d / 'parts.tgz.001', f'-o:{d / "parts"}')
     assert files(d / 'parts') == want
+
+
+SEVEN = Path(r'C:\Program Files\7-Zip\7z.exe')
+BANDIZIP = Path(r'C:\Program Files\Bandizip\bz.exe')
+TAR = Path(r'C:\Windows\System32\tar.exe')
+
+
+def other(exe, *args):
+    """another program's answer; None when it is not installed"""
+    if not exe.exists():
+        return None
+    r = subprocess.run([str(exe), *map(str, args)], capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+    out = (r.stdout + r.stderr).decode('utf-8', 'replace')
+    left_out = exe == TAR and 'empty or unreadable filename' in out
+    assert (r.returncode == 0 or left_out) and 'WARNING' not in out.upper(), f'{exe.name} {args}: {r.returncode} {out[-600:]}'
+    return out
+
+
+def unpacked_by_all(d, a, want, folders=()):
+    """lumiZip and every other program take the same files out of an archive"""
+    readers = {'own': lambda o: run('x', a, f'-o:{o}'),
+               '7z': lambda o: other(SEVEN, 'x', '-y', '-sccUTF-8', f'-o{o}', a),
+               'bz': lambda o: other(BANDIZIP, 'x', '-y', f'-o:{o}', a)}
+    if '.0' not in a.name:
+        readers['tar'] = lambda o: other(TAR, '-xf', a, '-C', o)
+    if SEVEN.exists():
+        other(SEVEN, 't', '-sccUTF-8', a)
+    for name, read in readers.items():
+        o = d / f'{a.name}-{name}'
+        o.mkdir()
+        if read(o) is None:
+            continue
+        if name in ('7z', 'bz') and a.suffix == '.txz':
+            # they stop at the tar inside
+            with tarfile.open(next(o.iterdir())) as t:
+                t.extractall(o / 'in', filter='data')
+            o = o / 'in'
+        got = files(o)
+        # Windows' tar has names in the computer's code page only, and leaves the others out
+        here = want if name != 'tar' else {k: v for k, v in want.items() if '\U0001f600' not in k}
+        assert got == here, f'{a.name}: {name} gives something else: {sorted(set(got) ^ set(here))[:5]}'
+        for f in folders:
+            assert (o / f).is_dir(), f'{a.name}: {name} has no {f}'
+
+
+def packing_source(d):
+    """what goes over the borders of the blocks, what does not pack, small, empty and hidden files"""
+    s = source(d)
+    text = b''.join(b'%d line of text\n' % (i * 7919 % 100003) for i in range(400000))
+    (s / 'large.txt').write_bytes(text)
+    (s / 'noise.bin').write_bytes(random.randbytes(3 << 20))
+    (s / 'block.bin').write_bytes(bytes(2 << 20))
+    (s / 'edge.bin').write_bytes(random.randbytes(1000) * 1049 + b'x' * (1048576 - 1049000 % 1048576))
+    (s / 'empty').write_bytes(b'')
+    (s / '빈 폴더' / '속').mkdir(parents=True)
+    (s / '한글 \U0001f600 이름.txt').write_bytes(b'name')
+    for i in range(700):
+        (s / '하위' / f'{i}.txt').write_bytes(text[i * 100:i * 150])
+    (s / 'hidden.txt').write_bytes(b'hidden')
+    (s / 'read only.txt').write_bytes(b'read only')
+    ctypes.windll.kernel32.SetFileAttributesW(str(s / 'hidden.txt'), 0x22)
+    ctypes.windll.kernel32.SetFileAttributesW(str(s / 'read only.txt'), 0x1)
+    os.utime(s / '하나.txt', ns=(1_700_000_000_123_456_700,) * 2)
+    os.utime(s / 'empty', (1_000_000_000,) * 2)
+    os.utime(s / '빈 폴더', (1_100_000_000,) * 2)
+    return s, {'자료/' + k: v for k, v in files(s).items()}
+
+
+@test
+def seven_zip(d):
+    """7z is written here, in blocks side by side: every program has to read it, whatever the level"""
+    s, want = packing_source(d)
+    sizes = []
+    for level in (0, 1, 5, 9):
+        a = d / f'a{level}.7z'
+        run('c', a, s, f'-l:{level}')
+        unpacked_by_all(d, a, want, ['자료/빈 폴더/속'])
+        sizes.append(a.stat().st_size)
+    assert sizes[0] > sizes[1] > sizes[2] >= sizes[3], sizes
+    run('c', d / 'one.7z', s, '-t:1')
+    unpacked_by_all(d, d / 'one.7z', want)
+    listed = other(SEVEN, 'l', '-slt', '-sccUTF-8', d / 'a5.7z')
+    if listed:
+        items = {}
+        for part in listed.split('----------')[1].strip().replace('\r', '').split('\n\n'):
+            values = dict(line.split(' = ', 1) if ' = ' in line else (line.rstrip(' ='), '') for line in part.split('\n'))
+            items[values['Path'].replace('\\', '/')] = values
+        on_disk = ['자료'] + ['자료/' + p.relative_to(s).as_posix() for p in s.rglob('*')]
+        assert sorted(items) == sorted(on_disk)
+        for name, values in items.items():
+            p = d / name
+            seconds, ticks = divmod(p.stat().st_mtime_ns // 100, 10_000_000)
+            told = datetime.datetime.fromtimestamp(seconds).strftime('%Y-%m-%d %H:%M:%S') + f'.{ticks:07}'
+            assert values['Modified'] == told, (name, values['Modified'], told)
+            known = p.stat().st_file_attributes
+            for letter, bit in (('D', 16), ('H', 2), ('R', 1), ('A', 32)):
+                assert (letter in values['Attributes']) == bool(known & bit), (name, values['Attributes'], known)
+            assert p.is_dir() or int(values['Size']) == p.stat().st_size
+
+
+@test
+def seven_zip_unusual(d):
+    """only folders, only empty files, one small file, nothing that can be read"""
+    s = d / '자료'
+    (s / '가' / '나').mkdir(parents=True)
+    run('c', d / 'folders.7z', s)
+    unpacked_by_all(d, d / 'folders.7z', {}, ['자료/가/나'])
+    (s / 'empty').write_bytes(b'')
+    for level in (0, 5):
+        a = d / f'empty{level}.7z'
+        run('c', a, s, f'-l:{level}')
+        unpacked_by_all(d, a, {'자료/empty': b''}, ['자료/가/나'])
+    (d / 'x').write_bytes(b'x')
+    for level in (0, 9):
+        run('c', d / f'small{level}.7z', d / 'x', f'-l:{level}')
+        unpacked_by_all(d, d / f'small{level}.7z', {'x': b'x'})
+    unlock = lock(d / 'x')
+    try:
+        run('c', d / 'none.7z', d / 'x', ok=1)
+    finally:
+        unlock()
+    if (d / 'none.7z').exists():
+        other(SEVEN, 't', d / 'none.7z')
+
+
+@test
+def seven_zip_folders(d):
+    """what is packed as one has an end: behind it a new run of blocks begins, and the header has several of each"""
+    s = d / '자료'
+    s.mkdir()
+    page = random.randbytes(5000)
+    (s / '1.bin').write_bytes(page * 27000)
+    (s / '2.bin').write_bytes(b'')
+    (s / '3.bin').write_bytes(page * 27000 + b'end')
+    (s / '4.txt').write_bytes(b'four')
+    (s / '5.txt').write_bytes(b'five')
+    run('c', d / 'a.7z', s, '-l:1')
+    want = {'자료/' + k: v for k, v in files(s).items()}
+    unpacked_by_all(d, d / 'a.7z', want)
+    run('x', d / 'a.7z', '자료/4.txt', f'-o:{d / "part"}')
+    assert files(d / 'part') == {'자료/4.txt': b'four'}
+    listed = other(SEVEN, 'l', d / 'a.7z')
+    assert listed is None or 'Blocks = 3' in listed, listed
+
+
+@test
+def xz_streams(d):
+    """txz and xz are packed in blocks side by side"""
+    s, want = packing_source(d)
+    for level in (0, 1, 5, 9):
+        a = d / f'a{level}.txz'
+        run('c', a, s, f'-l:{level}')
+        unpacked_by_all(d, a, want, ['자료/빈 폴더/속'])
+        with tarfile.open(fileobj=io.BytesIO(lzma.decompress(a.read_bytes(), lzma.FORMAT_XZ))) as t:
+            assert {m.name: t.extractfile(m).read() for m in t if m.isfile()} == want, a
+    for f in ('large.txt', 'block.bin', 'noise.bin', 'empty', '하나.txt'):
+        a = d / f'{f}.xz'
+        run('c', a, s / f, '-l:1')
+        assert lzma.decompress(a.read_bytes(), lzma.FORMAT_XZ) == (s / f).read_bytes(), a
+        other(SEVEN, 't', a)
+
+
+@test
+def lzma_split(d):
+    """the start of a 7z is written last, when its first part is closed long ago"""
+    s, want = packing_source(d)
+    for name in ('a5.7z', 'a0.7z', 'a5.txz'):
+        run('c', d / name, s, '-v:1m', f'-l:{name[1]}')
+        parts = sorted(d.glob(name + '.*'))
+        assert len(parts) > 3 and all(p.stat().st_size == 1 << 20 for p in parts[:-1]), parts
+        if name.endswith('7z'):
+            unpacked_by_all(d, parts[0], want)
+        else:
+            run('x', parts[0], f'-o:{d / "txz"}')
+            assert files(d / 'txz') == want and lzma.decompress(b''.join(p.read_bytes() for p in parts))
+
+
+@test
+def locked_region(d):
+    """a file that opens but whose contents the disk does not give: told about, and not in the archive as an empty one"""
+    s = source(d)
+    (s / 'large.bin').write_bytes(random.randbytes(900_000))
+    want = {'자료/' + k: v for k, v in files(s).items() if k not in ('large.bin', '하나.txt')}
+    with open(s / 'large.bin', 'r+b') as large, open(s / '하나.txt', 'r+b') as small:
+        # behind what was read of it already
+        large.seek(600_000)
+        msvcrt.locking(large.fileno(), msvcrt.LK_NBLCK, 1000)
+        msvcrt.locking(small.fileno(), msvcrt.LK_NBLCK, 10)
+        run('c', d / 'a.7z', s, ok=1)
+        for f in (large, small):
+            f.seek(600_000 if f is large else 0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1000 if f is large else 10)
+    unpacked_by_all(d, d / 'a.7z', want)
 
 
 @test
@@ -869,7 +1062,8 @@ def password_many(d):
 
 def one(t):
     d = WORK / t.__name__
-    shutil.rmtree(d, ignore_errors=True)
+    if d.exists():
+        shutil.rmtree(d, onexc=lambda f, p, e: (os.chmod(p, 0o600), f(p)))
     d.mkdir(parents=True)
     try:
         t(d)

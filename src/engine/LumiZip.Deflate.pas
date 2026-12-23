@@ -4,7 +4,8 @@ unit LumiZip.Deflate;
   the caller takes the results back in order. A block starts with the 32 KB before it as its dictionary and ends on a
   byte boundary, so the blocks of one file, put together, are one ordinary deflate stream, and next to nothing is lost
   in size. A checksum is made per block too and put together by the caller (CombineCrc).
-  A Zstandard block is a frame of its own: the format allows several in a row. }
+  A Zstandard block is a frame of its own: the format allows several in a row.
+  LZMA2 blocks are cut and joined by LumiZip.StreamPacker, as LumiZip.Lzma2 plans it. }
 
 interface
 
@@ -14,7 +15,9 @@ uses
   System.Classes,
   System.SyncObjs,
   System.Generics.Collections,
-  LumiZip.Crypto;
+  LumiZip.Crypto,
+  LumiZip.Lzma2,
+  LumiZip.Types;
 {$ENDREGION}
 
 const
@@ -23,7 +26,7 @@ const
 
 type
   { bcStore: kept as it is, only the checksum is made }
-  TBlockCodec = (bcStore, bcDeflate, bcZstd);
+  TBlockCodec = (bcStore, bcDeflate, bcZstd, bcLzma2);
 
   TDeflateBlock = class
   private
@@ -38,7 +41,11 @@ type
     SourcePath: string;
     Offset: Int64;
     DictionarySize: Integer;
+    { bcLzma2: the end mark stays behind the data }
     Last: Boolean;
+    { bcLzma2, which takes long: State is told about Progress bytes while the block is packed, and may stop it }
+    State: TJobState;
+    Progress: Int64;
     Codec: TBlockCodec;
     Output: TBytes;
     OutputSize: Integer;
@@ -57,14 +64,17 @@ type
   TDeflatePool = class
   private
     FLevel: Integer;
+    FPlan: TLzma2Plan;
     FThreads: TArray<TThread>;
     FWork: TQueue<TDeflateBlock>;
     FLock: TCriticalSection;
     FAvailable: TSemaphore;
     FStopping: Boolean;
     procedure Run;
+    procedure PackLzma2(APacker: TLzma2Packer; ABlock: TDeflateBlock);
   public
     constructor Create(AThreads, ALevel: Integer);
+    constructor CreateLzma2(const APlan: TLzma2Plan);
     destructor Destroy; override;
     procedure Submit(ABlock: TDeflateBlock);
     { waits for the block; raises what went wrong with it }
@@ -80,8 +90,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.ZLib,
-  LumiZip.Codec,
-  LumiZip.Types;
+  LumiZip.Codec;
 {$ENDREGION}
 
 type
@@ -166,6 +175,12 @@ begin
   end;
 end;
 
+constructor TDeflatePool.CreateLzma2(const APlan: TLzma2Plan);
+begin
+  FPlan := APlan;
+  Create(APlan.Threads, APlan.Level);
+end;
+
 destructor TDeflatePool.Destroy;
 begin
   FStopping := True;
@@ -201,8 +216,37 @@ end;
 procedure TDeflatePool.Finish(ABlock: TDeflateBlock);
 begin
   ABlock.FReady.WaitFor(INFINITE);
-  if ABlock.FFailure <> '' then
-    raise EArchiveProblem.Create(ABlock.FFailure);
+  if ABlock.FFailure = '' then
+    Exit;
+  { a cancelled job says so itself }
+  if ABlock.State <> nil then
+    ABlock.State.Check;
+  raise EArchiveProblem.Create(ABlock.FFailure);
+end;
+
+procedure TDeflatePool.PackLzma2(APacker: TLzma2Packer; ABlock: TDeflateBlock);
+begin
+  var Told: Int64 := 0;
+  APacker.Pack(FPlan, ABlock.Dictionary, ABlock.Input, ABlock.InputSize, ABlock.Output, ABlock.OutputSize,
+    procedure(ADone: Integer)
+    begin
+      if FStopping then
+        raise EJobCancelled.Create('LZMA2');
+      if ABlock.State = nil then
+        Exit;
+      var Reached := if ADone >= ABlock.InputSize then ABlock.Progress
+        else ABlock.Progress * ADone div ABlock.InputSize;
+      ABlock.State.Advance(Reached - Told);
+      Told := Reached;
+    end);
+  if not ABlock.Last then
+  begin
+    Dec(ABlock.OutputSize);
+    SetLength(ABlock.Output, ABlock.OutputSize);
+  end;
+  { large, and not needed any more }
+  ABlock.Dictionary := nil;
+  ABlock.Input := nil;
 end;
 
 procedure CompressBlock(var AStream: z_stream; ABlock: TDeflateBlock);
@@ -276,6 +320,7 @@ begin
   var ReaderPath := '';
   var Started := StartDeflate(Stream, FLevel) = Z_OK;
   var Zstd: Pointer := nil;
+  var Lzma2: TLzma2Packer := nil;
   try
     while True do
     begin
@@ -308,6 +353,12 @@ begin
                 Zstd := OpenZstd(True);
               CompressFrame(Zstd, Block, FLevel);
             end;
+          bcLzma2:
+            begin
+              if Lzma2 = nil then
+                Lzma2 := TLzma2Packer.Create;
+              PackLzma2(Lzma2, Block);
+            end;
           bcStore:
             begin
               Block.Output := Block.Input;
@@ -331,6 +382,7 @@ begin
   finally
     Reader.Free;
     CloseZstd(Zstd, True);
+    Lzma2.Free;
     if Started then
       EndDeflate(Stream);
   end;

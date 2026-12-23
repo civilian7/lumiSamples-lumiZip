@@ -4,6 +4,8 @@
 #include <archive.h>
 #include <archive_entry.h>
 #include <clocale>
+#include <lzma.h>
+#include <new>
 #include <string>
 #include <vector>
 #include <windows.h>
@@ -289,4 +291,58 @@ LA_API int32_t __stdcall LaZstdStep(void *context, void *out, int64_t outSize, i
     *outUsed = (int64_t)o.pos;
     *inUsed = (int64_t)i.pos;
     return ZSTD_isError(n) ? -1 : n == 0 ? 0 : 1;
+}
+
+/* LZMA2 for the .7z and .xz lumiZip packs on every core: one raw stream at a time, made in steps so that the caller can
+ * stop. Without anything before it a stream starts with a reset of the dictionary, with it only the coder's state is
+ * reset. So streams that follow each other are one ordinary stream when the end mark (one byte 0) between them is left
+ * out. */
+namespace {
+struct Lzma2 {
+    lzma_stream stream = LZMA_STREAM_INIT;
+    lzma_options_lzma options;
+    lzma_filter chain[2];
+    /* the presets of xz, which is what libarchive uses too */
+    bool Set(int32_t level, uint32_t dictionary) {
+        if (lzma_lzma_preset(&options, (uint32_t)level)) return false;
+        options.dict_size = dictionary;
+        chain[0] = {LZMA_FILTER_LZMA2, &options};
+        chain[1] = {LZMA_VLI_UNKNOWN, nullptr};
+        return true;
+    }
+};
+} // namespace
+
+LA_API void *__stdcall LaLzma2Open(void) { return new (std::nothrow) Lzma2; }
+LA_API void __stdcall LaLzma2Close(void *context) {
+    Lzma2 *c = static_cast<Lzma2 *>(context);
+    if (!c) return;
+    lzma_end(&c->stream);
+    delete c;
+}
+LA_API int64_t __stdcall LaLzma2Memory(int32_t level, uint32_t dictionary) {
+    Lzma2 c;
+    if (!c.Set(level, dictionary)) return -1;
+    return (int64_t)lzma_raw_encoder_memusage(c.chain); /* UINT64_MAX: -1 */
+}
+LA_API int32_t __stdcall LaLzma2Start(void *context, int32_t level, uint32_t dictionary, const void *before,
+                                      int64_t beforeSize) {
+    Lzma2 *c = static_cast<Lzma2 *>(context);
+    if (!c->Set(level, dictionary)) return -1;
+    c->options.preset_dict = (const uint8_t *)before; /* read by the call only */
+    c->options.preset_dict_size = (uint32_t)beforeSize;
+    lzma_ret r = lzma_raw_encoder(&c->stream, c->chain); /* what the stream before allocated is used again */
+    return r == LZMA_OK ? 0 : r == LZMA_MEM_ERROR ? -2 : -1;
+}
+LA_API int32_t __stdcall LaLzma2Step(void *context, void *out, int64_t outSize, int64_t *outUsed, const void *in,
+                                     int64_t inSize, int64_t *inUsed, int32_t last) {
+    lzma_stream *s = &static_cast<Lzma2 *>(context)->stream;
+    s->next_in = (const uint8_t *)in;
+    s->avail_in = (size_t)inSize;
+    s->next_out = (uint8_t *)out;
+    s->avail_out = (size_t)outSize;
+    lzma_ret r = lzma_code(s, last ? LZMA_FINISH : LZMA_RUN);
+    *inUsed = inSize - (int64_t)s->avail_in;
+    *outUsed = outSize - (int64_t)s->avail_out;
+    return r == LZMA_STREAM_END ? 0 : r == LZMA_OK || r == LZMA_BUF_ERROR ? 1 : -1;
 }
