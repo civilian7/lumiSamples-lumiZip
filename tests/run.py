@@ -412,6 +412,23 @@ def seven_zip(d):
 
 
 @test
+def lzma_interrupted(d):
+    """7z and txz while they pack: a pause holds the threads, stopping does not wait for the blocks, nothing is left"""
+    src = d / 'src'
+    src.mkdir()
+    rnd = random.Random(1)
+    words = [rnd.randbytes(rnd.randrange(3, 12)) for _ in range(3000)]
+    for i in range(6):
+        (src / f'{i}.bin').write_bytes(b''.join(rnd.choices(words, k=1_500_000)))
+    for name in ('a.7z', 'a.txz'):
+        out = run('create', d / name, src, '--level=9', '--threads=4', '--interrupt=10', ok=2)
+        told = dict(part.split('=') for part in out.split() if '=' in part)
+        assert 'EJobCancelled' in out and 10 <= int(told['at']) < 90, out
+        assert int(told['moved']) == 0 and int(told['stopped']) < 5000, out
+        assert [p.name for p in d.iterdir()] == ['src'], list(d.iterdir())
+
+
+@test
 def tars(d):
     for kind in ('tar', 'tgz', 'txz', 'tzst'):
         x = fresh(f'tars_{kind}')

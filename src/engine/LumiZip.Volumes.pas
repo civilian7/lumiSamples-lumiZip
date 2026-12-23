@@ -57,6 +57,8 @@ type
     FFile: TFileStream;
     FPart: Integer;
     FPartStart: Int64;
+    { where each part begins; only with parts }
+    FPartStarts: TArray<Int64>;
     FCreated: TStringList;
     { the size to go back to, -1: a new file }
     FKept: Int64;
@@ -72,7 +74,7 @@ type
     procedure Write(const ABuffer; ACount: Int64);
     { what is written next, up to ACount bytes, stays in one part }
     procedure Reserve(ACount: Integer);
-    { rewrites bytes that were written; only without parts }
+    { rewrites bytes that were written, all in one part }
     procedure Patch(APosition: Int64; const ABuffer; ACount: Integer);
     { the parts get their final names }
     procedure Finish;
@@ -528,6 +530,7 @@ begin
   Inc(FPart);
   var Name := PartName(FPart);
   FFile := TFileStream.Create(LongPath(Name), fmCreate);
+  FPartStarts := FPartStarts + [FPartStart];
   FCreated.Add(Name);
 end;
 
@@ -565,8 +568,24 @@ end;
 
 procedure TVolumeWriter.Patch(APosition: Int64; const ABuffer; ACount: Integer);
 begin
+  if APosition < FPartStart then
+  begin
+    var Wanted := 0;
+    while FPartStarts[Wanted + 1] <= APosition do
+      Inc(Wanted);
+    if APosition + ACount > FPartStarts[Wanted + 1] then
+      raise EArchiveProblem.Create('Patch');
+    var Before := TFileStream.Create(LongPath(PartName(Wanted)), fmOpenReadWrite or fmShareDenyWrite);
+    try
+      Before.Position := APosition - FPartStarts[Wanted];
+      Before.WriteBuffer(ABuffer, ACount);
+    finally
+      Before.Free;
+    end;
+    Exit;
+  end;
   var Back := FFile.Position;
-  FFile.Position := APosition;
+  FFile.Position := APosition - FPartStart;
   FFile.WriteBuffer(ABuffer, ACount);
   FFile.Position := Back;
 end;

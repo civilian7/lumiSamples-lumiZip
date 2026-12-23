@@ -28,6 +28,8 @@ type
     Modified: TDateTime;
     { the same in seconds since 1970, UTC }
     UnixTime: Int64;
+    { and as Windows has it: 100 ns since 1601, UTC }
+    FileTime: Int64;
     Attributes: Cardinal;
     { it is in a folder behind a link: deleting it would delete it elsewhere }
     ThroughLink: Boolean;
@@ -176,6 +178,9 @@ procedure ModifyZip(AArchive: TZipArchive; const AChanges: TZipChanges; const AO
 function RepairZip(const ADamaged, ARepaired: string; AState: TJobState): Integer;
 
 function IsCompressedKind(const AFileName: string): Boolean;
+
+{ the files among them, in their order: what TReadAhead takes }
+function FilePaths(const ASources: TSourceEntries): TArray<string>;
 
 { what the other old formats need as well }
 function IsAscii(const ABytes: TBytes): Boolean;
@@ -1353,19 +1358,27 @@ begin
   end;
 end;
 
+function FilePaths(const ASources: TSourceEntries): TArray<string>;
+begin
+  SetLength(Result, Length(ASources));
+  var Count := 0;
+  for var Source in ASources do
+    if not Source.Folder then
+    begin
+      Result[Count] := Source.FullPath;
+      Inc(Count);
+    end;
+  SetLength(Result, Count);
+end;
+
 procedure TZipWriter.AddFiles(const ASources: TSourceEntries; AState: TJobState);
 begin
   if FPool = nil then
     FPool := TDeflatePool.Create(Max(FOptions.Threads, 1), Max(FOptions.Level, 1));
   var Room := if FOptions.Zstandard then FPool.ThreadCount + 4 else FPool.ThreadCount * 3 + 1;
 
-  var Paths := TStringList.Create;
-  var Files: TReadAhead := nil;
+  var Files := TReadAhead.Create(FilePaths(ASources));
   try
-    for var Source in ASources do
-      if not Source.Folder then
-        Paths.Add(Source.FullPath);
-    Files := TReadAhead.Create(Paths.ToStringArray);
     for var Source in ASources do
     begin
       AState.Check;
@@ -1373,7 +1386,6 @@ begin
     end;
   finally
     Files.Free;
-    Paths.Free;
   end;
   while FBlocks.Count > 0 do
     WriteOldestBlock(AState);

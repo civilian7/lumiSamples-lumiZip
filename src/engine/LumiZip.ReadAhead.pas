@@ -9,10 +9,14 @@ interface
 uses
   System.SysUtils,
   System.Classes,
-  System.SyncObjs;
+  System.SyncObjs,
+  LumiZip.Types;
 {$ENDREGION}
 
 type
+  { the disk does not give what is in a file }
+  EReadProblem = class(EArchiveProblem);
+
   { a file that was opened. Stream: it is too large to be read ahead, whoever takes it frees it }
   TReadFile = record
     Data: TBytes;
@@ -43,12 +47,15 @@ type
     function Take: TReadFile;
   end;
 
+{ 0: the end of the file. TStream.Read says that too when the disk refuses (a part that is locked, a network that is
+  gone); this raises EReadProblem }
+function ReadPart(AInput: TFileStream; var ABuffer; ACount: Integer): Integer;
+
 implementation
 
 {$REGION 'uses'}
 uses
-  System.Math,
-  LumiZip.Types;
+  System.Math;
 {$ENDREGION}
 
 const
@@ -57,6 +64,13 @@ const
   SlotMax = 256;
   { must not be more than a block of the compressors }
   SmallSize = 256 * 1024;
+
+function ReadPart(AInput: TFileStream; var ABuffer; ACount: Integer): Integer;
+begin
+  Result := FileRead(AInput.Handle, ABuffer, ACount);
+  if Result < 0 then
+    raise EReadProblem.Create('파일을 읽을 수 없습니다. ' + SysErrorMessage(GetLastOSError));
+end;
 
 function ReadFileAt(const APath: string): TReadFile;
 begin
@@ -75,8 +89,8 @@ begin
       var Count := 0;
       while Count < Size do
       begin
-        var Part := Input.Read(Result.Data[Count], Size - Count);
-        if Part <= 0 then
+        var Part := ReadPart(Input, Result.Data[Count], Size - Count);
+        if Part = 0 then
           Break;
         Inc(Count, Part);
       end;

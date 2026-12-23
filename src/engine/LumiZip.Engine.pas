@@ -1085,7 +1085,8 @@ begin
   Result.Folder := AData.Attr and faDirectory <> 0;
   Result.Size := if Result.Folder then 0 else AData.Size;
   Result.Modified := AData.TimeStamp;
-  Result.UnixTime := Int64(AData.FindData.ftLastWriteTime) div 10000000 - 11644473600;
+  Result.FileTime := Int64(AData.FindData.ftLastWriteTime);
+  Result.UnixTime := Result.FileTime div 10000000 - 11644473600;
   Result.Attributes := AData.Attr and $37;
 end;
 
@@ -1138,7 +1139,8 @@ begin
     if not GetFileInformationByHandle(Handle, Info) then
       Exit;
     ASource.Size := Int64(Info.nFileSizeHigh) shl 32 or Info.nFileSizeLow;
-    ASource.UnixTime := Int64(Info.ftLastWriteTime) div 10000000 - 11644473600;
+    ASource.FileTime := Int64(Info.ftLastWriteTime);
+    ASource.UnixTime := ASource.FileTime div 10000000 - 11644473600;
     if FileTimeToSystemTime(Info.ftLastWriteTime, Parts) and SystemTimeToTzSpecificLocalTime(nil, @Parts, @Parts) then
       ASource.Modified := SystemTimeToDateTime(Parts);
   finally

@@ -2,7 +2,7 @@ unit LumiZip.Codec;
 
 { Deflate, inflate and CRC-32 from the fastest place there is: zlib-ng in lumiarc.dll, which uses the processor's vector
   instructions, or without the DLL (a self-extracting program that travels alone) the platform's own System.ZLib.
-  Both take the same z_stream. Zstandard is in the DLL only. The streams are raw: ZIP has no zlib header. }
+  Both take the same z_stream. Zstandard and LZMA2 are in the DLL only. The streams are raw: ZIP has no zlib header. }
 
 interface
 
@@ -36,6 +36,20 @@ function DecompressZstd(AContext, AOutput: Pointer; AOutputSize: Int64; AInput: 
 function StepZstd(AContext, AOutput: Pointer; AOutputSize: Int64; out AWritten: Int64; AInput: Pointer;
   AInputSize: Int64; out ARead: Int64): Integer;
 
+{ False with a DLL from before it had this }
+function HasLzma2: Boolean;
+{ a context for each thread }
+function OpenLzma2: Pointer;
+procedure CloseLzma2(AContext: Pointer);
+{ bytes a context takes while it packs }
+function Lzma2Memory(ALevel: Integer; ADictionary: Cardinal): Int64;
+{ a new stream; ABefore: what the reader has unpacked just before it. 0, -1: failed, -2: out of memory }
+function StartLzma2(AContext: Pointer; ALevel: Integer; ADictionary: Cardinal; ABefore: Pointer;
+  ABeforeSize: Int64): Integer;
+{ ALast: nothing comes behind this input. 0 at the end of the stream, 1 goes on, -1 failed }
+function StepLzma2(AContext, AOutput: Pointer; AOutputSize: Int64; out AWritten: Int64; AInput: Pointer;
+  AInputSize: Int64; out ARead: Int64; ALast: Boolean): Integer;
+
 function UpdateCrc(ACrc: Cardinal; AData: PByte; ASize: Cardinal): Cardinal;
 
 implementation
@@ -65,6 +79,13 @@ var
     AInputSize: Int64): Int64; stdcall;
   LaZstdStep: function(AContext, AOutput: Pointer; AOutputSize: Int64; out AWritten: Int64; AInput: Pointer;
     AInputSize: Int64; out ARead: Int64): Integer; stdcall;
+  LaLzma2Open: function: Pointer; stdcall;
+  LaLzma2Close: procedure(AContext: Pointer); stdcall;
+  LaLzma2Memory: function(ALevel: Integer; ADictionary: Cardinal): Int64; stdcall;
+  LaLzma2Start: function(AContext: Pointer; ALevel: Integer; ADictionary: Cardinal; ABefore: Pointer;
+    ABeforeSize: Int64): Integer; stdcall;
+  LaLzma2Step: function(AContext, AOutput: Pointer; AOutputSize: Int64; out AWritten: Int64; AInput: Pointer;
+    AInputSize: Int64; out ARead: Int64; ALast: Integer): Integer; stdcall;
   LaCrc32: function(ACrc: Cardinal; AData: PByte; ASize: Cardinal): Cardinal; stdcall;
 
 procedure LoadLibraryCodec;
@@ -89,7 +110,12 @@ begin
   @LaZstdCompress := GetProcAddress(LibraryHandle, 'LaZstdCompress');
   @LaZstdDecompress := GetProcAddress(LibraryHandle, 'LaZstdDecompress');
   @LaZstdStep := GetProcAddress(LibraryHandle, 'LaZstdStep');
-  { an older DLL without the last of them }
+  @LaLzma2Open := GetProcAddress(LibraryHandle, 'LaLzma2Open');
+  @LaLzma2Close := GetProcAddress(LibraryHandle, 'LaLzma2Close');
+  @LaLzma2Memory := GetProcAddress(LibraryHandle, 'LaLzma2Memory');
+  @LaLzma2Start := GetProcAddress(LibraryHandle, 'LaLzma2Start');
+  @LaLzma2Step := GetProcAddress(LibraryHandle, 'LaLzma2Step');
+  { an older DLL without the last one that cannot be missed }
   if not Assigned(LaZstdStep) then
   begin
     FreeLibrary(LibraryHandle);
@@ -198,6 +224,39 @@ function StepZstd(AContext, AOutput: Pointer; AOutputSize: Int64; out AWritten: 
   AInputSize: Int64; out ARead: Int64): Integer;
 begin
   Result := LaZstdStep(AContext, AOutput, AOutputSize, AWritten, AInput, AInputSize, ARead);
+end;
+
+function HasLzma2: Boolean;
+begin
+  Result := (LibraryHandle <> 0) and Assigned(LaLzma2Step);
+end;
+
+function OpenLzma2: Pointer;
+begin
+  Result := if HasLzma2 then LaLzma2Open() else nil;
+end;
+
+procedure CloseLzma2(AContext: Pointer);
+begin
+  if AContext <> nil then
+    LaLzma2Close(AContext);
+end;
+
+function Lzma2Memory(ALevel: Integer; ADictionary: Cardinal): Int64;
+begin
+  Result := LaLzma2Memory(ALevel, ADictionary);
+end;
+
+function StartLzma2(AContext: Pointer; ALevel: Integer; ADictionary: Cardinal; ABefore: Pointer;
+  ABeforeSize: Int64): Integer;
+begin
+  Result := LaLzma2Start(AContext, ALevel, ADictionary, ABefore, ABeforeSize);
+end;
+
+function StepLzma2(AContext, AOutput: Pointer; AOutputSize: Int64; out AWritten: Int64; AInput: Pointer;
+  AInputSize: Int64; out ARead: Int64; ALast: Boolean): Integer;
+begin
+  Result := LaLzma2Step(AContext, AOutput, AOutputSize, AWritten, AInput, AInputSize, ARead, Ord(ALast));
 end;
 
 function UpdateCrc(ACrc: Cardinal; AData: PByte; ASize: Cardinal): Cardinal;

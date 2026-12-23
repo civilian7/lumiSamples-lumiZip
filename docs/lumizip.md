@@ -58,7 +58,7 @@ pwsh native\build.ps1                       bin\lumiarc.dll (libarchive, xz, zst
 | `src\engine` | 압축 엔진. 화면에 의존하지 않는다 |
 | `native` | `lumiarc.dll`, `lumizipmenu.dll` |
 
-ZIP은 읽기, 쓰기, 수정, 복구를 모두 파스칼로 구현했다(`LumiZip.Zip`). ALZ와 EGG 풀기(`LumiZip.Alzip`, `LumiZip.Decoders`)와 UDF 읽기(`LumiZip.Udf`)도 파스칼이다. 나머지 형식은 `lumiarc.dll`이 처리한다. 이 DLL이 없어도 ZIP은 열리므로, 실행 압축 파일은 DLL 없이 혼자 동작한다.
+ZIP은 읽기, 쓰기, 수정, 복구를 모두 파스칼로 구현했다(`LumiZip.Zip`). ALZ와 EGG 풀기(`LumiZip.Alzip`, `LumiZip.Decoders`)와 UDF 읽기(`LumiZip.Udf`)도 파스칼이다. 7Z는 `LumiZip.SevenZip`이 쓰고 읽기는 `lumiarc.dll`에 맡긴다. 나머지 형식은 `lumiarc.dll`이 처리한다. 이 DLL이 없어도 ZIP은 열리므로, 실행 압축 파일은 DLL 없이 혼자 동작한다.
 
 ## 형식
 
@@ -78,6 +78,12 @@ ISO에 UDF가 있으면 `LumiZip.Udf`가 읽고, 없으면 `lumiarc.dll`이 ISO 
 ## 속도
 
 - 압축: 파일을 1MB(Zstandard는 4MB) 블록으로 나눠 여러 코어가 함께 압축한다. 2블록이 넘는 큰 파일은 압축하는 스레드가 자기 블록을 직접 읽는다.
+- 7Z, TXZ, XZ: LZMA2 블록을 여러 코어가 함께 압축한다(`LumiZip.Lzma2`, `LumiZip.StreamPacker`). LZMA2 압축은 `lumiarc.dll`의 liblzma가 하고, 블록을 나누고 잇는 일과 7Z·XZ의 틀은 파스칼로 쓴다.
+  - 블록은 앞 블록의 끝부분(사전 크기까지, 최대 8MB)을 미리 읽고 시작하므로 나눠도 크기가 1~3%만 늘어난다. 사전 크기의 4배마다 사전을 비워서, 7-Zip처럼 여러 코어로 푸는 프로그램은 그 구간을 나눠 푼다. 다 이으면 보통 LZMA2 스트림이다.
+  - 블록 크기는 압축할 양과 스레드 수로 정한다. 가장 작은 블록은 사전의 절반(1MB~8MB)이다. 실행 파일 53MB를 보통 수준으로 압축하는 데 13초에서 2.3초로 줄었다(24스레드 PC).
+  - 메모리는 남은 양의 절반까지만 쓰고, 모자라면 스레드를 줄인다. 가장 높은 수준에서는 스레드 하나가 700MB를 넘게 쓴다.
+  - 7Z는 사전 크기의 128배(128MB~4GB)마다 솔리드 묶음을 끊는다. 뒤쪽 파일 하나를 풀 때 앞을 모두 풀지 않게 하려는 것이다.
+  - `lumiarc.dll`이 LZMA2 함수가 없는 이전 것이면 libarchive로 한 코어에서 압축한다.
 - 풀기: 파일마다 스레드를 나눈다. 8MB가 넘는 파일은 4MB마다 앞 내용을 참조하지 않는 구간을 두고, 구간의 위치를 ZIP 중앙 디렉터리의 확장 필드(`0x4C5A`)에 적는다. 덕분에 큰 파일 하나도 여러 코어로 푼다. 이 필드를 모르는 프로그램은 건너뛰므로 보통 ZIP으로 읽힌다.
 - 작은 파일은 16개 스레드로 미리 읽는다. 백신은 처음 여는 파일을 하나씩 검사하므로 차례로 열면 압축보다 기다리는 시간이 길다. 새 파일 2,500개를 압축하는 데 20초에서 2초로 줄었다.
 - 폴더 보관은 폴더를 여러 스레드로 훑고 시각을 UTC 초로 비교한다. 바뀐 것이 없는 3만 개를 비교하는 데 0.2초가 안 걸린다(같은 PC의 공유 폴더에서 측정).
@@ -145,7 +151,7 @@ LumiZip cd [파일 ...]                        압축 창을 연다
 
 ```
 python -I tests\run.py       엔진: Python, 7-Zip, 반디집이 있으면 함께 대조한다
-python -I tests\cli.py       LumiZip.exe의 명령줄
+python tests\cli.py          LumiZip.exe의 명령줄. 7-Zip, 반디집, Windows의 tar가 있으면 7Z와 XZ를 함께 대조한다
 pwsh tests\shell\menu.ps1    탐색기 메뉴 DLL이 고른 파일마다 내놓는 항목
 lumi build tests\shell       레지스트리 등록. out\test\shell\ShellTest.exe <새 파일>로 실행한다. 실제 레지스트리는 바꾸지 않는다
 ```

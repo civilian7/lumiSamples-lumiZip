@@ -1,8 +1,8 @@
 unit LumiZip.Native;
 
-{ The formats lumiZip does not write or read itself: 7z, tar and its compressed kinds, iso, rar, cab, lzh, cpio ...
-  through lumiarc.dll (libarchive; native\ has its source). The DLL sees files only through the callbacks here, so
-  split volumes, progress and cancelling work as they do for ZIP. }
+{ The formats lumiZip does not write or read itself: tar and its compressed kinds, iso, rar, cab, lzh, cpio ... and 7z,
+  which LumiZip.SevenZip writes, through lumiarc.dll (libarchive; native\ has its source). The DLL sees files only
+  through the callbacks here, so split volumes, progress and cancelling work as they do for ZIP. }
 
 interface
 
@@ -59,7 +59,9 @@ uses
   Winapi.Windows,
   LumiZip.Codec,
   LumiZip.Deflate,
+  LumiZip.Lzma2,
   LumiZip.ReadAhead,
+  LumiZip.SevenZip,
   LumiZip.StreamPacker;
 {$ENDREGION}
 
@@ -527,20 +529,31 @@ procedure WriteNative(AOutput: TVolumeWriter; AFormat: TNativeFormat; AFilter: T
   const ASources: TSourceEntries; AState: TJobState);
 begin
   NeedNative;
+  { the library packs on one core; an older lumiarc.dll leaves it no choice for LZMA }
+  if (AFormat = nf7z) and HasLzma2 then
+  begin
+    WriteSevenZip(AOutput, ALevel, AThreads, ASources, AState);
+    Exit;
+  end;
   var Buffer: TBytes;
   SetLength(Buffer, BufferSize);
-  var Paths := TStringList.Create;
-  var Files: TReadAhead := nil;
+  var Files := TReadAhead.Create(FilePaths(ASources));
   var Bridge := TBridge.Create;
   try
-    for var Source in ASources do
-      if not Source.Folder then
-        Paths.Add(Source.FullPath);
-    Files := TReadAhead.Create(Paths.ToStringArray);
     Bridge.Output := AOutput;
     Bridge.State := AState;
-    { the library packs on one core }
     var Filter := AFilter;
+    var CountsLater := (AFilter = nlXz) and HasLzma2;
+    if CountsLater then
+    begin
+      { with what tar has around each file }
+      const TarShare = 1024;
+      var Total: Int64 := 0;
+      for var Source in ASources do
+        Inc(Total, Source.Size + TarShare);
+      Bridge.Packer := TStreamPacker.CreateLzma2(AOutput, TLzma2Plan.Make(ALevel, AThreads, Total), False, AState);
+      Filter := nlNone;
+    end;
     if (AFilter = nlGzip) or (AFilter = nlZstd) and HasZstd then
     begin
       Bridge.Packer := TStreamPacker.Create(AOutput, if AFilter = nlGzip then bcDeflate else bcZstd, ALevel, AThreads);
@@ -581,7 +594,10 @@ begin
             Inc(Place, Taken);
           end;
           Dec(Left, Count);
-          AState.Advance(Count);
+          if CountsLater then
+            Bridge.Packer.CountInput(Count)
+          else
+            AState.Advance(Count);
         end;
         AState.ItemDone;
       finally
@@ -598,7 +614,6 @@ begin
   finally
     Bridge.Free;
     Files.Free;
-    Paths.Free;
   end;
 end;
 
