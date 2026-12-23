@@ -20,7 +20,9 @@ $html = [regex]::Replace($html, '<h([1-6])[^>]*>(.*?)</h\1>', {
 $html = [regex]::Replace($html, 'src="(images/[^"]+\.png)"', {
     param($match)
     $bytes = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $match.Groups[1].Value))
-    'src="data:image/png;base64,{0}"' -f [Convert]::ToBase64String($bytes)
+    # drawings, not pictures of the program: their text is to be no larger than the page's
+    $kind = $match.Groups[1].Value -match '/(what-is-zip|mouse|extract-result|win11-menu|smartscreen|split-parts)\.' ? 'class="drawing" ' : ''
+    '{0}src="data:image/png;base64,{1}"' -f $kind, [Convert]::ToBase64String($bytes)
 })
 $html = [regex]::Replace($html, 'href="(?!https?:|#)([^"]+)"', { param($match) 'href="{0}{1}"' -f $pages, $match.Groups[1].Value })
 $html = $html -replace 'href="#([^"]+)"', { 'href="#{0}"' -f [Uri]::UnescapeDataString($_.Groups[1].Value) }
@@ -44,36 +46,37 @@ $style = @'
 }
 * { box-sizing: border-box }
 html { scroll-padding-top: 20px }
-body { margin: 0; color: var(--text); background: var(--back); font: 18px/1.75 "Segoe UI", "Malgun Gothic", sans-serif;
+body { margin: 0; color: var(--text); background: var(--back); font: 15px/1.7 "Segoe UI", "Malgun Gothic", sans-serif;
   word-break: keep-all; overflow-wrap: anywhere }
-main { max-width: 900px; margin-left: 300px; padding: 32px 40px 120px }
-nav { position: fixed; inset: 0 auto 0 0; width: 300px; padding: 20px 12px 40px; overflow-y: auto; background: var(--soft);
-  border-right: 1px solid var(--line); font-size: 16px; line-height: 1.45 }
+main { max-width: 840px; margin-left: 260px; padding: 32px 40px 120px }
+nav { position: fixed; inset: 0 auto 0 0; width: 260px; padding: 16px 10px 32px; overflow-y: auto; background: var(--soft);
+  border-right: 1px solid var(--line); font-size: 14px; line-height: 1.4 }
 nav label { display: block; margin: 0 8px 6px; font-weight: 600 }
-nav input { width: calc(100% - 16px); margin: 0 8px 12px; padding: 9px 12px; border: 1px solid var(--quiet); border-radius: 6px;
+nav input { width: calc(100% - 16px); margin: 0 8px 12px; padding: 6px 10px; border: 1px solid var(--quiet); border-radius: 6px;
   color: var(--text); background: var(--back); font: inherit }
-nav a { display: block; padding: 6px 8px; border-radius: 6px; color: var(--text); text-decoration: none }
+nav a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--text); text-decoration: none }
 nav a:hover { background: var(--line) }
 nav a.here { background: var(--note); color: var(--link); font-weight: 600 }
 nav .level1 { margin-top: 14px; font-weight: 700 }
 nav .level2 { padding-left: 18px }
-nav .level3 { display: none; padding-left: 32px; font-size: 15px }
+nav .level3 { display: none; padding-left: 32px; font-size: 13px }
 nav .level3.open { display: block }
-nav small { display: block; color: var(--quiet); font-size: 14px }
+nav small { display: block; color: var(--quiet); font-size: 12px }
 #found p { margin: 8px; color: var(--quiet) }
 #menu { display: none }
-h1 { margin: 72px 0 0; font-size: 34px; line-height: 1.35 } main > h1:first-child { margin-top: 0 }
-h2 { margin-top: 56px; padding-bottom: 8px; border-bottom: 2px solid var(--line); font-size: 27px; line-height: 1.4 }
-h3 { margin-top: 40px; font-size: 21px }
+h1 { margin: 56px 0 0; font-size: 26px; line-height: 1.35 } main > h1:first-child { margin-top: 0 }
+h2 { margin-top: 44px; padding-bottom: 6px; border-bottom: 2px solid var(--line); font-size: 21px; line-height: 1.4 }
+h3 { margin-top: 30px; font-size: 17px }
 a { color: var(--link) }
 a:focus-visible, input:focus-visible, summary:focus-visible, button:focus-visible { outline: 3px solid var(--note-line); outline-offset: 1px }
-li { margin: 8px 0 }
+li { margin: 5px 0 }
 img { display: block; max-width: 100%; margin: 14px 0; border: 1px solid var(--line); border-radius: 8px }
+img.drawing { width: 580px }
 blockquote { margin: 20px 0; padding: 4px 20px; border-left: 5px solid var(--note-line); border-radius: 0 8px 8px 0; background: var(--note) }
 summary { padding: 10px 0; cursor: pointer; font-weight: 600 }
-table { border-collapse: collapse; margin: 16px 0; display: block; overflow-x: auto; font-size: 17px }
-th { white-space: nowrap; background: var(--soft) } th, td { padding: 9px 14px; border: 1px solid var(--line); text-align: left }
-code { padding: 2px 6px; border-radius: 4px; background: var(--soft); font: 16px Consolas, "Malgun Gothic", monospace }
+table { border-collapse: collapse; margin: 16px 0; display: block; overflow-x: auto; font-size: 14px }
+th { white-space: nowrap; background: var(--soft) } th, td { padding: 6px 12px; border: 1px solid var(--line); text-align: left }
+code { padding: 2px 6px; border-radius: 4px; background: var(--soft); font: 13px Consolas, "Malgun Gothic", monospace }
 pre { padding: 12px 16px; border-radius: 6px; background: var(--soft); overflow-x: auto } pre code { padding: 0 }
 .hit { animation: hit 2.5s ease-out } @keyframes hit { from { background: var(--mark) } }
 @media (max-width: 960px) {
