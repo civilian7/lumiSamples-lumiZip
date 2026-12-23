@@ -13,6 +13,7 @@ uses
   LumiZip.Types,
   LumiZip.Volumes,
   LumiZip.Decoders,
+  LumiZip.Locked,
   LumiZip.Zip;
 {$ENDREGION}
 
@@ -28,14 +29,23 @@ type
     { the page the names were read with }
     FNamePage: Integer;
     FMissingNames: Boolean;
+    { 7z and RAR with a password, else nil }
+    FLocked: TLockedArchive;
     function IsTop(const AEntry): Boolean;
     function ReadList(ABridge: TObject; AState: TJobState): Integer;
     function ItemName(const AEntry; AIndex: Integer): string;
+    { Extract, when the password is known or not needed }
+    procedure Take(const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState);
+    { takes out the file that is reached soonest }
+    function TryPassword(const APassword: string): Boolean;
   protected
     function GetFormatName: string; override;
   public
-    { reads the list of files: for a compressed tar that means reading all of it, so AState can stop it }
-    constructor Create(const AFileName: string; ACodePage: Integer; AState: TJobState);
+    { reads the list of files: for a compressed tar that means reading all of it, so AState can stop it.
+      APassword: needed here only when the names are encrypted too; AState is asked for it when it does not fit }
+    constructor Create(const AFileName: string; ACodePage: Integer; AState: TJobState; const APassword: string = '');
+    destructor Destroy; override;
+    function PasswordFits(const APassword: string): Boolean; override;
     procedure Extract(const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState); override;
     { the items of a ZIP whose compression method only the library knows, by their paths }
     class procedure ExtractPaths(const AFileName: string; const AItems: TArchiveItems; ASink: TExtractSink;
@@ -149,6 +159,8 @@ type
     CountOutput: Boolean;
     Cancelled: Boolean;
     Failure: string;
+    { the file read last is packed in a way the library does not know }
+    Unsupported: Boolean;
     Handle: Pointer;
     destructor Destroy; override;
     function InputSize: Int64;
@@ -182,6 +194,10 @@ begin
   var Text := string(LaError(Handle));
   if ContainsText(Text, 'encrypt') or ContainsText(Text, 'passphrase') then
     raise EArchiveProblem.Create('암호가 걸린 파일입니다. 이 형식의 암호는 지원하지 않습니다.');
+  { those behind it in the same group fail with other words }
+  Unsupported := Unsupported or ContainsText(Text, 'support');
+  if Unsupported then
+    raise EArchiveProblem.Create('지원하지 않는 압축 방식입니다.' + (if Text <> '' then ' (' + Text + ')' else ''));
   raise EArchiveProblem.Create(AWhat + (if Text <> '' then ' (' + Text + ')' else ''));
 end;
 
@@ -245,13 +261,20 @@ begin
   AFile.Position := 0;
 end;
 
-function OpenBridge(const AFileName: string; ACodePage: Integer; ARaw: Boolean; AState: TJobState): TBridge;
+{ ALocked: nil, or what decrypts the file. AListing: only the names will be read }
+function OpenBridge(const AFileName: string; ACodePage: Integer; ARaw: Boolean; AState: TJobState;
+  ALocked: TLockedArchive = nil; const APassword: string = ''; AListing: Boolean = False): TBridge;
 begin
   NeedNative;
   Result := TBridge.Create;
   try
     Result.PackedFile := TVolumeReader.Create(AFileName);
-    if IsBZip2(Result.PackedFile) then
+    if ALocked <> nil then
+    begin
+      Result.Source := ALocked.View(Result.PackedFile, APassword, AListing);
+      Result.PackedFile := nil;
+    end
+    else if IsBZip2(Result.PackedFile) then
       Result.Source := TBZip2Stream.Create(Result.PackedFile)
     else
     begin
@@ -336,16 +359,26 @@ begin
     Item.PackedSize := if FRaw then Bridge.InputSize else -1;
     if Entry.Modified <> NoTime then
       Item.Modified := UnixToDateTime(Entry.Modified, False);
-    Item.Encrypted := Entry.Encrypted <> 0;
+    { the library sees an archive without a password then }
+    Item.Encrypted := if FLocked = nil then Entry.Encrypted <> 0
+      else (Item.Position < FLocked.Entries.Count) and (FLocked.Entries[Item.Position].Run <> nil);
     FHasEncrypted := FHasEncrypted or Item.Encrypted;
     Result := LaNext(Bridge.Handle, Entry);
   end;
 end;
 
-constructor TNativeArchive.Create(const AFileName: string; ACodePage: Integer; AState: TJobState);
+constructor TNativeArchive.Create(const AFileName: string; ACodePage: Integer; AState: TJobState;
+  const APassword: string);
 begin
   inherited Create(AFileName);
   FCodePage := ACodePage;
+  FPassword := APassword;
+  FLocked := TLockedArchive.Find(AFileName);
+  if (FLocked <> nil) and FLocked.HeadersLocked then
+  begin
+    FHasEncrypted := True;
+    NeedPassword(AState, nil);
+  end;
   var Failure := '';
   { without a page given: names that are not UTF-8 are in this computer's page. The library leaves out a name it cannot
     convert, so the list is read again. Last, a single file without an archive around it }
@@ -353,17 +386,36 @@ begin
   for var Attempt := 0 to Length(Pages) do
   begin
     FRaw := Attempt = Length(Pages);
+    if FRaw and (FLocked <> nil) then
+      Break;
     if FRaw and not MatchText(ExtractFileExt(AFileName), ['.gz', '.bz2', '.xz', '.zst', '.lzma', '.lz', '.z']) then
       Break;
     FNamePage := if FRaw then 0 else Pages[Attempt];
     FItems.Clear;
     FHasEncrypted := False;
     FMissingNames := False;
-    var Bridge := OpenBridge(AFileName, FNamePage, FRaw, AState);
+    var Bridge := OpenBridge(AFileName, FNamePage, FRaw, AState, FLocked, '', True);
     try
       AState.Start(Bridge.InputSize);
       Bridge.CountInput := True;
       var Status := ReadList(Bridge, AState);
+      if (Status < 0) and (FLocked <> nil) and FLocked.ListIsWhole and not Bridge.Cancelled then
+      begin
+        { where a symbolic link leads is in its data: with one the list needs the password too }
+        FreeAndNil(Bridge);
+        FHasEncrypted := True;
+        FItems.Clear;
+        NeedPassword(AState, nil);
+        Bridge := OpenBridge(AFileName, FNamePage, FRaw, AState, FLocked, FPassword);
+        AState.Start(Bridge.InputSize);
+        Bridge.CountInput := True;
+        Status := ReadList(Bridge, AState);
+        if (Status < 0) and not Bridge.Cancelled then
+          raise EPasswordProblem.Create('암호가 틀렸거나 파일이 손상되었습니다.');
+      end;
+      if FLocked <> nil then
+        while FLocked.Entries.Count < FItems.Count do
+          FLocked.Entries.Add(Default(TLockedEntry));
       if Status < 0 then
       begin
         if Bridge.Cancelled then
@@ -382,7 +434,11 @@ begin
         Break;
       { what was read so far is shown }
       if Status < 0 then
-        AState.AddProblem('파일이 손상되어 목록의 일부만 읽었습니다: ' + string(LaError(Bridge.Handle)));
+      begin
+        var Text := string(LaError(Bridge.Handle));
+        AState.AddProblem((if ContainsText(Text, 'support') then '지원하지 않는 압축 방식이라' else '파일이 손상되어') +
+          ' 목록의 일부만 읽었습니다: ' + Text);
+      end;
       Exit;
     finally
       Bridge.Free;
@@ -393,12 +449,21 @@ begin
     else '이 파일(' + ExtractFileName(AFileName) + ')은 압축 파일이 아니거나 지원하지 않는 포맷입니다.');
 end;
 
-{ takes the current entry's data out }
+destructor TNativeArchive.Destroy;
+begin
+  FLocked.Free;
+  inherited;
+end;
+
+{ takes the current entry's data out. ALocked: what knows the checksum of the entry AIndex, or nil }
 procedure ExtractEntry(ABridge: TBridge; AItem: TArchiveItem; ASink: TExtractSink; AState: TJobState;
-  var ABuffer: TBytes);
+  var ABuffer: TBytes; ALocked: TLockedArchive = nil; AIndex: Integer = 0; const APassword: string = '');
 begin
   AState.Check;
   AState.Current := AItem.Path;
+  { the files of a RAR may have different passwords }
+  if (ALocked <> nil) and (ALocked.Entries[AIndex].Run <> nil) and (ALocked.Check(APassword, AIndex) = pcWrong) then
+    raise EPasswordProblem.Create('암호가 틀렸습니다.');
   if AItem.Kind = ikLink then
   begin
     AState.AddProblem(AItem.Path + ': 링크는 풀지 않습니다.');
@@ -412,25 +477,173 @@ begin
     Exit;
   end;
   var Complete := False;
+  var Damage := if (ALocked <> nil) and (ALocked.Entries[AIndex].Run <> nil) and
+    (ALocked.Check(APassword, AIndex) <> pcRight) then '암호가 틀렸거나 데이터가 손상되었습니다.'
+    else '데이터가 손상되었습니다.';
+  var HasSum := (ALocked <> nil) and ALocked.Entries[AIndex].HasSum;
+  var Sum: Cardinal := 0;
   try
     while True do
     begin
       var Count := LaRead(ABridge.Handle, @ABuffer[0], Length(ABuffer));
       if Count < 0 then
-        ABridge.Fail('데이터가 손상되었습니다.');
+        ABridge.Fail(Damage);
       if Count = 0 then
         Break;
+      if HasSum then
+        Sum := UpdateCrc(Sum, @ABuffer[0], Count);
       Target.WriteBuffer(ABuffer[0], Count);
       if not ABridge.CountInput then
         AState.Advance(Count);
     end;
+    if HasSum and not ALocked.SumFits(AIndex, APassword, Sum) then
+      ABridge.Fail(Damage);
     Complete := True;
+    if AItem.Size > 0 then
+      ABridge.Unsupported := False;
   finally
     ASink.Close(AItem, Target, Complete);
   end;
 end;
 
+type
+  { what a password is tried with. The data is not kept }
+  TTrialSink = class(TExtractSink)
+  private
+    type
+      TTrialStream = class(TStream)
+      private
+        FSink: TTrialSink;
+      public
+        function Read(var ABuffer; ACount: Longint): Longint; override;
+        function Write(const ABuffer; ACount: Longint): Longint; override;
+        function Seek(const AOffset: Int64; AOrigin: TSeekOrigin): Int64; override;
+      end;
+  private
+    { bytes that prove it; -1: only the end does }
+    FEnough: Int64;
+    FCount: Int64;
+    FState: TJobState;
+    FFits: Boolean;
+  public
+    constructor Create(AState: TJobState; AEnough: Int64);
+    function Open(AItem: TArchiveItem): TStream; override;
+    procedure Close(AItem: TArchiveItem; AStream: TStream; AComplete: Boolean); override;
+  end;
+
+constructor TTrialSink.Create(AState: TJobState; AEnough: Int64);
+begin
+  inherited Create;
+  FState := AState;
+  FEnough := AEnough;
+end;
+
+function TTrialSink.Open(AItem: TArchiveItem): TStream;
+begin
+  Result := TTrialStream.Create;
+  TTrialStream(Result).FSink := Self;
+end;
+
+procedure TTrialSink.Close(AItem: TArchiveItem; AStream: TStream; AComplete: Boolean);
+begin
+  AStream.Free;
+  FFits := FFits or AComplete;
+end;
+
+function TTrialSink.TTrialStream.Read(var ABuffer; ACount: Longint): Longint;
+begin
+  Result := 0;
+end;
+
+function TTrialSink.TTrialStream.Write(const ABuffer; ACount: Longint): Longint;
+begin
+  Result := ACount;
+  Inc(FSink.FCount, ACount);
+  if (FSink.FEnough >= 0) and (FSink.FCount >= FSink.FEnough) then
+  begin
+    FSink.FFits := True;
+    FSink.FState.Cancel;
+  end;
+end;
+
+function TTrialSink.TTrialStream.Seek(const AOffset: Int64; AOrigin: TSeekOrigin): Int64;
+begin
+  Result := FSink.FCount;
+end;
+
+function TNativeArchive.TryPassword(const APassword: string): Boolean;
+const
+  EnoughBytes = 1 shl 24;
+begin
+  { what is before a file in its group is unpacked too }
+  var Best: TArchiveItem := nil;
+  var BestCost: Int64 := 0;
+  var Group := -1;
+  var Cost: Int64 := 0;
+  for var Item in FItems do
+  begin
+    var Entry := FLocked.Entries[Item.Position];
+    if (Entry.Run = nil) or (Item.Kind <> ikFile) or (Item.Size <= 0) then
+      Continue;
+    if Entry.Group <> Group then
+      Cost := 0;
+    Group := Entry.Group;
+    Inc(Cost, Item.Size);
+    if (Best = nil) or (Cost < BestCost) then
+    begin
+      Best := Item;
+      BestCost := Cost;
+    end;
+  end;
+  { empty files only }
+  if Best = nil then
+    Exit(True);
+
+  var Trial := TJobState.Create;
+  var Sink := TTrialSink.Create(Trial, if FLocked.Entries[Best.Position].ToldEarly then EnoughBytes else -1);
+  var Before := FPassword;
+  try
+    FPassword := APassword;
+    try
+      Take([Best], Sink, Trial);
+    except
+      { stopped when it was enough, or nonsense }
+      on EArchiveProblem do ;
+    end;
+    Result := Sink.FFits;
+    { the password has nothing to do with it }
+    for var Problem in Trial.Problems do
+      Result := Result or ContainsText(Problem, 'support');
+  finally
+    FPassword := Before;
+    Sink.Free;
+    Trial.Free;
+  end;
+end;
+
+function TNativeArchive.PasswordFits(const APassword: string): Boolean;
+begin
+  if FLocked = nil then
+    Exit(True);
+  if FLocked.HeadersLocked then
+    Exit(FLocked.Open(FFileName, APassword));
+  case FLocked.Check(APassword) of
+    pcRight: Result := True;
+    pcWrong: Result := False;
+  else
+    { no list yet: the password is needed to read it, which shows whether it fits }
+    Result := (FItems.Count = 0) or TryPassword(APassword);
+  end;
+end;
+
 procedure TNativeArchive.Extract(const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState);
+begin
+  if FLocked <> nil then
+    NeedPassword(AState, AItems);
+  Take(AItems, ASink, AState);
+end;
+
+procedure TNativeArchive.Take(const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState);
 var
   Entry: TNativeEntry;
 begin
@@ -449,7 +662,7 @@ begin
 
   var Buffer: TBytes;
   SetLength(Buffer, BufferSize);
-  var Bridge := OpenBridge(FFileName, FNamePage, FRaw, AState);
+  var Bridge := OpenBridge(FFileName, FNamePage, FRaw, AState, FLocked, FPassword);
   try
     Bridge.CountInput := not SizesKnown;
     if SizesKnown then
@@ -457,6 +670,7 @@ begin
     else
       AState.Start(Bridge.InputSize);
     var Index := 0;
+    var Unchecked := False;
     while Left > 0 do
     begin
       var Status := LaNext(Bridge.Handle, Entry);
@@ -470,7 +684,8 @@ begin
       begin
         Dec(Left);
         try
-          ExtractEntry(Bridge, FItems[Index], ASink, AState, Buffer);
+          ExtractEntry(Bridge, FItems[Index], ASink, AState, Buffer, FLocked, Index, FPassword);
+          Unchecked := Unchecked or (FLocked <> nil) and FLocked.Entries[Index].Unchecked;
         except
           on EJobCancelled do
             raise;
@@ -481,6 +696,8 @@ begin
       end;
       Inc(Index);
     end;
+    if Unchecked then
+      AState.AddNote('검사값(BLAKE2)이 암호화되어 있어 푼 내용이 손상되지 않았는지 확인하지 못했습니다.');
   finally
     Bridge.Free;
   end;

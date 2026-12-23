@@ -17,25 +17,11 @@ uses
   LumiZip.Zip;
 {$ENDREGION}
 
-{ needs HasLzma2 (LumiZip.Codec), for any level but 0 }
-procedure WriteSevenZip(AOutput: TVolumeWriter; ALevel, AThreads: Integer; const ASources: TSourceEntries;
-  AState: TJobState);
-
-implementation
-
-{$REGION 'uses'}
-uses
-  System.Math,
-  LumiZip.Codec,
-  LumiZip.Lzma2,
-  LumiZip.ReadAhead,
-  LumiZip.StreamPacker;
-{$ENDREGION}
-
 const
   { what the header is made of (7zFormat.txt of the LZMA SDK) }
   IdEnd = $00;
   IdHeader = $01;
+  IdArchiveProperties = $02;
   IdMainStreamsInfo = $04;
   IdFilesInfo = $05;
   IdPackInfo = $06;
@@ -53,6 +39,32 @@ const
   IdAttributes = $15;
   IdEncodedHeader = $17;
 
+type
+  THeaderStream = class(TMemoryStream)
+  public
+    procedure AddByte(AValue: Byte);
+    procedure AddNumber(AValue: Int64);
+    { one bit for each, the highest first }
+    procedure AddBits(const ABits: TArray<Boolean>);
+    procedure AddCrc(AValue: Cardinal);
+  end;
+
+{ needs HasLzma2 (LumiZip.Codec), for any level but 0 }
+procedure WriteSevenZip(AOutput: TVolumeWriter; ALevel, AThreads: Integer; const ASources: TSourceEntries;
+  AState: TJobState);
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.Math,
+  LumiZip.Codec,
+  LumiZip.Lzma2,
+  LumiZip.ReadAhead,
+  LumiZip.StreamPacker;
+{$ENDREGION}
+
+const
   StartSize = 32;
   AttributeFolder = $10;
 
@@ -70,15 +82,6 @@ type
   TFolderInfo = record
     FileCount: Integer;
     Size: Int64;
-  end;
-
-  THeaderStream = class(TMemoryStream)
-  public
-    procedure AddByte(AValue: Byte);
-    procedure AddNumber(AValue: Int64);
-    { one bit for each, the highest first }
-    procedure AddBits(const ABits: TArray<Boolean>);
-    procedure AddCrc(AValue: Cardinal);
   end;
 
   TSevenZipWriter = class

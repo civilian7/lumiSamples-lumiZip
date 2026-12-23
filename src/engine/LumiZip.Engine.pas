@@ -144,7 +144,9 @@ function ArchiveStem(const AFileName: string): string;
 { a path like APath that does not exist: 'name (2).ext' }
 function UnusedPath(const APath: string): string;
 
-function OpenArchive(const AFileName: string; ACodePage: Integer; AState: TJobState): TArchive;
+{ APassword: '' when it is not known yet; AState is asked for it when the names cannot be read without }
+function OpenArchive(const AFileName: string; ACodePage: Integer; AState: TJobState;
+  const APassword: string = ''): TArchive;
 { every method, also those of ZIP that only the library knows. AItems nil: all }
 procedure ExtractItems(AArchive: TArchive; const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState);
 { the folder with everything below it, for a selection that names folders }
@@ -311,7 +313,8 @@ begin
   raise EArchiveProblem.Create(Reason);
 end;
 
-function OpenArchive(const AFileName: string; ACodePage: Integer; AState: TJobState): TArchive;
+function OpenByContent(const AFileName: string; ACodePage: Integer; AState: TJobState;
+  const APassword: string): TArchive;
 begin
   var Main := TVolumes.MainPart(ExpandFileName(AFileName));
   if not FileExists(Main) then
@@ -339,7 +342,16 @@ begin
   if Signature = SignatureEgg then
     Exit(TEggArchive.Create(Main, ACodePage, AState));
   Result := if TUdfArchive.Recognize(Main) then OpenUdf(Main, ACodePage, AState)
-    else TNativeArchive.Create(Main, ACodePage, AState);
+    else TNativeArchive.Create(Main, ACodePage, AState, APassword);
+end;
+
+function OpenArchive(const AFileName: string; ACodePage: Integer; AState: TJobState;
+  const APassword: string): TArchive;
+begin
+  Result := OpenByContent(AFileName, ACodePage, AState, APassword);
+  { else it stays the one that was asked for }
+  if Result.Password = '' then
+    Result.Password := APassword;
 end;
 
 { stored, deflate, Zstandard }
@@ -999,10 +1011,9 @@ end;
 
 procedure TestArchive(const AFileName: string; const APassword: string; AState: TJobState);
 begin
-  var Archive := OpenArchive(AFileName, 0, AState);
+  var Archive := OpenArchive(AFileName, 0, AState, APassword);
   var Sink := TTestSink.Create;
   try
-    Archive.Password := APassword;
     ExtractItems(Archive, nil, Sink, AState);
   finally
     Sink.Free;

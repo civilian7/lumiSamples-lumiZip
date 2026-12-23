@@ -1,5 +1,5 @@
 """The program's own command line (bin/LumiZip.exe), silent (-y): what a script or Explorer's menu starts."""
-import _winapi, concurrent.futures, ctypes, datetime, gzip, io, lzma, msvcrt, os, random, shutil, subprocess, sys, tarfile, time, unicodedata, zipfile
+import _winapi, concurrent.futures, ctypes, datetime, gzip, hashlib, io, json, lzma, msvcrt, os, random, shutil, subprocess, sys, tarfile, time, unicodedata, zipfile
 from compression import zstd
 from pathlib import Path
 
@@ -1058,6 +1058,102 @@ def password_many(d):
     run('t', d / 'a.zip', '-p:xyz', ok=1)
     run('x', d / 'a.zip', '-p:abc', f'-o:{d / "out"}')
     assert files(d / 'out') == files(s)
+
+
+LOCKED = ROOT / 'tests' / 'data' / 'locked'
+OURS = '비밀 pw'
+
+
+def locked_like(d, prefix):
+    """every sample made with OURS: what it holds, and nothing with another password or none"""
+    expected = json.loads((LOCKED / 'expected.json').read_text(encoding='utf-8'))
+    chosen = [n for n in expected if n.startswith(prefix)]
+    assert chosen
+    for name in chosen:
+        out = d / name
+        run('x', LOCKED / name, f'-p:{OURS}', f'-o:{out}')
+        assert {k: hashlib.sha256(v).hexdigest() for k, v in files(out).items()} == expected[name], name
+        run('t', LOCKED / name, f'-p:{OURS}')
+        run('t', LOCKED / name, ok=1)
+        run('x', LOCKED / name, '-p:wrong', f'-o:{d / "wrong"}', ok=1)
+        assert not any(files(d / 'wrong').values()), name
+
+
+@test
+def locked_seven_solid(d):
+    locked_like(d, 'solid')
+
+
+@test
+def locked_seven_names(d):
+    locked_like(d, 'names')
+    run('l', LOCKED / 'names.7z', ok=1)
+    assert '한글.txt' in run('l', LOCKED / 'names.7z', f'-p:{OURS}')
+    assert '한글.txt' in run('l', LOCKED / 'solid.7z')
+
+
+@test
+def locked_seven_stored(d):
+    locked_like(d, 'stored')
+
+
+@test
+def locked_seven_single(d):
+    locked_like(d, 'single')
+
+
+@test
+def locked_seven_split(d):
+    locked_like(d, 'split')
+
+
+@test
+def locked_seven_unsupported(d):
+    """a packing the library does not know: told so, whatever the password"""
+    run('x', LOCKED / 'bzip2.7z', f'-p:{OURS}', f'-o:{d / "out"}', ok=1)
+    assert not any(files(d / 'out').values())
+
+
+@test
+def locked_rar4_split(d):
+    locked_like(d, 'r4')
+
+
+@test
+def locked_rar5_split(d):
+    locked_like(d, 'r5')
+
+
+@test
+def locked_rar(d):
+    """archives of WinRAR itself"""
+    text = {f'{n}.txt': f'This is from {n}.txt'.encode() for n in 'abcd'}
+    for name in ('rar4_encrypted_filenames', 'rar5_encrypted_filenames', 'rar5_solid_encrypted',
+                 'rar5_solid_encrypted_filenames'):
+        run('x', LOCKED / f'{name}.rar', '-p:password', f'-o:{d / name}')
+        assert files(d / name) == text, name
+        run('t', LOCKED / f'{name}.rar', '-p:wrong', ok=1)
+        run('l', LOCKED / f'{name}.rar', ok=int('filenames' in name))
+
+
+@test
+def locked_rar_mixed(d):
+    """files without a password, and with another one"""
+    for name in ('rar4_encrypted', 'rar5_encrypted'):
+        run('x', LOCKED / f'{name}.rar', '-p:password', f'-o:{d / name}', ok=1)
+        got = files(d / name)
+        for n in 'abc':
+            assert got[f'{n}.txt'] == f'This is from {n}.txt'.encode(), (name, n)
+        assert 'd.txt' not in got, name
+        run('x', LOCKED / f'{name}.rar', 'a.txt', f'-o:{d / (name + "_a")}')
+        assert list(files(d / (name + '_a'))) == ['a.txt'], name
+
+
+@test
+def locked_rar_solid4(d):
+    """not supported: it fails and leaves no wrong file"""
+    run('x', LOCKED / 'rar4_solid_encrypted.rar', '-p:password', f'-o:{d / "out"}', ok=1)
+    assert all(v == f'This is from {k}'.encode() for k, v in files(d / 'out').items())
 
 
 def one(t):

@@ -269,7 +269,7 @@ begin
   var Outcome := RunJob(ExtractFileName(Name),
     procedure(AState: TJobState)
     begin
-      var Archive := OpenArchive(ExpandFileName(Name), Page, AState);
+      var Archive := OpenArchive(ExpandFileName(Name), Page, AState, ALine.Value('p'));
       var Builder := TStringBuilder.Create;
       try
         for var Item in Archive.Items do

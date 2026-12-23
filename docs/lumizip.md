@@ -67,11 +67,13 @@ ZIP은 읽기, 쓰기, 수정, 복구를 모두 파스칼로 구현했다(`LumiZ
 | 압축 | ZIP, ZIP(Zstandard), EXE, 7Z, TAR, TGZ, TXZ, TZST, ISO, GZ, XZ, ZST |
 | 풀기 | 위 형식과 ALZ, EGG, RAR, BZ2, TBZ, CAB, LZH, CPIO, DEB, RPM, AR, WARC, LZMA, Z |
 | 수정 | 분할되지 않은 ZIP |
-| 암호 | ZIP과 EXE: AES-256으로 쓰고, AES와 ZipCrypto를 읽는다. ALZ와 EGG: ZipCrypto, AES, LEA를 읽는다 |
+| 암호 | ZIP과 EXE: AES-256으로 쓰고, AES와 ZipCrypto를 읽는다. ALZ와 EGG: ZipCrypto, AES, LEA를 읽는다. 7Z와 RAR(4, 5): AES를 읽는다 |
 
 Zstandard ZIP은 압축과 풀기가 빠르지만 Windows 탐색기와 오래된 프로그램에서는 열리지 않는다. 그래서 기본값은 Deflate다.
 
 ALZ와 EGG는 알집의 압축 방식(Deflate, BZip2, LZMA, AZO)과 분할, 솔리드를 모두 푼다. 파스칼로만 작성해 DLL이 필요 없다. 목록까지 암호화한 EGG는 열지 못한다. 구현에는 [alkegi/docs](https://github.com/alkegi/docs)의 형식 문서(CC0)를 참고했다.
+
+7Z와 RAR의 암호는 `LumiZip.Locked`가 푼다. `lumiarc.dll`은 암호를 풀지 못하므로 그 앞에서 암호 정보를 뺀 헤더와 읽을 때마다 복호화한 데이터를 넘겨, DLL에는 암호 없는 파일처럼 보이게 한다. 임시 파일은 만들지 않는다. 솔리드 RAR 4와 BZip2로 압축한 7Z는 암호가 없어도 DLL이 풀지 못한다. RAR 4의 28자 넘는 암호와 RAR 2.9 이전의 암호, LZMA2로 압축한 뒤 암호화한 7Z 헤더도 읽지 않는다. RAR 5 파일에 검사값이 BLAKE2만 있으면 푼 뒤에 확인하지 못했다고 알린다. 시험 파일은 `tests\data\locked`에 있다.
 
 ISO에 UDF가 있으면 `LumiZip.Udf`가 읽고, 없으면 `lumiarc.dll`이 ISO 9660과 Joliet을 읽는다. UDF는 1.02부터 2.60까지의 구조를 읽는다. 시험은 Windows(IMAPI)로 만든 1.02, 2.01, 2.50 이미지와 손으로 만든 이미지(`tests\udf_images.py`)로 한다. UDF를 읽지 못했는데 ISO 9660 목록이 있으면 그 목록을 보여 주면서 이유를 알린다. 가상 파티션(VAT)과 스페어링 파티션은 읽지 않고, UDF로 쓰는 기능도 없다. ISO를 만들 때는 Joliet을 쓴다.
 

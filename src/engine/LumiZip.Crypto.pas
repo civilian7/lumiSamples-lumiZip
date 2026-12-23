@@ -67,6 +67,34 @@ type
     procedure Decrypt(AData: PByte; ACount: Integer); override;
   end;
 
+  { AES in CBC mode, as 7z and RAR use it: any run of blocks can be read when the 16 bytes before it are known }
+  TCbcKey = class
+  private
+    FKey: THandle;
+  public
+    { 16 or 32 bytes }
+    constructor Create(const AKey: TBytes);
+    destructor Destroy; override;
+    { whole blocks; AVector: the 16 encrypted bytes in front of them }
+    procedure Decrypt(const AVector: TBytes; AData: PByte; ACount: Integer);
+  end;
+
+  { what a password gives. Vector: RAR 3 and 4 only; HashKey and Check: RAR 5 only }
+  TPasswordKeys = record
+    Key: TBytes;
+    Vector: TBytes;
+    HashKey: TBytes;
+    Check: TBytes;
+  end;
+
+{ SHA-256 over the password 2^APower times }
+function SevenZipKeys(const APassword: string; const ASalt: TBytes; APower: Integer): TPasswordKeys;
+{ RAR 2.9 to 4.x }
+function RarKeys(const APassword: string; const ASalt: TBytes): TPasswordKeys;
+{ RAR 5 and later }
+function Rar5Keys(const APassword: string; const ASalt: TBytes; APower: Integer): TPasswordKeys;
+function HmacSha256(const AKey, AData: TBytes): TBytes;
+
 implementation
 
 {$REGION 'uses'}
@@ -79,6 +107,10 @@ const
   { CNG's pseudo handles (Windows 10): no provider to open and close for every file }
   AlgorithmAesEcb = THandle($1B1);
   AlgorithmHmacSha1 = THandle($A1);
+  AlgorithmAesCbc = THandle($1A1);
+  AlgorithmSha1 = THandle($31);
+  AlgorithmSha256 = THandle($41);
+  AlgorithmHmacSha256 = THandle($B1);
   UseSystemRandom = 2;
   PadBlocks = 4096;
   BlockSize = 16;
@@ -94,6 +126,11 @@ function BCryptGenerateSymmetricKey(AAlgorithm: THandle; out AKey: THandle; AObj
 function BCryptDestroyKey(AKey: THandle): Integer; stdcall; external bcrypt;
 function BCryptEncrypt(AKey: THandle; AInput: PByte; AInputSize: Cardinal; APadding: Pointer; AVector: PByte;
   AVectorSize: Cardinal; AOutput: PByte; AOutputSize: Cardinal; out AResult: Cardinal; AFlags: Cardinal): Integer;
+  stdcall; external bcrypt;
+function BCryptDecrypt(AKey: THandle; AInput: PByte; AInputSize: Cardinal; APadding: Pointer; AVector: PByte;
+  AVectorSize: Cardinal; AOutput: PByte; AOutputSize: Cardinal; out AResult: Cardinal; AFlags: Cardinal): Integer;
+  stdcall; external bcrypt;
+function BCryptDuplicateHash(AHash: THandle; out ACopy: THandle; AObject: PByte; AObjectSize, AFlags: Cardinal): Integer;
   stdcall; external bcrypt;
 function BCryptCreateHash(AAlgorithm: THandle; out AHash: THandle; AObject: PByte; AObjectSize: Cardinal;
   ASecret: PByte; ASecretSize, AFlags: Cardinal): Integer; stdcall; external bcrypt;
@@ -357,6 +394,200 @@ begin
   end;
 end;
 {$POP}
+
+{ TCbcKey }
+
+constructor TCbcKey.Create(const AKey: TBytes);
+begin
+  inherited Create;
+  CheckStatus(BCryptGenerateSymmetricKey(AlgorithmAesCbc, FKey, nil, 0, @AKey[0], Length(AKey), 0));
+end;
+
+destructor TCbcKey.Destroy;
+begin
+  if FKey <> 0 then
+    BCryptDestroyKey(FKey);
+  inherited;
+end;
+
+procedure TCbcKey.Decrypt(const AVector: TBytes; AData: PByte; ACount: Integer);
+begin
+  if ACount = 0 then
+    Exit;
+  { it is written to }
+  var Vector := Copy(AVector);
+  var Written: Cardinal := 0;
+  CheckStatus(BCryptDecrypt(FKey, AData, ACount, nil, @Vector[0], BlockSize, AData, ACount, Written, 0));
+end;
+
+{ passwords }
+
+type
+  THash = class
+  private
+    FHandle: THandle;
+  public
+    constructor Create(AAlgorithm: THandle; const AKey: TBytes);
+    destructor Destroy; override;
+    procedure Add(AData: PByte; ACount: Integer);
+    { of what was added; more can follow }
+    function Value(ASize: Integer): TBytes;
+  end;
+
+constructor THash.Create(AAlgorithm: THandle; const AKey: TBytes);
+begin
+  inherited Create;
+  CheckStatus(BCryptCreateHash(AAlgorithm, FHandle, nil, 0, PByte(AKey), Length(AKey), 0));
+end;
+
+destructor THash.Destroy;
+begin
+  if FHandle <> 0 then
+    BCryptDestroyHash(FHandle);
+  inherited;
+end;
+
+procedure THash.Add(AData: PByte; ACount: Integer);
+begin
+  if ACount > 0 then
+    CheckStatus(BCryptHashData(FHandle, AData, ACount, 0));
+end;
+
+function THash.Value(ASize: Integer): TBytes;
+begin
+  var Copied: THandle := 0;
+  CheckStatus(BCryptDuplicateHash(FHandle, Copied, nil, 0, 0));
+  try
+    SetLength(Result, ASize);
+    CheckStatus(BCryptFinishHash(Copied, @Result[0], ASize, 0));
+  finally
+    BCryptDestroyHash(Copied);
+  end;
+end;
+
+{ ARounds times: AText and the number of the round, in ACounterSize bytes from the lowest }
+procedure AddRounds(AHash: THash; const AText: TBytes; ACounterSize: Integer; AFirst, ARounds: Integer);
+const
+  RoundsAtOnce = 1024;
+var
+  Buffer: TBytes;
+begin
+  var Step := Length(AText) + ACounterSize;
+  SetLength(Buffer, Step * RoundsAtOnce);
+  for var I := 0 to RoundsAtOnce - 1 do
+    if AText <> nil then
+      Move(AText[0], Buffer[I * Step], Length(AText));
+  var Round := AFirst;
+  while Round < AFirst + ARounds do
+  begin
+    var Count := 0;
+    while (Count < RoundsAtOnce) and (Round < AFirst + ARounds) do
+    begin
+      { a round number has 24 bits at most: the bytes above are 0 }
+      var Place := Count * Step + Length(AText);
+      Buffer[Place] := Byte(Round);
+      Buffer[Place + 1] := Byte(Round shr 8);
+      Buffer[Place + 2] := Byte(Round shr 16);
+      Inc(Count);
+      Inc(Round);
+    end;
+    AHash.Add(@Buffer[0], Count * Step);
+  end;
+  FillChar(Buffer[0], Length(Buffer), 0);
+end;
+
+function SevenZipKeys(const APassword: string; const ASalt: TBytes; APower: Integer): TPasswordKeys;
+const
+  { the format has room for more, but 7-Zip refuses it too }
+  HighestPower = 24;
+  Unhashed = $3F;
+begin
+  Result := Default(TPasswordKeys);
+  var Text := ASalt + TEncoding.Unicode.GetBytes(APassword);
+  if APower = Unhashed then
+  begin
+    SetLength(Text, 32);
+    Result.Key := Text;
+    Exit;
+  end;
+  if APower > HighestPower then
+    raise EArchiveProblem.Create('지원하지 않는 암호 알고리즘입니다.');
+  var Hash := THash.Create(AlgorithmSha256, nil);
+  try
+    AddRounds(Hash, Text, 8, 0, 1 shl APower);
+    Result.Key := Hash.Value(32);
+  finally
+    Hash.Free;
+  end;
+end;
+
+function RarKeys(const APassword: string; const ASalt: TBytes): TPasswordKeys;
+const
+  Rounds = $40000;
+  VectorSize = 16;
+  { RAR's SHA-1 spoils longer texts while it reads them }
+  LongestPassword = 28;
+begin
+  Result := Default(TPasswordKeys);
+  if Length(APassword) > LongestPassword then
+    raise EArchiveProblem.CreateFmt('RAR 4 형식에서 %d자를 넘는 암호는 지원하지 않습니다.', [LongestPassword]);
+  var Text := TEncoding.Unicode.GetBytes(APassword) + ASalt;
+  SetLength(Result.Vector, VectorSize);
+  var Hash := THash.Create(AlgorithmSha1, nil);
+  try
+    for var I := 0 to VectorSize - 1 do
+    begin
+      var First := I * (Rounds div VectorSize);
+      AddRounds(Hash, Text, 3, First, 1);
+      Result.Vector[I] := Hash.Value(20)[19];
+      AddRounds(Hash, Text, 3, First + 1, Rounds div VectorSize - 1);
+    end;
+    { its words are kept the other way round }
+    var Digest := Hash.Value(20);
+    SetLength(Result.Key, 16);
+    for var I := 0 to 15 do
+      Result.Key[I] := Digest[I xor 3];
+  finally
+    Hash.Free;
+  end;
+end;
+
+function Rar5Keys(const APassword: string; const ASalt: TBytes; APower: Integer): TPasswordKeys;
+const
+  HighestPower = 24;
+var
+  Password: TBytes;
+
+  function Derive(AIterations: Integer): TBytes;
+  begin
+    SetLength(Result, 32);
+    CheckStatus(BCryptDeriveKeyPBKDF2(AlgorithmHmacSha256, PByte(Password), Length(Password), @ASalt[0], Length(ASalt),
+      AIterations, @Result[0], Length(Result), 0));
+  end;
+
+begin
+  Result := Default(TPasswordKeys);
+  if APower > HighestPower then
+    raise EArchiveProblem.Create('지원하지 않는 암호 알고리즘입니다.');
+  Password := TEncoding.UTF8.GetBytes(APassword);
+  Result.Key := Derive(1 shl APower);
+  Result.HashKey := Derive(1 shl APower + 16);
+  var Long := Derive(1 shl APower + 32);
+  SetLength(Result.Check, 8);
+  for var I := 0 to High(Long) do
+    Result.Check[I and 7] := Result.Check[I and 7] xor Long[I];
+end;
+
+function HmacSha256(const AKey, AData: TBytes): TBytes;
+begin
+  var Hash := THash.Create(AlgorithmHmacSha256, AKey);
+  try
+    Hash.Add(PByte(AData), Length(AData));
+    Result := Hash.Value(32);
+  finally
+    Hash.Free;
+  end;
+end;
 
 initialization
   MakeCrcTable;

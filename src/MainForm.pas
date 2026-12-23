@@ -651,11 +651,12 @@ function TMainWindow.LoadArchive(const AFileName, APassword, AFolder: string): B
 begin
   var Name := AFileName;
   var CodePage := FCodePage;
+  var Password := APassword;
   var Loaded: TArchive := nil;
   RunJob(ExtractFileName(Name) + ' 열기',
     procedure(AState: TJobState)
     begin
-      Loaded := OpenArchive(Name, CodePage, AState);
+      Loaded := OpenArchive(Name, CodePage, AState, Password);
     end);
   Result := Loaded <> nil;
   if not Result then
@@ -664,7 +665,6 @@ begin
   var Same := (FArchive <> nil) and SameText(FArchive.FileName, Loaded.FileName);
   CloseArchive;
   FArchive := Loaded;
-  FArchive.Password := APassword;
   if Same then
     FOpened.AddRange(Opened);
   CountArchive;

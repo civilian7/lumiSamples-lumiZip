@@ -196,9 +196,8 @@ begin
   Result := RunJob(ExtractFileName(Request.ArchiveName) + ' 압축 풀기',
     procedure(AState: TJobState)
     begin
-      var Archive := OpenArchive(Request.ArchiveName, Request.CodePage, AState);
+      var Archive := OpenArchive(Request.ArchiveName, Request.CodePage, AState, Request.Password);
       try
-        Archive.Password := Request.Password;
         var Items: TArchiveItems := nil;
         if Request.Paths <> nil then
         begin
