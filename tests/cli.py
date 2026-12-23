@@ -1,5 +1,5 @@
 """The program's own command line (bin/LumiZip.exe), silent (-y): what a script or Explorer's menu starts."""
-import concurrent.futures, ctypes, os, random, shutil, subprocess, sys, time, zipfile
+import concurrent.futures, ctypes, os, random, shutil, subprocess, sys, tarfile, time, unicodedata, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -14,8 +14,8 @@ def test(f):
     return f
 
 
-def run(*args, ok=0, exe=EXE):
-    r = subprocess.run([str(exe), *map(str, args), '-y'], capture_output=True, timeout=40)
+def run(*args, ok=0, exe=EXE, env=None):
+    r = subprocess.run([str(exe), *map(str, args), '-y'], capture_output=True, timeout=40, env=env)
     assert r.returncode == ok, f'exit {r.returncode}, expected {ok}: {args}'
     return r.stdout.decode('utf-8', 'replace')
 
@@ -183,6 +183,68 @@ def problems(d):
     run('x', ok=1)
     run('c', d / 'a.zip', d / 'missing.txt', ok=1)
     assert not (d / 'a.zip').exists()
+
+
+@test
+def excludes(d):
+    """'/' at the end: folders only; without switches a script gets everything, Explorer's menu what the options say"""
+    s = source(d)
+    for name in ('.git/config', 'sub/.git/config', 'build/x.o', 'sub/.DS_Store', 'sub/.gitignore'):
+        (s / name).parent.mkdir(exist_ok=True, parents=True)
+        (s / name).write_bytes(b'x')
+    (s / 'sub' / 'build').write_bytes(b'a file')
+    run('c', d / 'a.zip', s, '-ex:.GIT; .gitignore;build/;*.tmp')
+    got = names(d / 'a.zip')
+    assert not [n for n in got if '.git' in n or 'x.o' in n or n.endswith(('.tmp', 'build/'))], got
+    assert '자료/sub/build' in got and '자료/sub/.DS_Store' in got
+    run('c', d / 'all.zip', s)
+    assert '자료/.git/config' in names(d / 'all.zip') and '자료/sub/.DS_Store' in names(d / 'all.zip')
+    listed = d / 'names.tmp'
+    listed.write_bytes(f'{s}\n'.encode())
+    run('bc', '-fmt:zip', f'-list:{listed}', '-ex:*.tmp')
+    assert '자료/skip.tmp' not in names(d / '자료.zip')
+    listed.write_bytes(f'{s}\n'.encode())
+    (d / '자료.zip').unlink()
+    run('bc', '-fmt:zip', f'-list:{listed}', env=options(d, {}))
+    got = names(d / '자료.zip')
+    assert '자료/sub/.DS_Store' not in got and '자료/.git/config' in got, got
+
+
+def options(d, values):
+    """the environment of a program with settings of its own"""
+    root = d / 'app'
+    root.mkdir(exist_ok=True)
+    env = {**os.environ, 'LUMI_APP_ROOT': str(root)}
+    env.update({'LUMIZIP_' + k.upper(): v for k, v in values.items()})
+    return env
+
+
+@test
+def compose_names(d):
+    """names from macOS: put together, but the hanja of Korean code pages stay what they are"""
+    kept = '\uf90a\u2126'
+    whole = f'한글 폴더/각 é {kept}.txt'
+    apart = unicodedata.normalize('NFD', '한글 폴더/각 é ') + kept + '.txt'
+    a = d / (unicodedata.normalize('NFD', '묶음') + '.zip')
+    with zipfile.ZipFile(a, 'w') as z:
+        z.writestr(apart, b'data')
+        z.writestr('b.txt', b'b')
+    run('x', a, f'-o:{d / "on"}', env=options(d, {}))
+    assert sorted(files(d / 'on')) == sorted([whole, 'b.txt']), ascii(sorted(files(d / 'on')))
+    run('bx', a, '-target:name', f'-o:{d / "name"}', env=options(d, {}))
+    run('bx', a, '-target:auto', f'-o:{d / "auto"}', env=options(d, {}))
+    assert os.listdir(d / 'name') == os.listdir(d / 'auto') == ['묶음']
+    run('x', a, f'-o:{d / "off"}', env=options(d, {'ComposeNames': 'false'}))
+    assert apart in files(d / 'off'), ascii(sorted(files(d / 'off')))
+    # a part of it, by the name that is shown; and a format of the library's (it puts names together itself)
+    folder = whole.split('/')[0]
+    run('x', a, folder, f'-o:{d / "part"}', env=options(d, {'ComposeNames': 'false'}))
+    assert list(files(d / 'part')) == [apart]
+    b = d / 'b.tar'
+    with tarfile.open(b, 'w', format=tarfile.PAX_FORMAT) as t:
+        t.add(d / 'off' / apart, apart)
+    run('x', b, f'-o:{d / "tar"}', env=options(d, {}))
+    assert list(files(d / 'tar')) == [whole], ascii(files(d / 'tar'))
 
 
 def undo(a):

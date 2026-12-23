@@ -43,6 +43,7 @@ type
     ConflictLabel: TLabel;
     ConflictCombo: TComboBox;
     OwnFolderCheck: TCheckBox;
+    ComposeCheck: TCheckBox;
     AfterTitle: TLabel;
     OpenFolderCheck: TCheckBox;
     DeleteArchiveCheck: TCheckBox;
@@ -53,10 +54,16 @@ type
     StoreCheck: TCheckBox;
     Utf8Check: TCheckBox;
     TestAfterCheck: TCheckBox;
-    ExcludeLabel: TLabel;
-    ExcludeEdit: TEdit;
     ThreadsLabel: TLabel;
     ThreadsEdit: TSpinEdit;
+    ExcludePage: TPanel;
+    ExcludeTitle: TLabel;
+    ExcludeList: TListView;
+    ExcludeEdit: TEdit;
+    ExcludeCombo: TComboBox;
+    ExcludeAddButton: TButton;
+    ExcludeGitButton: TButton;
+    ExcludeDeleteButton: TButton;
     ColorPage: TPanel;
     SchemeLabel: TLabel;
     SchemeCombo: TComboBox;
@@ -79,10 +86,18 @@ type
     procedure PasswordsClick(Sender: TObject);
     procedure TempClick(Sender: TObject);
     procedure StoreClick(Sender: TObject);
+    procedure ExcludeSelect(Sender: TObject);
+    procedure ExcludeAddClick(Sender: TObject);
+    procedure ExcludeGitClick(Sender: TObject);
+    procedure ExcludeDeleteClick(Sender: TObject);
     procedure OkClick(Sender: TObject);
   private
     FClearRecent: Boolean;
     FExplorerMenu: Boolean;
+    { masks; '/' at the end: folders only }
+    FExcludes: TArray<string>;
+    procedure AddExcludes(const AMasks: TArray<string>);
+    procedure ShowExcludes;
     function Pages: TArray<TPanel>;
   end;
 
@@ -117,7 +132,7 @@ end;
 function TOptionsWindow.Pages: TArray<TPanel>;
 begin
   Result := [GeneralPage, AssociationPage, ExplorerPage, ExtractPage,
-    CompressPage, ColorPage, SecurityPage, AdvancedPage];
+    CompressPage, ExcludePage, ColorPage, SecurityPage, AdvancedPage];
 end;
 
 procedure TOptionsWindow.WindowShow(Sender: TObject);
@@ -146,6 +161,7 @@ begin
 
   ConflictCombo.ItemIndex := EnsureRange(Settings.ConflictAction, 0, ConflictCombo.Items.Count - 1);
   OwnFolderCheck.Checked := Settings.ExtractToOwnFolder;
+  ComposeCheck.Checked := Settings.ComposeNames;
   OpenFolderCheck.Checked := Settings.ExtractOpenFolder;
   DeleteArchiveCheck.Checked := Settings.ExtractDeleteArchive;
   CloseProgramCheck.Checked := Settings.ExtractCloseProgram;
@@ -156,8 +172,11 @@ begin
   StoreCheck.Checked := Settings.StoreCompressed;
   Utf8Check.Checked := Settings.Utf8Names;
   TestAfterCheck.Checked := Settings.TestAfter;
-  ExcludeEdit.Text := Settings.Excludes;
   ThreadsEdit.Value := Settings.Threads;
+
+  ExcludeList.HeaderSort := False;
+  ExcludeCombo.ItemIndex := 0;
+  AddExcludes(Settings.Excludes.Split([';']));
 
   SchemeCombo.ItemIndex := EnsureRange(Settings.ColorScheme, 0, SchemeCombo.Items.Count - 1);
   ZoneCheck.Checked := Settings.CopyZone;
@@ -171,6 +190,60 @@ begin
   var Panels := Pages;
   for var I := 0 to High(Panels) do
     Panels[I].Visible := I = PageList.SelectedIndex;
+end;
+
+procedure TOptionsWindow.AddExcludes(const AMasks: TArray<string>);
+begin
+  for var Given in AMasks do
+  begin
+    var Mask := Given.Trim.Replace('\', '/');
+    if (Mask.Trim(['/']) <> '') and not MatchText(Mask, FExcludes) then
+      FExcludes := FExcludes + [Mask];
+  end;
+  ShowExcludes;
+end;
+
+procedure TOptionsWindow.ShowExcludes;
+begin
+  ExcludeList.BeginUpdate;
+  try
+    ExcludeList.ClearItems;
+    for var Mask in FExcludes do
+      ExcludeList.AddItem(Mask.TrimRight(['/'])).SubItems.Add(
+        if Mask.EndsWith('/') then '폴더' else '파일과 폴더');
+  finally
+    ExcludeList.EndUpdate;
+  end;
+  ExcludeSelect(nil);
+end;
+
+procedure TOptionsWindow.ExcludeSelect(Sender: TObject);
+begin
+  ExcludeDeleteButton.Enabled := ExcludeList.SelectedIndex >= 0;
+end;
+
+procedure TOptionsWindow.ExcludeAddClick(Sender: TObject);
+begin
+  var Masks := ExcludeEdit.Text.Split([';']);
+  if ExcludeCombo.ItemIndex = 1 then
+    for var I := 0 to High(Masks) do
+      Masks[I] := Masks[I].Trim.TrimRight(['/', '\']) + '/';
+  AddExcludes(Masks);
+  ExcludeEdit.Text := '';
+end;
+
+procedure TOptionsWindow.ExcludeGitClick(Sender: TObject);
+begin
+  { .git is a file in a submodule }
+  AddExcludes(['.git', '.gitignore', '.gitattributes', '.gitmodules']);
+end;
+
+procedure TOptionsWindow.ExcludeDeleteClick(Sender: TObject);
+begin
+  if ExcludeList.SelectedIndex < 0 then
+    Exit;
+  Delete(FExcludes, ExcludeList.SelectedIndex, 1);
+  ShowExcludes;
 end;
 
 procedure TOptionsWindow.ClearRecentClick(Sender: TObject);
@@ -208,6 +281,8 @@ end;
 
 procedure TOptionsWindow.OkClick(Sender: TObject);
 begin
+  { Enter in the box closes the window: what was typed counts }
+  ExcludeAddClick(nil);
   Settings.AlwaysOnTop := OnTopCheck.Checked;
   Settings.FullPathInTitle := FullPathCheck.Checked;
   Settings.KeepRecent := RecentCheck.Checked;
@@ -216,6 +291,7 @@ begin
     Settings.RecentFiles := '';
   Settings.ConflictAction := ConflictCombo.ItemIndex;
   Settings.ExtractToOwnFolder := OwnFolderCheck.Checked;
+  Settings.ComposeNames := ComposeCheck.Checked;
   Settings.ExtractOpenFolder := OpenFolderCheck.Checked;
   Settings.ExtractDeleteArchive := DeleteArchiveCheck.Checked;
   Settings.ExtractCloseProgram := CloseProgramCheck.Checked;
@@ -223,7 +299,7 @@ begin
   Settings.StoreCompressed := StoreCheck.Checked;
   Settings.Utf8Names := Utf8Check.Checked;
   Settings.TestAfter := TestAfterCheck.Checked;
-  Settings.Excludes := ExcludeEdit.Text;
+  Settings.Excludes := string.Join(';', FExcludes);
   Settings.Threads := Round(ThreadsEdit.Value);
   Settings.ColorScheme := SchemeCombo.ItemIndex;
   Settings.CopyZone := ZoneCheck.Checked;

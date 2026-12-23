@@ -1636,7 +1636,7 @@ begin
   Edit(True,
     procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
     begin
-      AChanges.Add := CollectSources(Paths, Base, nil);
+      AChanges.Add := CollectSources(Paths, Base, Settings.Excludes.Split([';']));
     end);
 end;
 

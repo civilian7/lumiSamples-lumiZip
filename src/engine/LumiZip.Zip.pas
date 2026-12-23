@@ -338,22 +338,6 @@ begin
     Result := DecodeLoosely(ABytes, LegacyPage);
 end;
 
-{ names from a Mac come with their letters taken apart ('ㅎㅏㄴ'): put together again }
-function Compose(const AText: string): string;
-begin
-  Result := AText;
-  if (AText = '') or IsNormalizedString(NormalizationC, PChar(AText), Length(AText)) then
-    Exit;
-  var Room := NormalizeString(NormalizationC, PChar(AText), Length(AText), nil, 0);
-  if Room <= 0 then
-    Exit;
-  var Composed: string;
-  SetLength(Composed, Room);
-  var Count := NormalizeString(NormalizationC, PChar(AText), Length(AText), PChar(Composed), Room);
-  if Count > 0 then
-    Result := Copy(Composed, 1, Count);
-end;
-
 function DosToTime(ADosTime: Cardinal): TDateTime;
 begin
   Result := 0;
@@ -913,11 +897,11 @@ begin
     var ZipItem := TZipItem(Item);
     { a name given in Unicode beside the old one (ApplyExtra) stays }
     if (ZipItem.Path <> '') and (FCodePage = 0) then
-      Item.Path := NormalizeItemPath(ZipItem.Path)
+      Item.SetPath(NormalizeItemPath(ZipItem.Path))
     else
     begin
       var Page := if ZipItem.Flags and FlagUtf8 <> 0 then CP_UTF8 else FNamePage;
-      Item.Path := NormalizeItemPath(Compose(DecodeLoosely(ZipItem.RawName, Page)));
+      Item.SetPath(NormalizeItemPath(DecodeLoosely(ZipItem.RawName, Page)));
     end;
   end;
 end;

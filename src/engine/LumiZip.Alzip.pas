@@ -468,7 +468,7 @@ begin
       Whole[Item.Position] := Path;
     end;
     for var Item in FItems do
-      Item.Path := if Whole[Item.Position] <> '' then Whole[Item.Position] else IntToStr(Item.Position + 1);
+      Item.SetPath(if Whole[Item.Position] <> '' then Whole[Item.Position] else IntToStr(Item.Position + 1));
   finally
     Numbers.Free;
   end;

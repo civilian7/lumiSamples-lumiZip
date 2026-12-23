@@ -28,6 +28,8 @@ type
   public
     Position: Integer;
     Path: string;
+    { as the archive has it (libarchive puts some together before we see them): Path is put together (ComposedName) }
+    GivenPath: string;
     Kind: TItemKind;
     Size: Int64;          { -1: not known before it is read }
     PackedSize: Int64;    { -1: the format does not tell }
@@ -39,6 +41,7 @@ type
     Encryption: string;
     Attributes: Cardinal;
     Comment: string;
+    procedure SetPath(const AGiven: string);
     function Name: string;
     function Folder: string;
   end;
@@ -156,8 +159,15 @@ function SizeText(ABytes: Int64): string;
 function LongPath(const APath: string): string;
 { archive paths: '\' to '/', no './' in front, no '/' at the end }
 function NormalizeItemPath(const APath: string): string;
+{ letters that macOS took apart ('ㅎㅏㄴ' for '한', NFD) put together again (NFC) }
+function ComposedName(const AName: string): string;
 
 implementation
+
+{$REGION 'uses'}
+uses
+  Win32.Globalization;
+{$ENDREGION}
 
 function SizeText(ABytes: Int64): string;
 const
@@ -198,7 +208,48 @@ begin
     SetLength(Result, Length(Result) - 1);
 end;
 
+function ComposedName(const AName: string): string;
+
+  { these would become other characters, though nobody took them apart: macOS leaves them alone too.
+    U+F900 on are the hanja with a second reading in Korean code pages }
+  function IsKept(AChar: Char): Boolean;
+  begin
+    Result := ((AChar >= #$2000) and (AChar <= #$2FFF)) or ((AChar >= #$F900) and (AChar <= #$FAFF));
+  end;
+
+  function Composed(const APart: string): string;
+  begin
+    { what one character becomes is never longer than three }
+    SetLength(Result, Length(APart) * 3);
+    var Count := NormalizeString(NormalizationC, PWideChar(APart), Length(APart), PWideChar(Result), Length(Result));
+    if Count <= 0 then
+      Exit(APart);
+    SetLength(Result, Count);
+  end;
+
+begin
+  if (AName = '') or IsNormalizedString(NormalizationC, PWideChar(AName), Length(AName)) then
+    Exit(AName);
+  Result := '';
+  var Start := 1;
+  while Start <= Length(AName) do
+  begin
+    var Stop := Start;
+    while (Stop <= Length(AName)) and (IsKept(AName[Stop]) = IsKept(AName[Start])) do
+      Inc(Stop);
+    var Part := Copy(AName, Start, Stop - Start);
+    Result := Result + (if IsKept(AName[Start]) then Part else Composed(Part));
+    Start := Stop;
+  end;
+end;
+
 { TArchiveItem }
+
+procedure TArchiveItem.SetPath(const AGiven: string);
+begin
+  GivenPath := AGiven;
+  Path := ComposedName(AGiven);
+end;
 
 function TArchiveItem.Name: string;
 begin

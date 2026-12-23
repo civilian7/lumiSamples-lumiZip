@@ -27,6 +27,9 @@ form OptionsWindow: TOptionsWindow {
         Caption = "압축"
       }
       {
+        Caption = "제외 항목"
+      }
+      {
         Caption = "색상"
       }
       {
@@ -146,21 +149,25 @@ form OptionsWindow: TOptionsWindow {
       Bounds = (16, 50, 486, 24)
       Caption = "대상 폴더 하위에 '압축 파일명' 폴더 생성 후 풀기"
     }
+    ComposeCheck: TCheckBox {
+      Bounds = (16, 78, 486, 24)
+      Caption = "자모가 분리된 파일 이름 합치기 (NFD → NFC)"
+    }
     AfterTitle: TLabel {
-      Bounds = (12, 90, 486, 20)
+      Bounds = (12, 118, 486, 20)
       Caption = "압축 풀기 성공 후"
       Style = "font-weight: 600"
     }
     OpenFolderCheck: TCheckBox {
-      Bounds = (16, 114, 486, 24)
+      Bounds = (16, 142, 486, 24)
       Caption = "대상 폴더 열기"
     }
     DeleteArchiveCheck: TCheckBox {
-      Bounds = (16, 142, 486, 24)
+      Bounds = (16, 170, 486, 24)
       Caption = "압축 파일 삭제"
     }
     CloseProgramCheck: TCheckBox {
-      Bounds = (16, 170, 486, 24)
+      Bounds = (16, 198, 486, 24)
       Caption = "프로그램 종료"
     }
   }
@@ -176,31 +183,74 @@ form OptionsWindow: TOptionsWindow {
       ReadOnly = true
     }
     StoreCheck: TCheckBox {
-      Bounds = (16, 124, 486, 24)
+      Bounds = (16, 88, 486, 24)
       Caption = "이미 압축된 파일(jpg, mp4, zip 등)은 다시 압축하지 않기"
     }
     Utf8Check: TCheckBox {
-      Bounds = (16, 152, 486, 24)
+      Bounds = (16, 116, 486, 24)
       Caption = "ZIP 파일 이름을 유니코드(UTF-8)로 저장"
     }
     TestAfterCheck: TCheckBox {
-      Bounds = (16, 180, 486, 24)
+      Bounds = (16, 144, 486, 24)
       Caption = "압축 후 테스트"
     }
-    ExcludeLabel: TLabel {
-      Bounds = (12, 56, 200, 20)
-      Caption = "제외할 파일:"
-    }
-    ExcludeEdit: TEdit {
-      Bounds = (220, 52, 282, 24)
-    }
     ThreadsLabel: TLabel {
-      Bounds = (12, 92, 200, 20)
+      Bounds = (12, 56, 200, 20)
       Caption = "CPU 스레드 개수 (0: 자동):"
     }
     ThreadsEdit: TSpinEdit {
-      Bounds = (220, 88, 100, 24)
+      Bounds = (220, 52, 100, 24)
       Max = 64
+    }
+  }
+  ExcludePage: TPanel {
+    Bounds = (182, 20, 518, 400)
+    Visible = false
+    ExcludeTitle: TLabel {
+      Bounds = (12, 16, 486, 20)
+      Caption = "폴더를 압축할 때 제외할 파일과 폴더"
+      Style = "font-weight: 600"
+    }
+    ExcludeList: TListView {
+      Bounds = (16, 44, 486, 256)
+      Columns = [
+        {
+          Caption = "이름"
+          Width = 300
+        }
+        {
+          Caption = "대상"
+          Width = 160
+        }
+      ]
+      OnSelect = ExcludeSelect
+    }
+    ExcludeEdit: TEdit {
+      Bounds = (16, 314, 250, 24)
+      Placeholder = "*.tmp"
+    }
+    ExcludeCombo: TComboBox {
+      Bounds = (274, 314, 132, 24)
+      ReadOnly = true
+      Items = """
+        파일과 폴더
+        폴더
+        """
+    }
+    ExcludeAddButton: TButton {
+      Bounds = (414, 312, 88, 28)
+      Caption = "추가"
+      OnClick = ExcludeAddClick
+    }
+    ExcludeGitButton: TButton {
+      Bounds = (16, 356, 130, 28)
+      Caption = "Git 항목 추가"
+      OnClick = ExcludeGitClick
+    }
+    ExcludeDeleteButton: TButton {
+      Bounds = (414, 356, 88, 28)
+      Caption = "삭제"
+      OnClick = ExcludeDeleteClick
     }
   }
   ColorPage: TPanel {

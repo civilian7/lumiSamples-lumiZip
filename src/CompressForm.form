@@ -116,12 +116,12 @@ form CompressWindow: TCompressWindow {
   }
   ExcludeLabel: TLabel {
     Bounds = (16, 444, 100, 20)
-    Caption = "제외할 파일(&X):"
+    Caption = "제외 항목(&X):"
     FocusControl = ExcludeEdit
   }
   ExcludeEdit: TEdit {
     Bounds = (120, 440, 452, 24)
-    Placeholder = "*.tmp;Thumbs.db"
+    Placeholder = "*.tmp;.git"
     TabOrder = 10
   }
   TestCheck: TCheckBox {

@@ -288,7 +288,7 @@ begin
     var Item := TArchiveItem.Create;
     FItems.Add(Item);
     Item.Position := FItems.Count - 1;
-    Item.Path := ItemName(Entry, Item.Position);
+    Item.SetPath(ItemName(Entry, Item.Position));
     FMissingNames := FMissingNames or not FRaw and (Entry.Name = nil);
     case Entry.Kind of
       KindFile: Item.Kind := ikFile;
@@ -462,7 +462,7 @@ begin
       if Entry.Name = nil then
         Continue;
       var Item: TArchiveItem;
-      var Path := NormalizeItemPath(Entry.Name);
+      var Path := ComposedName(NormalizeItemPath(Entry.Name));
       if not Wanted.TryGetValue(Path, Item) then
         Continue;
       Wanted.Remove(Path);

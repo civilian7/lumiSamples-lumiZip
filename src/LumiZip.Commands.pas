@@ -110,6 +110,12 @@ begin
   Result.Password := ALine.Value('p');
 end;
 
+{ Explorer's menu has no switches: there it is what the options say. A script gets everything it does not leave out }
+function ExcludesOf(const ALine: TCommandLine): TArray<string>;
+begin
+  Result := ALine.Value('ex', if ALine.IsFromExplorer then Settings.Excludes else '').Split([';']);
+end;
+
 procedure SetOutcome(AOutcome: TJobOutcome);
 begin
   if AOutcome <> joDone then
@@ -184,7 +190,7 @@ begin
   Options.Threads := StrToIntDef(ALine.Value('t'), Options.Threads);
   Options.Comment := if ALine.Has('cmtfile') then TFile.ReadAllText(ALine.Value('cmtfile')) else ALine.Value('cmt');
   var Paths := APaths;
-  var Excludes := ALine.Value('ex').Split([';']);
+  var Excludes := ExcludesOf(ALine);
   var Root := NormalizeItemPath(ALine.Value('root'));
   var KeepRoot := not SameText(ALine.Value('storeroot'), 'no');
   var Recurse := not ALine.Has('r-');
@@ -216,7 +222,7 @@ begin
   Options.Utf8Names := Settings.Utf8Names;
   Options.StoreCompressed := Settings.StoreCompressed;
   SetOutcome(RefreshZip(ExpandFileName(AArchive), APaths, NormalizeItemPath(ALine.Value('root')),
-    ALine.Value('ex').Split([';']), not SameText(ALine.Value('storeroot'), 'no'), Options, ALine.Has('sync'),
+    ExcludesOf(ALine), not SameText(ALine.Value('storeroot'), 'no'), Options, ALine.Has('sync'),
     JobOf(ALine)));
 end;
 
@@ -323,7 +329,7 @@ begin
         SetOutcome(CreateOne(ALine, Paths[0], Rest))
       else
       begin
-        var Excludes := ALine.Value('ex').Split([';']);
+        var Excludes := ExcludesOf(ALine);
         var Root := NormalizeItemPath(ALine.Value('root'));
         var KeepRoot := not SameText(ALine.Value('storeroot'), 'no');
         var Recurse := not ALine.Has('r-');

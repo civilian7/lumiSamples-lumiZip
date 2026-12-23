@@ -61,6 +61,7 @@ type
     FFolders: TDictionary<string, Boolean>;
     { files made here, upper case: two items may have one name }
     FClaimed: THashSet<string>;
+    FComposeNames: Boolean;
     function MakeFolder(const APath: string): Boolean;
     function Taken(const APath: string; AFolderIsNew: Boolean): Boolean;
     function FreeName(const APath: string): string;
@@ -74,6 +75,8 @@ type
     procedure Close(AItem: TArchiveItem; AStream: TStream; AComplete: Boolean); override;
     { full paths, in the order they were finished }
     property Written: TStringList read FWritten;
+    { TArchiveItem.Path (True) or GivenPath }
+    property ComposeNames: Boolean read FComposeNames write FComposeNames;
   end;
 
   { reads everything, keeps nothing }
@@ -118,11 +121,12 @@ procedure ExtractItems(AArchive: TArchive; const AItems: TArchiveItems; ASink: T
 { the folder with everything below it, for a selection that names folders }
 function WithContents(AArchive: TArchive; const AItems: TArchiveItems): TArchiveItems;
 { '알아서 풀기': AFolder itself when the archive has one thing at its top, else a folder of its own in it }
-function SmartFolder(AArchive: TArchive; const AFolder: string): string;
+function SmartFolder(AArchive: TArchive; const AFolder: string; AComposeNames: Boolean = False): string;
 procedure TestArchive(const AFileName: string; const APassword: string; AState: TJobState);
 
 { files and folders as they go into an archive. ABase: the folder in the archive to put them in.
-  AExcludes: masks ('*.tmp'); ARecurse False: folders without what is in them }
+  AExcludes: masks ('*.tmp') for what is in the folders, not for APaths themselves; one with '/' or '\' at its end is
+  for folders only. ARecurse False: folders without what is in them }
 function CollectSources(const APaths: TArray<string>; const ABase: string; const AExcludes: TArray<string>;
   AKeepRoot: Boolean = True; ARecurse: Boolean = True): TSourceEntries;
 function TotalSize(const ASources: TSourceEntries): Int64;
@@ -310,7 +314,7 @@ begin
   end;
 end;
 
-function SmartFolder(AArchive: TArchive; const AFolder: string): string;
+function SmartFolder(AArchive: TArchive; const AFolder: string; AComposeNames: Boolean): string;
 begin
   var Top := '';
   for var Item in AArchive.Items do
@@ -321,7 +325,12 @@ begin
     if Top = '' then
       Top := First
     else if not SameText(Top, First) then
-      Exit(UnusedPath(IncludeTrailingPathDelimiter(AFolder) + ArchiveStem(AArchive.FileName)));
+    begin
+      var Stem := ArchiveStem(AArchive.FileName);
+      if AComposeNames then
+        Stem := ComposedName(Stem);
+      Exit(UnusedPath(IncludeTrailingPathDelimiter(AFolder) + Stem));
+    end;
   end;
   Result := AFolder;
 end;
@@ -451,9 +460,11 @@ end;
 function TDiskSink.Open(AItem: TArchiveItem): TStream;
 begin
   Result := nil;
-  var Relative := AItem.Path;
-  if (FBase <> '') and StartsText(FBase, Relative) then
-    Delete(Relative, 1, Length(FBase));
+  var Relative := if FComposeNames or (AItem.GivenPath = '') then AItem.Path else AItem.GivenPath;
+  if (FBase <> '') and StartsText(FBase, AItem.Path) then
+    { the base is of a Path: a GivenPath has other letters, but the same folders }
+    for var I := 1 to FBase.CountChar('/') do
+      Delete(Relative, 1, Pos('/', Relative));
   Relative := SafeRelativePath(Relative);
   if Relative = '' then
     Exit;
@@ -671,11 +682,23 @@ type
     procedure AddTo(ATarget: TList<TSourceEntry>);
   end;
 
-function IsExcluded(const AName: string; const AExcludes: TArray<string>): Boolean;
+function IsExcluded(const AName: string; AFolder: Boolean; const AExcludes: TArray<string>): Boolean;
 begin
-  for var Mask in AExcludes do
-    if (Mask <> '') and MatchesMask(AName, Mask) then
+  for var Given in AExcludes do
+  begin
+    var Mask := Given.Trim;
+    if EndsStr('/', Mask) or EndsStr('\', Mask) then
+    begin
+      if not AFolder then
+        Continue;
+      SetLength(Mask, Length(Mask) - 1);
+    end;
+    if Mask = '' then
+      Continue;
+    { most are plain names, and there may be very many files }
+    if if Mask.IndexOfAny(['*', '?', '[']) < 0 then SameText(AName, Mask) else MatchesMask(AName, Mask) then
       Exit(True);
+  end;
   Result := False;
 end;
 
@@ -707,7 +730,8 @@ begin
   var Below := TList<TFolderNode>.Create;
   try
     repeat
-      if (Data.Name = '.') or (Data.Name = '..') or IsExcluded(Data.Name, AExcludes) then
+      if (Data.Name = '.') or (Data.Name = '..') or
+        IsExcluded(Data.Name, Data.Attr and faDirectory <> 0, AExcludes) then
         Continue;
       var Source := SourceOf(Path + '\' + Data.Name, (if ItemPath = '' then '' else ItemPath + '/') + Data.Name, Data);
       Found.Add(Source);
@@ -792,7 +816,8 @@ begin
       var Mask := (Pos('*', Path) > 0) or (Pos('?', Path) > 0);
       try
         repeat
-          if (Data.Name = '.') or (Data.Name = '..') or (Mask and IsExcluded(Data.Name, AExcludes)) then
+          if (Data.Name = '.') or (Data.Name = '..') or
+            (Mask and IsExcluded(Data.Name, Data.Attr and faDirectory <> 0, AExcludes)) then
             Continue;
           var Full := if Mask then ExtractFilePath(Path) + Data.Name else Path;
           var Folder := Data.Attr and faDirectory <> 0;

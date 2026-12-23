@@ -132,8 +132,10 @@ begin
             raise EArchiveProblem.Create('압축 파일에 없는 파일입니다: ' + string.Join(', ', Request.Paths));
         end;
         case Request.Target of
-          etNameFolder: Folder := IncludeTrailingPathDelimiter(Folder) + ArchiveStem(Archive.FileName);
-          etSmart: Folder := SmartFolder(Archive, Folder);
+          etNameFolder: Folder := IncludeTrailingPathDelimiter(Folder) +
+            (if Settings.ComposeNames then ComposedName(ArchiveStem(Archive.FileName))
+              else ArchiveStem(Archive.FileName));
+          etSmart: Folder := SmartFolder(Archive, Folder, Settings.ComposeNames);
           etFolder: ;
         end;
         if Settings.ScanBeforeExtract then
@@ -144,6 +146,7 @@ begin
         var Sink := TDiskSink.Create(Folder, Request.Base, Request.Conflict,
           if Settings.CopyZone then Archive.FileName else '', AState);
         try
+          Sink.ComposeNames := Settings.ComposeNames;
           ExtractItems(Archive, Items, Sink, AState);
         finally
           Sink.Free;
@@ -171,6 +174,7 @@ begin
       var Sink := TDiskSink.Create(Folder, ABase, caOverwrite,
         if Settings.CopyZone then AArchive.FileName else '', AState);
       try
+        Sink.ComposeNames := Settings.ComposeNames;
         ExtractItems(AArchive, ItemsUnder(AArchive, Paths), Sink, AState);
       finally
         Sink.Free;
@@ -367,7 +371,7 @@ begin
       if not Options.DeleteSources or (AState.ProblemCount > Before) then
         Exit;
       { what was left out must stay, and the folders it is in }
-      if string.Join('', Excludes) <> '' then
+      if Length(CollectSources(Paths, '', nil)) <> Length(Sources) then
       begin
         Paths := nil;
         for var Source in Sources do

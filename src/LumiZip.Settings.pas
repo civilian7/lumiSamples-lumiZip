@@ -63,13 +63,16 @@ type
     property ExtractCloseProgram: Boolean;
     { 0 ask, 1 skip, 2 overwrite, 3 rename }
     property ConflictAction: Integer = 0;
+    { names from macOS: NFD to NFC }
+    property ComposeNames: Boolean = True;
 
     { compressing }
     property Format: Integer = 0;
     property Level: Integer = 5;
     property TestAfter: Boolean;
     property DeleteSources: Boolean;
-    property Excludes: string;
+    { masks with ';' between them, as CollectSources takes them }
+    property Excludes: string = '.DS_Store;Thumbs.db';
     property ShowAdvanced: Boolean;
     property StoreCompressed: Boolean = True;
     property Utf8Names: Boolean = True;
