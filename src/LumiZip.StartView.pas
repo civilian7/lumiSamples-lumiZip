@@ -179,6 +179,7 @@ type
     FPlaces: array[0..3] of TNavItem;
     FTools: array[scRepair..scOptions] of TNavItem;
     FToolsLabel: TLabel;
+    FStudio: TLinkLabel;
     FTitle: TLabel;
     FSearch: TEdit;
     FBox: TScrollBox;
@@ -243,6 +244,9 @@ type
 const
   StartStyleNames: array[TStartStyle] of string = ('위치와 목록', '카드', '탐색기');
 
+{ to what this program was made with }
+function NewStudioLink(AOwner: TComponent): TLinkLabel;
+
 implementation
 
 {$REGION 'uses'}
@@ -274,6 +278,8 @@ const
   LineHeight = 50;
   HeadingHeight = 30;
   NavHeight = 32;
+  StudioWidth = 72;
+  StudioHeight = 22;
   Rounding = 6;
   Gap = 12;
   { a folder with more shows its newest }
@@ -290,6 +296,16 @@ var
   GSummaryState: TJobState;
 
 { as Explorer shows it: known folders have a name in the user's language }
+function NewStudioLink(AOwner: TComponent): TLinkLabel;
+begin
+  Result := TLinkLabel.Create(AOwner);
+  Result.AutoSize := False;
+  Result.Caption := 'lumiStudio';
+  Result.URL := 'https://github.com/civilian7/lumiStudio';
+  Result.Hint := Result.URL;
+  Result.ShowHint := True;
+end;
+
 function FolderText(const AFolder: string): string;
 var
   Info: TSHFileInfo;
@@ -1010,6 +1026,8 @@ begin
   FBox.ScrollBarWindowed := False;
   FBox.Style := 'border: none';
   FBox.Parent := Self;
+  FStudio := NewStudioLink(Self);
+  FStudio.Parent := Self;
   for var Command := scRepair to scOptions do
   begin
     FTools[Command] := NewItem(ToolNames[Command], ToolPress);
@@ -1248,6 +1266,8 @@ begin
     FNew.Parent := FOpen.Parent;
     for var Place in FPlaces do
       Place.Parent := Ground;
+    FStudio.Parent := Ground;
+    FStudio.Visible := True;
     for var Tool in FTools do
     begin
       Tool.Parent := Ground;
@@ -1287,7 +1307,9 @@ begin
     FTools[Command].SetBounds(Sc(Edge), Top, Inner, Sc(NavHeight));
     Inc(Top, Sc(NavHeight) + 2);
   end;
-  FTools[scOptions].SetBounds(Sc(Edge), Max(Top + Sc(8), ClientHeight - Sc(NavHeight) - Sc(10)), Inner, Sc(NavHeight));
+  Top := Max(Top + Sc(8), ClientHeight - Sc(NavHeight) - Sc(10));
+  FTools[scOptions].SetBounds(Sc(Edge), Top, Inner - Sc(StudioWidth), Sc(NavHeight));
+  FStudio.SetBounds(Sc(Edge) + Inner - Sc(StudioWidth), Top + (Sc(NavHeight) - Sc(StudioHeight)) div 2, Sc(StudioWidth), Sc(StudioHeight));
 
   var SearchWidth := EnsureRange((ClientWidth - Sc(SideWidth)) div 3, Sc(120), Sc(224));
   FTitle.Visible := True;
@@ -1335,6 +1357,9 @@ begin
   end;
   var OptionsWidth := FTools[scOptions].FitWidth;
   FTools[scOptions].SetBounds(Margin + Width + Sc(10) - OptionsWidth, Bottom, OptionsWidth, Sc(NavHeight));
+  var StudioLeft := Margin + Width + Sc(10) - OptionsWidth - Sc(StudioWidth) - Sc(8);
+  FStudio.SetBounds(StudioLeft, Bottom + (Sc(NavHeight) - Sc(StudioHeight)) div 2, Sc(StudioWidth), Sc(StudioHeight));
+  FStudio.Visible := StudioLeft >= Left;
   Bottom := Bottom - Sc(Gap);
 
   var Columns := EnsureRange((Width + Sc(Gap)) div (Sc(MinCardWidth) + Sc(Gap)), 1, 6);
@@ -1402,7 +1427,9 @@ begin
   var Height := ClientHeight - Sc(BarHeight);
   var SummaryWidth := if ClientWidth < Sc(800) then 0 else Sc(236);
   FPlaces[0].SetBounds(Sc(4), Sc(BarHeight), Sc(TreeWidth) - Sc(8), Sc(NavHeight));
-  FTree.SetBounds(Sc(4), Sc(BarHeight) + Sc(NavHeight) + Sc(4), Sc(TreeWidth) - Sc(8), Height - Sc(NavHeight) - Sc(4));
+  FTree.SetBounds(Sc(4), Sc(BarHeight) + Sc(NavHeight) + Sc(4), Sc(TreeWidth) - Sc(8),
+    Height - Sc(NavHeight) - Sc(StudioHeight) - Sc(12));
+  FStudio.SetBounds(Sc(10), ClientHeight - Sc(StudioHeight) - Sc(4), Sc(StudioWidth), Sc(StudioHeight));
   FTitle.Visible := True;
   FTitle.Style := 'font-size: 13px; font-weight: bold';
   FTitle.Caption := if FPlace = 0 then PlaceNames[0] else FolderText(FFiles.RootFolder);

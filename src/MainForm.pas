@@ -451,6 +451,7 @@ begin
   PathCrumbs.Anchors := [akLeft, akTop, akRight];
   PathCrumbs.OnItemClick := CrumbClick;
   Tree.Width := EnsureRange(Settings.TreeWidth, 80, 600);
+  StatusBar.Panels.Find('studio').Control := NewStudioLink(Self);
   FStart := TStartPage.Create(Self);
   FStart.Menu := RecentMenu;
   FCanUpdate := LauncherFile <> '';

@@ -152,6 +152,11 @@ form MainWindow: TMainWindow {
         AutoSizeToText = true
         PanelAlign = spaRight
       }
+      {
+        Name = "studio"
+        Width = 84
+        PanelAlign = spaRight
+      }
     ]
   }
   StartPanel: TPanel {
