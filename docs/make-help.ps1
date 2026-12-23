@@ -38,7 +38,7 @@ h1 { font-size: 30px } h2 { margin-top: 48px; padding-bottom: 6px; border-bottom
 a { color: var(--link) }
 img { max-width: 100%; border: 1px solid var(--line); border-radius: 6px }
 table { border-collapse: collapse; margin: 16px 0; display: block; overflow-x: auto }
-th, td { padding: 6px 12px; border: 1px solid var(--line); text-align: left } th { background: var(--soft) }
+th { white-space: nowrap } th, td { padding: 6px 12px; border: 1px solid var(--line); text-align: left } th { background: var(--soft) }
 code { padding: 2px 5px; border-radius: 4px; background: var(--soft); font: 14px Consolas, "Malgun Gothic", monospace }
 pre { padding: 12px 16px; border-radius: 6px; background: var(--soft); overflow-x: auto } pre code { padding: 0 }
 '@
