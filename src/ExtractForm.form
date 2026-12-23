@@ -34,12 +34,14 @@ form ExtractWindow: TExtractWindow {
     GroupIndex = 1
     Checked = true
     TabOrder = 2
+    OnClick = RadioClick
   }
   SelectedRadio: TRadioButton {
     Bounds = (230, 106, 310, 24)
     Caption = "선택된 파일(&S)"
     GroupIndex = 1
     TabOrder = 3
+    OnClick = RadioClick
   }
   OwnFolderCheck: TCheckBox {
     Bounds = (20, 134, 520, 24)

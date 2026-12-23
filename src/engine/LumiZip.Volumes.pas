@@ -253,6 +253,38 @@ begin
     Result := EggParts(AFileName)[0];
 end;
 
+{ how many files are in front of the last one of a ZIP, as its end says; a file beside it with such a name may be
+  anybody's. High(Integer) when it does not say }
+function ZipPartsBefore(const AMain: string): Integer;
+begin
+  Result := High(Integer);
+  var Handle := CreateFile(PChar(LongPath(AMain)), GENERIC_READ, FILE_SHARE_READ or FILE_SHARE_WRITE or
+    FILE_SHARE_DELETE, nil, OPEN_EXISTING, 0, 0);
+  if Handle = INVALID_HANDLE_VALUE then
+    Exit;
+  var Source := THandleStream.Create(Handle);
+  try
+    const EndSize = 22;
+    const EndSignature = $06054B50;
+    var Tail: TBytes;
+    SetLength(Tail, Min(Source.Size, EndSize + 65535));
+    Source.Position := Source.Size - Length(Tail);
+    if (Tail = nil) or (Source.Read(Tail[0], Length(Tail)) <> Length(Tail)) then
+      Exit;
+    for var I := Length(Tail) - EndSize downto 0 do
+      if PCardinal(@Tail[I])^ = EndSignature then
+      begin
+        var Disk := PWord(@Tail[I + 4])^;
+        if Disk <> $FFFF then
+          Result := Disk;
+        Exit;
+      end;
+  finally
+    Source.Free;
+    CloseHandle(Handle);
+  end;
+end;
+
 class function TVolumes.PartsOf(const AFileName: string): TArray<string>;
 begin
   Result := nil;
@@ -262,7 +294,8 @@ begin
   if SameText(Extension, '.zip') or SameText(Extension, '.zipx') then
   begin
     var Number := 1;
-    while FileExists(ChangeFileExt(Main, Format('.z%.2d', [Number]))) do
+    var Before := if FileExists(ChangeFileExt(Main, '.z01')) then ZipPartsBefore(Main) else 0;
+    while (Number <= Before) and FileExists(ChangeFileExt(Main, Format('.z%.2d', [Number]))) do
     begin
       Result := Result + [ChangeFileExt(Main, Format('.z%.2d', [Number]))];
       Inc(Number);

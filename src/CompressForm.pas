@@ -79,6 +79,9 @@ type
 { the archive that was made; '' when cancelled }
 function CompressFiles(const APaths: TArray<string>): string;
 
+{ False: there are files with these names, and they are to stay }
+function ConfirmReplacing(const AOptions: TCreateOptions): Boolean;
+
 { from Settings: threads, names, what is stored }
 function StandardOptions(const AFileName: string): TCreateOptions;
 
@@ -145,6 +148,17 @@ begin
   Result.StoreCompressed := Settings.StoreCompressed;
   if Settings.Threads > 0 then
     Result.Threads := Settings.Threads;
+end;
+
+function ConfirmReplacing(const AOptions: TCreateOptions): Boolean;
+begin
+  var Existing := ExistingOutput(AOptions);
+  if Existing = nil then
+    Exit(True);
+  var Names := Existing[0];
+  if Length(Existing) > 1 then
+    Names := Names + Format(' 외 %d개', [Length(Existing) - 1]);
+  Result := MessageDlg('이미 있는 파일입니다. 덮어쓰겠습니까?'#13#10 + Names, mtConfirmation, [mbYes, mbNo], 0) = mrYes;
 end;
 
 function CompressFiles(const APaths: TArray<string>): string;
@@ -396,6 +410,11 @@ end;
 
 procedure TCompressWindow.StartClick(Sender: TObject);
 begin
+  if DeleteCheck.Checked and Settings.UseRecycleBin and not CanRecycle(FPaths) and
+    (MessageDlg('휴지통이 없는 위치입니다. 압축한 뒤 원본 파일을 완전히 삭제하시겠습니까?', mtWarning, [mbYes, mbNo], 0) <> mrYes) then
+    Exit;
+  if DeleteCheck.Checked and not Settings.DeleteSources and not ConfirmRisks([rkDeleteSources]) then
+    Exit;
   Settings.Format := Ord(Kind);
   Settings.Level := Levels[LevelCombo.ItemIndex].Level;
   Settings.TestAfter := TestCheck.Checked;
@@ -418,9 +437,6 @@ begin
     var FileName := if EachCheck.Checked then SuggestedArchiveName(Group, Kind) else ExpandFileName(NameEdit.Text);
     if ExtractFileExt(FileName) = '' then
       FileName := FileName + KindInfo(Kind).Extension;
-    if FileExists(FileName) and (MessageDlg('이미 있는 파일입니다. 덮어쓰겠습니까?'#13#10 + FileName, mtConfirmation,
-      [mbYes, mbNo], 0) <> mrYes) then
-      Exit;
     var Options := StandardOptions(FileName);
     Options.Kind := Kind;
     Options.VolumeSize := VolumeSize;
@@ -428,6 +444,8 @@ begin
     Options.DeleteSources := DeleteCheck.Checked;
     if KindInfo(Kind).Password then
       Options.Password := FPassword;
+    if not ConfirmReplacing(Options) then
+      Exit;
     var Outcome := MakeArchive(Options, Group, ChosenFilter(ExcludeEdit.Text), Default(TJobOptions));
     if Outcome = joCancelled then
       Exit;

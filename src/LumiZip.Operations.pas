@@ -45,7 +45,7 @@ function MakeArchive(const AOptions: TCreateOptions; const APaths: TArray<string
   const AJob: TJobOptions): TJobOutcome;
 type
   { fills in what to change; the items are those of the archive it is given }
-  TZipEdit = reference to procedure(AArchive: TZipArchive; var AChanges: TZipChanges);
+  TZipEdit = reference to procedure(AArchive: TZipArchive; var AChanges: TZipChanges; AState: TJobState);
 
 { opens the ZIP anew, so nothing else may have it open. AAdding: new files get the password the others have }
 function EditZip(const AFileName, APassword: string; ACodePage: Integer; AAdding: Boolean; const AOptions: TZipOptions;
@@ -60,6 +60,8 @@ function RefreshZip(const AFileName: string; const APaths: TArray<string>; const
   const AFilter: TSourceFilter; AKeepRoot: Boolean; const AOptions: TZipOptions; ARemoveMissing: Boolean;
   const AJob: TJobOptions): TJobOutcome;
 
+{ asks about each file that would take the place of another one in the archive; without those that are not to }
+function AskReplacing(AArchive: TArchive; const ASources: TSourceEntries; AState: TJobState): TSourceEntries;
 { what the options say about AMasks, links and .gitignore }
 function ChosenFilter(const AMasks: string): TSourceFilter;
 { the items for paths that may be folders without an item of their own }
@@ -92,6 +94,69 @@ end;
 function ChosenFilter(const AMasks: string): TSourceFilter;
 begin
   Result := TSourceFilter.Make(AMasks, if Settings.SkipLinks then lrSkip else lrFollow, Settings.UseGitIgnore);
+end;
+
+function AskReplacing(AArchive: TArchive; const ASources: TSourceEntries; AState: TJobState): TSourceEntries;
+begin
+  Result := nil;
+  var Known := TDictionary<string, TArchiveItem>.Create;
+  var Kept := TList<TSourceEntry>.Create;
+  try
+    for var Item in AArchive.Items do
+      Known.AddOrSetValue(Item.Path.ToLower, Item);
+    for var Source in ASources do
+      if not Source.Folder then
+        Known.TryAdd(Source.ItemPath.ToLower, nil);
+    var ForAll := False;
+    var Action := caOverwrite;
+    for var Given in ASources do
+    begin
+      AState.Check;
+      var Source := Given;
+      var Item: TArchiveItem := nil;
+      if Known.TryGetValue(Source.ItemPath.ToLower, Item) and (Item <> nil) and
+        not (Source.Folder and (Item.Kind = ikFolder)) then
+      begin
+        var Extension := ExtractFileExt(Source.ItemPath);
+        var Stem := Copy(Source.ItemPath, 1, Length(Source.ItemPath) - Length(Extension));
+        var Other := '';
+        var Number := 1;
+        repeat
+          Inc(Number);
+          Other := Format('%s (%d)%s', [Stem, Number, Extension]);
+        until not Known.ContainsKey(Other.ToLower);
+        if not ForAll then
+        begin
+          var Question: TConflictQuestion;
+          Question.ExistingPath := Item.Path;
+          Question.ExistingSize := Item.Size;
+          Question.ExistingModified := Item.Modified;
+          Question.ItemPath := Source.FullPath;
+          Question.ItemSize := Source.Size;
+          Question.ItemModified := Source.Modified;
+          Question.RenamedTo := Other;
+          Question.Adding := True;
+          Action := if Assigned(AState.OnConflict) then AState.OnConflict(Question, ForAll) else caSkip;
+          AState.Check;
+        end;
+        case Action of
+          caOverwrite: ;
+          caRename:
+            begin
+              Source.ItemPath := Other;
+              Known.Add(Other.ToLower, nil);
+            end;
+        else
+          Continue;
+        end;
+      end;
+      Kept.Add(Source);
+    end;
+    Result := Kept.ToArray;
+  finally
+    Kept.Free;
+    Known.Free;
+  end;
 end;
 
 function ItemsUnder(AArchive: TArchive; const APaths: TArray<string>): TArchiveItems;
@@ -149,17 +214,29 @@ begin
           Scan(Archive, Items, AState);
 
         var Before := AState.ProblemCount;
+        { everything in the archive is on the disk now }
+        var Whole := False;
         ForceDirectories(LongPath(Folder));
         var Sink := TDiskSink.Create(Folder, Request.Base, Request.Conflict,
           if Settings.CopyZone then Archive.FileName else '', AState);
         try
           Sink.ComposeNames := Settings.ComposeNames;
           ExtractItems(Archive, Items, Sink, AState);
+          var FileCount := 0;
+          for var Item in Archive.Items do
+            if Item.Kind <> ikFolder then
+              Inc(FileCount);
+          Whole := (Sink.Lost = 0) and (Sink.Written.Count = FileCount);
         finally
           Sink.Free;
         end;
         if not Request.DeleteArchive or (AState.ProblemCount > Before) then
           Exit;
+        if not Whole then
+        begin
+          AState.AddProblem('풀지 않은 파일이 있어 압축 파일을 삭제하지 않았습니다.');
+          Exit;
+        end;
       finally
         Archive.Free;
       end;
@@ -219,7 +296,7 @@ begin
       try
         Archive.Password := Password;
         Changes.Rename := TDictionary<TArchiveItem, string>.Create;
-        AEdit(Archive, Changes);
+        AEdit(Archive, Changes, AState);
         if Adding and Archive.HasEncrypted then
         begin
           Archive.NeedPassword(AState, nil);
@@ -262,7 +339,7 @@ procedure StoreFolder(const AFolder, AArchive: string; const AFilter: TSourceFil
   ARemoveMissing: Boolean; AState: TJobState);
 begin
   AState.Title := ExtractFileName(AArchive) + ' 보관';
-  var Sources := CollectSources([AFolder], '', AFilter);
+  var Sources := CollectSources([AFolder], '', AFilter, True, True, AState);
   if not FileExists(AArchive) then
   begin
     ForceDirectories(LongPath(ExtractFileDir(AArchive)));
@@ -338,7 +415,7 @@ begin
   Result := RunJob(ExtractFileName(FileName) + ' 업데이트',
     procedure(AState: TJobState)
     begin
-      var Counts := UpdateZip(FileName, CollectSources(Paths, Base, Filter, KeepRoot), Options, RemoveMissing, AState);
+      var Counts := UpdateZip(FileName, CollectSources(Paths, Base, Filter, KeepRoot, True, AState), Options, RemoveMissing, AState);
       AState.Title := ExtractFileName(FileName) + ': ' + CountsText(Counts);
     end, AJob, var Problems);
 end;
@@ -362,6 +439,35 @@ begin
     end, AOptions, var Problems);
 end;
 
+{ what may be deleted after ASources were packed: APaths when that is all there is in them, else file by file those
+  that are still as they were. What was left out stays, what came or changed meanwhile, what is behind a link, and the
+  archive itself when it was made in one of the folders }
+function PackedOnly(const APaths: TArray<string>; const ASources: TSourceEntries; const AFilter: TSourceFilter;
+  ALeftOut: Integer): TArray<string>;
+begin
+  Result := nil;
+  var Now_ := TDictionary<string, TSourceEntry>.Create;
+  try
+    var LeftOut := 0;
+    for var Source in CollectSources(APaths, '', AFilter, True, True, LeftOut) do
+      Now_.AddOrSetValue(Source.FullPath, Source);
+    var Whole := (ALeftOut = 0) and (LeftOut = 0) and (Now_.Count = Length(ASources));
+    for var Source in ASources do
+    begin
+      var Present: TSourceEntry;
+      var Same := Now_.TryGetValue(Source.FullPath, Present) and (Present.Folder = Source.Folder) and
+        (Source.Folder or (Present.Size = Source.Size) and (Present.UnixTime = Source.UnixTime));
+      Whole := Whole and Same;
+      if Same and not Source.Folder and not Source.ThroughLink then
+        Result := Result + [Source.FullPath];
+    end;
+    if Whole then
+      Result := APaths;
+  finally
+    Now_.Free;
+  end;
+end;
+
 function MakeArchive(const AOptions: TCreateOptions; const APaths: TArray<string>; const AFilter: TSourceFilter;
   const AJob: TJobOptions): TJobOutcome;
 begin
@@ -372,20 +478,12 @@ begin
     procedure(AState: TJobState)
     begin
       var Before := AState.ProblemCount;
-      var Sources := CollectSources(Paths, '', Filter, True, True, var LeftOut);
+      var Sources := CollectSources(Paths, '', Filter, True, True, var LeftOut, AState);
       CreateArchive(Options, Sources, AState);
       { a file that could not be read is not in the archive: nothing is deleted then }
       if not Options.DeleteSources or (AState.ProblemCount > Before) then
         Exit;
-      { what was left out must stay, and the folders it is in }
-      if LeftOut > 0 then
-      begin
-        Paths := nil;
-        for var Source in Sources do
-          if not Source.Folder and not Source.ThroughLink then
-            Paths := Paths + [Source.FullPath];
-      end;
-      RemoveFiles(Paths, Settings.UseRecycleBin);
+      RemoveFiles(PackedOnly(Paths, Sources, Filter, LeftOut), Settings.UseRecycleBin);
     end, AJob, var Problems);
 end;
 

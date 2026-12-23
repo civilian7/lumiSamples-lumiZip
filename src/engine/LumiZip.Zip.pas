@@ -1724,6 +1724,7 @@ begin
       if not AArchive.CanModify then
         raise EArchiveProblem.Create('이 압축 파일은 수정할 수 없습니다. 분할되지 않은 ZIP 파일만 수정할 수 있습니다.');
       var Gone := TDictionary<TArchiveItem, Boolean>.Create;
+      var Replaced := TDictionary<TArchiveItem, Boolean>.Create;
       try
         for var Item in AChanges.Delete do
           Gone.AddOrSetValue(Item, True);
@@ -1733,8 +1734,8 @@ begin
           for var Source in AChanges.Add do
             Added.AddOrSetValue(Source.ItemPath.ToLower, True);
           for var Item in AArchive.Items do
-            if Added.ContainsKey(Item.Path.ToLower) then
-              Gone.AddOrSetValue(Item, True);
+            if Added.ContainsKey(Item.Path.ToLower) and Gone.TryAdd(Item, True) then
+              Replaced.Add(Item, True);
         finally
           Added.Free;
         end;
@@ -1760,9 +1761,21 @@ begin
           Writer.CopyItem(AArchive.Stream, TZipItem(Item), NewPath, AState);
         end;
         Writer.AddFiles(AChanges.Add, AState);
+        { a file that could not be read leaves what the archive has of it }
+        var Written := TDictionary<string, Boolean>.Create;
+        try
+          for var Path in Writer.WrittenPaths do
+            Written.AddOrSetValue(Path.ToLower, True);
+          for var Item in AArchive.Items do
+            if Replaced.ContainsKey(Item) and not Written.ContainsKey(Item.Path.ToLower) then
+              Writer.CopyItem(AArchive.Stream, TZipItem(Item), '', AState);
+        finally
+          Written.Free;
+        end;
         Writer.Comment := if AChanges.SetComment then AChanges.Comment else AArchive.Comment;
         Writer.Finish;
       finally
+        Replaced.Free;
         Gone.Free;
       end;
       Output.Finish;
@@ -1808,6 +1821,10 @@ end;
 function RepairZip(const ADamaged, ARepaired: string; AState: TJobState): Integer;
 begin
   Result := 0;
+  if MatchText(ExpandFileName(ARepaired), TVolumes.PartsOf(ExpandFileName(ADamaged))) then
+    raise EArchiveProblem.Create('복구된 파일은 다른 이름으로 저장해야 합니다.');
+  { what has the name now stays when nothing can be repaired }
+  var Temporary := ARepaired + '.lumizip.tmp';
   var Source := TVolumeReader.Create(ADamaged);
   var Output: TVolumeWriter := nil;
   var Writer: TZipWriter := nil;
@@ -1816,7 +1833,7 @@ begin
   var Item: TZipItem := nil;
   try
     try
-      Output := TVolumeWriter.Create(ARepaired, 0, vsZip);
+      Output := TVolumeWriter.Create(Temporary, 0, vsZip);
       Writer := TZipWriter.Create(Output, TZipOptions.Standard);
       AState.Start(Source.Size);
       var Seen: Int64 := 0;
@@ -1902,6 +1919,12 @@ begin
     Writer.Free;
     Output.Free;
     Source.Free;
+  end;
+  if not MoveFileEx(PChar(LongPath(Temporary)), PChar(LongPath(ARepaired)), MOVEFILE_REPLACE_EXISTING) then
+  begin
+    var Reason := SysErrorMessage(GetLastError);
+    System.SysUtils.DeleteFile(LongPath(Temporary));
+    raise EArchiveProblem.Create('파일을 만들 수 없습니다: ' + ARepaired + ' ' + Reason);
   end;
 end;
 

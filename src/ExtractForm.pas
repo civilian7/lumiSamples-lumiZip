@@ -37,6 +37,7 @@ type
     CancelButton: TButton;
     procedure WindowShow(Sender: TObject);
     procedure BrowseClick(Sender: TObject);
+    procedure RadioClick(Sender: TObject);
     procedure OkClick(Sender: TObject);
   private
     FRequest: TExtractRequest;
@@ -53,7 +54,9 @@ uses
   System.Math,
   Vcl.Dialogs,
   Vcl.SelectDirectory,
+  System.UITypes,
   LumiZip.Types,
+  LumiZip.Engine,
   LumiZip.Settings,
   LumiZip.Shell,
   ProgressForm;
@@ -91,6 +94,13 @@ begin
   OpenCheck.Checked := Settings.ExtractOpenFolder;
   DeleteCheck.Checked := Settings.ExtractDeleteArchive;
   CloseCheck.Checked := Settings.ExtractCloseProgram;
+  RadioClick(nil);
+end;
+
+procedure TExtractWindow.RadioClick(Sender: TObject);
+begin
+  { the archive has more than was chosen }
+  DeleteCheck.Enabled := AllRadio.Checked;
 end;
 
 procedure TExtractWindow.BrowseClick(Sender: TObject);
@@ -106,6 +116,17 @@ begin
     MessageDlg('대상 폴더를 입력하세요.', mtWarning, [mbOK], 0);
     Exit;
   end;
+  var DeleteArchive := DeleteCheck.Checked and AllRadio.Checked;
+  if DeleteArchive and Settings.UseRecycleBin and not CanRecycle([FRequest.ArchiveName]) and
+    (MessageDlg('휴지통이 없는 위치입니다. 압축을 푼 뒤 압축 파일을 완전히 삭제하시겠습니까?', mtWarning, [mbYes, mbNo], 0) <> mrYes) then
+    Exit;
+  var Risks: TRisks := [];
+  if DeleteCheck.Checked and not Settings.ExtractDeleteArchive then
+    Include(Risks, rkDeleteArchive);
+  if (ConflictCombo.ItemIndex = Ord(caOverwrite)) and (Settings.ConflictAction <> Ord(caOverwrite)) then
+    Include(Risks, rkOverwrite);
+  if not ConfirmRisks(Risks) then
+    Exit;
   Settings.ExtractToOwnFolder := OwnFolderCheck.Checked;
   Settings.ConflictAction := ConflictCombo.ItemIndex;
   Settings.ExtractOpenFolder := OpenCheck.Checked;
@@ -117,7 +138,7 @@ begin
   FRequest.Folder := ExpandFileName(FolderEdit.Text);
   FRequest.Target := if OwnFolderCheck.Checked then etNameFolder else etFolder;
   FRequest.Conflict := TConflictAction(ConflictCombo.ItemIndex);
-  FRequest.DeleteArchive := DeleteCheck.Checked;
+  FRequest.DeleteArchive := DeleteArchive;
   if AllRadio.Checked then
   begin
     FRequest.Paths := nil;

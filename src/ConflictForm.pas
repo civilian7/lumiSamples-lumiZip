@@ -58,6 +58,8 @@ begin
   try
     Window.ExistingPath.Caption := AQuestion.ExistingPath;
     Window.ExistingInfo.Caption := InfoText(AQuestion.ExistingSize, AQuestion.ExistingModified);
+    if AQuestion.Adding then
+      Window.NewTitle.Caption := '추가할 파일';
     Window.NewPath.Caption := AQuestion.ItemPath;
     Window.NewInfo.Caption := InfoText(AQuestion.ItemSize, AQuestion.ItemModified);
     Window.RenameButton.Hint := ExtractFileName(AQuestion.RenamedTo);

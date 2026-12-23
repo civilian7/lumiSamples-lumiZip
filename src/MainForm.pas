@@ -37,7 +37,8 @@ uses
   LumiZip.Operations,
   LumiZip.Preview,
   LumiZip.FileViews,
-  LumiZip.StartView;
+  LumiZip.StartView,
+  ProgressForm;
 {$ENDREGION}
 
 type
@@ -190,6 +191,7 @@ type
     procedure WindowCreate(Sender: TObject);
     procedure WindowClose(Sender: TObject);
     procedure WindowActivate(Sender: TObject);
+    procedure WindowCloseQuery(Sender: TObject; var CanClose: Boolean);
     procedure WindowDropFiles(Sender: TObject; const AFiles: TArray<string>; X, Y: Single);
     procedure ActionsUpdate(Action: TBasicAction; var Handled: Boolean);
     procedure MoreClick(Sender: TObject);
@@ -295,7 +297,10 @@ type
     { of the items of ABase that were selected; '' while finding }
     function SelectionBase: string;
     procedure OpenRow(ARow: TRow);
-    procedure Edit(AAdding: Boolean; const AEdit: TZipEdit);
+    function Edit(AAdding: Boolean; const AEdit: TZipEdit): TJobOutcome;
+    function AskBack(ALeaving: Boolean): Boolean;
+    function PutBack(const AOpened: TOpenedFile): Boolean;
+    function SaveElsewhere(const AFileName: string): Boolean;
     procedure AddPaths(const APaths: TArray<string>);
     procedure ExtractTo(ATarget: TExtractTarget);
     procedure DeleteWholeArchive(ARecycle: Boolean);
@@ -332,7 +337,6 @@ uses
   LumiZip.Settings,
   LumiZip.Shell,
   LumiZip.StylePopup,
-  ProgressForm,
   CompressForm,
   ViewerForm,
   ExtractForm,
@@ -672,6 +676,8 @@ end;
 
 procedure TMainWindow.OpenFile(const AFileName: string);
 begin
+  if not AskBack(True) then
+    Exit;
   FCodePage := 0;
   if LoadArchive(ExpandFileName(AFileName), '', '') then
   begin
@@ -835,6 +841,8 @@ end;
 
 procedure TMainWindow.CloseArchiveExecute(Sender: TObject);
 begin
+  if not AskBack(True) then
+    Exit;
   CloseArchive;
   ApplyView;
 end;
@@ -1394,17 +1402,17 @@ begin
   var Path := ARow.Path;
   if not ExtractForUse(FArchive, [Path], ParentOf(Path), var Files) or (Files = nil) then
     Exit;
-  if IsArchiveName(Files[0]) and not EndsText('.exe', Files[0]) then
-  begin
-    StartProgram('open', '"' + Files[0] + '"');
-    Exit;
-  end;
   var Opened: TOpenedFile;
   Opened.DiskPath := Files[0];
   Opened.ItemPath := Path;
   FileAge(Files[0], Opened.Age);
   FOpened.Add(Opened);
-  OpenWithShell(Files[0]);
+  NoteOpened(Files[0]);
+  { this program shows an archive in an archive, and may change it }
+  if IsArchiveName(Files[0]) and not EndsText('.exe', Files[0]) then
+    StartProgram('open', '"' + Files[0] + '"')
+  else
+    OpenWithShell(Files[0]);
 end;
 
 procedure TMainWindow.ListDblClick(ASender: TObject; AIndex: Integer);
@@ -1566,6 +1574,8 @@ end;
 
 procedure TMainWindow.SaveAsExecute(Sender: TObject);
 begin
+  if not AskBack(True) then
+    Exit;
   var Parts := TVolumes.PartsOf(FArchive.FileName);
   if Length(Parts) > 1 then
   begin
@@ -1589,12 +1599,13 @@ end;
 procedure TMainWindow.DeleteWholeArchive(ARecycle: Boolean);
 begin
   var Parts := TVolumes.PartsOf(FArchive.FileName);
-  if not Confirm(ExtractFileName(FArchive.FileName) + (if ARecycle then ' 파일을 삭제하시겠습니까?'
+  var Recycle := ARecycle and CanRecycle(Parts);
+  if not Confirm(ExtractFileName(FArchive.FileName) + (if Recycle then ' 파일을 삭제하시겠습니까?'
     else ' 파일을 완전히 삭제하시겠습니까? 되돌릴 수 없습니다.')) then
     Exit;
   CloseArchive;
   ApplyView;
-  RemoveFiles(Parts, ARecycle);
+  RemoveFiles(Parts, Recycle);
 end;
 
 procedure TMainWindow.DeleteArchiveExecute(Sender: TObject);
@@ -1614,7 +1625,7 @@ end;
 
 { ---- changing the archive ---- }
 
-procedure TMainWindow.Edit(AAdding: Boolean; const AEdit: TZipEdit);
+function TMainWindow.Edit(AAdding: Boolean; const AEdit: TZipEdit): TJobOutcome;
 begin
   var Name := FArchive.FileName;
   var Password := FArchive.Password;
@@ -1625,7 +1636,7 @@ begin
   { the file is replaced, so it must not be open }
   List.Items.Clear;
   FreeAndNil(FArchive);
-  EditZip(Name, Password, FCodePage, AAdding, Options, AEdit, Default(TJobOptions));
+  Result := EditZip(Name, Password, FCodePage, AAdding, Options, AEdit, Default(TJobOptions));
   Reload(Name, Password);
 end;
 
@@ -1634,9 +1645,10 @@ begin
   var Paths := APaths;
   var Base := FFolder;
   Edit(True,
-    procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
+    procedure(AArchive: TZipArchive; var AChanges: TZipChanges; AState: TJobState)
     begin
-      AChanges.Add := CollectSources(Paths, Base, ChosenFilter(Settings.Excludes));
+      AChanges.Add := AskReplacing(AArchive,
+        CollectSources(Paths, Base, ChosenFilter(Settings.Excludes), True, True, AState), AState);
     end);
 end;
 
@@ -1673,7 +1685,7 @@ begin
     else Format('선택한 %d개 항목을 압축 파일에서 삭제하시겠습니까?', [Length(Paths)])) then
     Exit;
   Edit(False,
-    procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
+    procedure(AArchive: TZipArchive; var AChanges: TZipChanges; AState: TJobState)
     begin
       AChanges.Delete := ItemsUnder(AArchive, Paths);
     end);
@@ -1704,7 +1716,7 @@ begin
         Exit;
       end;
   Edit(False,
-    procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
+    procedure(AArchive: TZipArchive; var AChanges: TZipChanges; AState: TJobState)
     begin
       for var Item in ItemsUnder(AArchive, [OldPath]) do
         AChanges.Rename.Add(Item, NewPath + Copy(Item.Path, Length(OldPath) + 1));
@@ -1717,11 +1729,81 @@ begin
   if not EditComment(Text) then
     Exit;
   Edit(False,
-    procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
+    procedure(AArchive: TZipArchive; var AChanges: TZipChanges; AState: TJobState)
     begin
       AChanges.SetComment := True;
       AChanges.Comment := Text;
     end);
+end;
+
+{ files that were opened from the archive and have changed. ALeaving: the archive is about to be closed, this is the
+  last time to ask. False: it is to stay open }
+function TMainWindow.AskBack(ALeaving: Boolean): Boolean;
+begin
+  Result := True;
+  if FAskingBack or FDragging or (FArchive = nil) then
+    Exit;
+  FAskingBack := True;
+  try
+    var Index := 0;
+    while (FArchive <> nil) and (Index < FOpened.Count) do
+    begin
+      var Opened := FOpened[Index];
+      Inc(Index);
+      var Age: TDateTime;
+      if not FileAge(Opened.DiskPath, Age) or (Age = Opened.Age) then
+        Continue;
+      var Name := ExtractFileName(Opened.DiskPath);
+      var CanModify := FArchive.CanModify;
+      var Buttons: TMsgDlgButtons := [mbYes, mbNo];
+      if ALeaving then
+        Include(Buttons, mbCancel);
+      var Answer := MessageDlg(Name + (if CanModify then ' 파일이 수정되었습니다. 압축 파일에 반영하시겠습니까?'
+        else ' 파일이 수정되었습니다. 이 압축 파일은 수정할 수 없습니다. 다른 곳에 저장하시겠습니까?'),
+        mtConfirmation, Buttons, 0);
+      if (Answer <> mrYes) and (Answer <> mrNo) then
+        Exit(not ALeaving);
+      var Done := Answer = mrNo;
+      if not Done then
+        Done := if CanModify then PutBack(Opened) else SaveElsewhere(Opened.DiskPath);
+      { asked again at the next time }
+      if not Done then
+        Exit(not ALeaving);
+      NoteOpened(Opened.DiskPath);
+      for var I := 0 to FOpened.Count - 1 do
+        if FOpened[I].DiskPath = Opened.DiskPath then
+        begin
+          Opened.Age := Age;
+          FOpened[I] := Opened;
+        end;
+    end;
+  finally
+    FAskingBack := False;
+  end;
+end;
+
+function TMainWindow.PutBack(const AOpened: TOpenedFile): Boolean;
+begin
+  var Opened := AOpened;
+  Result := Edit(True,
+    procedure(AArchive: TZipArchive; var AChanges: TZipChanges; AState: TJobState)
+    begin
+      AChanges.Add := CollectSources([Opened.DiskPath], ParentOf(Opened.ItemPath), TSourceFilter.Make(''));
+    end) = joDone;
+end;
+
+function TMainWindow.SaveElsewhere(const AFileName: string): Boolean;
+begin
+  var Dialog := TSaveDialog.Create(Self);
+  try
+    Dialog.FileName := ExtractFileName(AFileName);
+    Dialog.Options := Dialog.Options + [ofOverwritePrompt];
+    Result := Dialog.Execute;
+    if Result then
+      TFile.Copy(AFileName, Dialog.FileName, True);
+  finally
+    Dialog.Free;
+  end;
 end;
 
 { back from the program a file was opened in }
@@ -1730,31 +1812,12 @@ begin
   { an archive may have been downloaded meanwhile }
   if (FStart <> nil) and (FArchive = nil) then
     FStart.Refresh;
-  if FAskingBack or FDragging or (FArchive = nil) or not FArchive.CanModify then
-    Exit;
-  FAskingBack := True;
-  try
-    for var I := FOpened.Count - 1 downto 0 do
-    begin
-      var Opened := FOpened[I];
-      var Age: TDateTime;
-      if not FileAge(Opened.DiskPath, Age) or (Age = Opened.Age) then
-        Continue;
-      Opened.Age := Age;
-      FOpened[I] := Opened;
-      if not Confirm(ExtractFileName(Opened.DiskPath) + ' 파일이 수정되었습니다. 압축 파일에 반영하시겠습니까?') then
-        Continue;
-      Edit(True,
-        procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
-        begin
-          AChanges.Add := CollectSources([Opened.DiskPath], ParentOf(Opened.ItemPath), TSourceFilter.Make(''));
-        end);
-      { the archive was loaded again: the rest at the next time }
-      Break;
-    end;
-  finally
-    FAskingBack := False;
-  end;
+  AskBack(False);
+end;
+
+procedure TMainWindow.WindowCloseQuery(Sender: TObject; var CanClose: Boolean);
+begin
+  CanClose := AskBack(True);
 end;
 
 { ---- clipboard and finding ---- }

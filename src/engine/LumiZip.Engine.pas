@@ -61,6 +61,8 @@ type
   private type
     TOpened = class
       Path: string;
+      { the file it takes the place of once it is whole; '': none }
+      Target: string;
     end;
   private
     FFolder: string;
@@ -76,6 +78,7 @@ type
     { files made here, upper case: two items may have one name }
     FClaimed: THashSet<string>;
     FComposeNames: Boolean;
+    FLost: Integer;
     function MakeFolder(const APath: string): Boolean;
     function Taken(const APath: string; AFolderIsNew: Boolean): Boolean;
     function FreeName(const APath: string): string;
@@ -91,6 +94,8 @@ type
     property Written: TStringList read FWritten;
     { TArchiveItem.Path (True) or GivenPath }
     property ComposeNames: Boolean read FComposeNames write FComposeNames;
+    { files that are not there though nothing went wrong: skipped, or written over by another of the archive }
+    property Lost: Integer read FLost;
   end;
 
   { reads everything, keeps nothing }
@@ -140,19 +145,23 @@ procedure TestArchive(const AFileName: string; const APassword: string; AState: 
 
 { files and folders as they go into an archive. ABase: the folder in the archive to put them in.
   AFilter is for what is in the folders, not for APaths themselves (but see ChosenPaths).
-  ARecurse False: folders without what is in them }
+  ARecurse False: folders without what is in them. AState hears of folders that cannot be read }
 function CollectSources(const APaths: TArray<string>; const ABase: string; const AFilter: TSourceFilter;
-  AKeepRoot: Boolean = True; ARecurse: Boolean = True): TSourceEntries; overload;
+  AKeepRoot: Boolean = True; ARecurse: Boolean = True; AState: TJobState = nil): TSourceEntries; overload;
 { ALeftOut: how many files and folders the filter took, a folder with all in it as one }
 function CollectSources(const APaths: TArray<string>; const ABase: string; const AFilter: TSourceFilter;
-  AKeepRoot: Boolean; ARecurse: Boolean; out ALeftOut: Integer): TSourceEntries; overload;
+  AKeepRoot: Boolean; ARecurse: Boolean; out ALeftOut: Integer; AState: TJobState = nil): TSourceEntries; overload;
 { links among several chosen files are left out too: who takes everything in a folder does not mean what is behind
   them. A link alone is meant }
 function ChosenPaths(const APaths: TArray<string>; const AFilter: TSourceFilter): TArray<string>;
 function TotalSize(const ASources: TSourceEntries): Int64;
+{ files that CreateArchive would replace }
+function ExistingOutput(const AOptions: TCreateOptions): TArray<string>;
 procedure CreateArchive(const AOptions: TCreateOptions; const ASources: TSourceEntries; AState: TJobState);
 { to the recycle bin, or for good }
 procedure RemoveFiles(const APaths: TArray<string>; ARecycle: Boolean);
+{ False: network and removable drives have no recycle bin }
+function CanRecycle(const APaths: TArray<string>): Boolean;
 
 type
   TChecksum = record
@@ -488,8 +497,12 @@ begin
       Delete(Relative, 1, Pos('/', Relative));
   Relative := SafeRelativePath(Relative);
   if Relative = '' then
+  begin
+    AtomicIncrement(FLost);
     Exit;
+  end;
   var Target := FFolder + '\' + Relative;
+  var Written := Target;
 
   { the names are given out one at a time, the files are made side by side: making one takes the longest }
   FLock.Enter;
@@ -513,6 +526,7 @@ begin
         Question.ItemSize := AItem.Size;
         Question.ItemModified := AItem.Modified;
         Question.RenamedTo := FreeName(Target);
+        Question.Adding := False;
         var ForAll := False;
         Action := if Assigned(FState.OnConflict) then FState.OnConflict(Question, ForAll) else caSkip;
         if ForAll then
@@ -520,9 +534,21 @@ begin
         FState.Check;
       end;
       case Action of
-        caRename: Target := FreeName(Target);
-        caOverwrite: SetFileAttributes(PChar(LongPath(Target)), FILE_ATTRIBUTE_NORMAL);
+        caRename:
+          begin
+            Target := FreeName(Target);
+            Written := Target;
+          end;
+        caOverwrite:
+          begin
+            if FClaimed.Contains(Target.ToUpper) then
+              AtomicIncrement(FLost);
+            { what is there stays until the new one is whole }
+            Written := FreeName(Target + '.lumizip.tmp');
+            FClaimed.Add(Written.ToUpper);
+          end;
       else
+        AtomicIncrement(FLost);
         Exit;
       end;
     end;
@@ -531,11 +557,12 @@ begin
     FLock.Leave;
   end;
 
-  Result := TFileStream.Create(LongPath(Target), fmCreate);
+  Result := TFileStream.Create(LongPath(Written), fmCreate);
   FLock.Enter;
   try
     var Opened := TOpened.Create;
-    Opened.Path := Target;
+    Opened.Path := Written;
+    Opened.Target := if Written = Target then '' else Target;
     FOpened.Add(Result, Opened);
   finally
     FLock.Leave;
@@ -545,12 +572,12 @@ end;
 procedure TDiskSink.Close(AItem: TArchiveItem; AStream: TStream; AComplete: Boolean);
 begin
   var Path: string;
+  var Target: string;
   FLock.Enter;
   try
     Path := FOpened[AStream].Path;
+    Target := FOpened[AStream].Target;
     FOpened.Remove(AStream);
-    if AComplete then
-      FWritten.Add(Path);
   finally
     FLock.Leave;
   end;
@@ -566,6 +593,27 @@ begin
   begin
     System.SysUtils.DeleteFile(LongPath(Path));
     Exit;
+  end;
+  if Target <> '' then
+  begin
+    var Before := GetFileAttributes(PChar(LongPath(Target)));
+    if (Before <> INVALID_FILE_ATTRIBUTES) and (Before and FILE_ATTRIBUTE_READONLY <> 0) then
+      SetFileAttributes(PChar(LongPath(Target)), Before and not FILE_ATTRIBUTE_READONLY);
+    if not MoveFileEx(PChar(LongPath(Path)), PChar(LongPath(Target)), MOVEFILE_REPLACE_EXISTING) then
+    begin
+      FState.AddProblem(AItem.Path + ': 파일을 덮어쓸 수 없습니다. ' + SysErrorMessage(GetLastError));
+      System.SysUtils.DeleteFile(LongPath(Path));
+      if (Before <> INVALID_FILE_ATTRIBUTES) and (Before and FILE_ATTRIBUTE_READONLY <> 0) then
+        SetFileAttributes(PChar(LongPath(Target)), Before);
+      Exit;
+    end;
+    Path := Target;
+  end;
+  FLock.Enter;
+  try
+    FWritten.Add(Path);
+  finally
+    FLock.Leave;
   end;
 
   if FZone <> nil then
@@ -715,7 +763,7 @@ type
     LeftOut: Integer;
     destructor Destroy; override;
     function LeadsBack(const AReal: string): Boolean;
-    procedure Read(const AFilter: TSourceFilter);
+    procedure Read(const AFilter: TSourceFilter; AState: TJobState);
     procedure AddTo(ATarget: TList<TSourceEntry>; var ALeftOut: Integer);
   end;
 
@@ -829,12 +877,18 @@ begin
   Result := False;
 end;
 
-procedure TFolderNode.Read(const AFilter: TSourceFilter);
+procedure TFolderNode.Read(const AFilter: TSourceFilter; AState: TJobState);
 var
   Data: TSearchRec;
 begin
-  if FindFirst(LongPath(Path + '\*'), faAnyFile, Data) <> 0 then
+  var Reason := FindFirst(LongPath(Path + '\*'), faAnyFile, Data);
+  if Reason <> 0 then
+  begin
+    { an empty drive says so }
+    if (AState <> nil) and (Reason <> ERROR_FILE_NOT_FOUND) then
+      AState.AddProblem(Path + ': 폴더를 읽을 수 없습니다. ' + SysErrorMessage(Reason));
     Exit;
+  end;
   if AFilter.GitIgnore then
   begin
     { a repository in another one has nothing to do with its rules }
@@ -948,13 +1002,13 @@ begin
 end;
 
 function CollectSources(const APaths: TArray<string>; const ABase: string; const AFilter: TSourceFilter;
-  AKeepRoot: Boolean; ARecurse: Boolean): TSourceEntries;
+  AKeepRoot: Boolean; ARecurse: Boolean; AState: TJobState): TSourceEntries;
 begin
-  Result := CollectSources(APaths, ABase, AFilter, AKeepRoot, ARecurse, var LeftOut);
+  Result := CollectSources(APaths, ABase, AFilter, AKeepRoot, ARecurse, var LeftOut, AState);
 end;
 
 function CollectSources(const APaths: TArray<string>; const ABase: string; const AFilter: TSourceFilter;
-  AKeepRoot: Boolean; ARecurse: Boolean; out ALeftOut: Integer): TSourceEntries;
+  AKeepRoot: Boolean; ARecurse: Boolean; out ALeftOut: Integer; AState: TJobState): TSourceEntries;
 var
   Found: TList<TSourceEntry>;
   IgnoreFiles: TObjectList<TIgnoreFile>;
@@ -964,6 +1018,7 @@ var
   procedure Walk(const AFolder, AItemPath: string; ALink: Boolean);
   begin
     var Filter := AFilter;
+    var State := AState;
     var Root := TFolderNode.Create;
     try
       Root.Path := AFolder;
@@ -980,7 +1035,7 @@ var
         ForEachIndex(Length(Nodes), FolderThreads,
           procedure(APlace: Integer)
           begin
-            Nodes[APlace].Read(Filter);
+            Nodes[APlace].Read(Filter, State);
           end);
         var Below := TList<TFolderNode>.Create;
         try
@@ -1097,6 +1152,48 @@ begin
   WriteNative(AOutput, Format, Filter, AOptions.Level, AOptions.Threads, ASources, AState);
 end;
 
+function ExistingOutput(const AOptions: TCreateOptions): TArray<string>;
+begin
+  Result := nil;
+  if (AOptions.VolumeSize > 0) and not (AOptions.Kind in [akZip, akZipZstd]) then
+  begin
+    while FileExists(AOptions.FileName + Format('.%.3d', [Length(Result) + 1])) do
+      Result := Result + [AOptions.FileName + Format('.%.3d', [Length(Result) + 1])];
+    Exit;
+  end;
+  if AOptions.VolumeSize > 0 then
+    while FileExists(ChangeFileExt(AOptions.FileName, Format('.z%.2d', [Length(Result) + 1]))) do
+      Result := Result + [ChangeFileExt(AOptions.FileName, Format('.z%.2d', [Length(Result) + 1]))];
+  if FileExists(AOptions.FileName) then
+    Result := Result + [AOptions.FileName];
+end;
+
+{ the finished files get their names; what is there is replaced only now }
+procedure PlaceOutput(const AOptions: TCreateOptions; const AWritten: TArray<string>);
+begin
+  var Before := ExistingOutput(AOptions);
+  var Split := AOptions.VolumeSize > 0;
+  var AsZip := AOptions.Kind in [akZip, akZipZstd];
+  for var I := 0 to High(AWritten) do
+  begin
+    var Name := AOptions.FileName;
+    if Split and not AsZip then
+      Name := Name + ExtractFileExt(AWritten[I])
+    else if Split and (I < High(AWritten)) then
+      Name := ChangeFileExt(Name, ExtractFileExt(AWritten[I]));
+    if MoveFileEx(PChar(LongPath(AWritten[I])), PChar(LongPath(Name)), MOVEFILE_REPLACE_EXISTING) then
+      Continue;
+    var Reason := SysErrorMessage(GetLastError);
+    for var K := I to High(AWritten) do
+      System.SysUtils.DeleteFile(LongPath(AWritten[K]));
+    raise EArchiveProblem.Create('파일을 만들 수 없습니다: ' + Name + ' ' + Reason);
+  end;
+  { parts of the larger one that was there would be read as part of this. A ZIP says how many it has }
+  if Split and not AsZip then
+    for var I := Length(AWritten) to High(Before) do
+      System.SysUtils.DeleteFile(LongPath(Before[I]));
+end;
+
 procedure CreateArchive(const AOptions: TCreateOptions; const ASources: TSourceEntries; AState: TJobState);
 begin
   if ASources = nil then
@@ -1105,14 +1202,18 @@ begin
     raise EArchiveProblem.Create('분할 압축 크기는 64KB 이상이어야 합니다.');
   if (AOptions.VolumeSize > 0) and (AOptions.Kind = akExe) then
     raise EArchiveProblem.Create('EXE 형식은 분할할 수 없습니다.');
+  var Replaced := ExistingOutput(AOptions);
   for var Source in ASources do
-    if SameText(Source.FullPath, AOptions.FileName) then
+    if SameText(Source.FullPath, AOptions.FileName) or MatchText(Source.FullPath, Replaced) then
       raise EArchiveProblem.Create('만들 압축 파일이 압축할 파일 목록에 들어 있습니다: ' + Source.FullPath);
 
   AState.Start(TotalSize(ASources));
   { written under another name first: what was there stays until the new one is whole }
   var Split := AOptions.VolumeSize > 0;
-  var WritePath := if Split then AOptions.FileName else AOptions.FileName + '.lumizip.tmp';
+  var WritePath := AOptions.FileName + '.lumizip.tmp';
+  { the parts of a ZIP have their numbers in place of the extension }
+  if Split and (AOptions.Kind in [akZip, akZipZstd]) then
+    WritePath := WritePath + '.zip';
   var Output := TVolumeWriter.Create(WritePath, AOptions.VolumeSize,
     if AOptions.Kind in [akZip, akZipZstd] then vsZip else vsNumbered);
   try
@@ -1123,13 +1224,7 @@ begin
       Output.Discard;
       raise;
     end;
-    if not Split and not MoveFileEx(PChar(LongPath(WritePath)), PChar(LongPath(AOptions.FileName)),
-      MOVEFILE_REPLACE_EXISTING) then
-    begin
-      var Reason := SysErrorMessage(GetLastError);
-      System.SysUtils.DeleteFile(LongPath(WritePath));
-      raise EArchiveProblem.Create('파일을 만들 수 없습니다: ' + AOptions.FileName + ' ' + Reason);
-    end;
+    PlaceOutput(AOptions, Output.Created.ToStringArray);
   finally
     Output.Free;
   end;
@@ -1159,10 +1254,23 @@ begin
   Operation.wFunc := FO_DELETE;
   Operation.pFrom := PChar(Names);
   Operation.fFlags := FOF_NOCONFIRMATION or FOF_SILENT or FOF_NOERRORUI;
+  { Windows asks before it deletes for good what the recycle bin cannot take }
   if ARecycle then
-    Operation.fFlags := Operation.fFlags or FOF_ALLOWUNDO;
+    Operation.fFlags := FOF_NOCONFIRMATION or FOF_SILENT or FOF_ALLOWUNDO or FOF_WANTNUKEWARNING;
   if (SHFileOperation(Operation) <> 0) or Operation.fAnyOperationsAborted then
     raise EArchiveProblem.Create('삭제하지 못한 파일이 있습니다.');
+end;
+
+function CanRecycle(const APaths: TArray<string>): Boolean;
+begin
+  for var Path in APaths do
+  begin
+    var Full := ExpandFileName(Path);
+    if Full.StartsWith('\\') or
+      (GetDriveType(PChar(IncludeTrailingPathDelimiter(ExtractFileDrive(Full)))) <> DRIVE_FIXED) then
+      Exit(False);
+  end;
+  Result := True;
 end;
 
 function Checksums(const AFileName: string; AState: TJobState): TArray<TChecksum>;

@@ -564,6 +564,108 @@ def update_slack(d):
         assert z.testzip() is None and z.read('s/a.jpg') == (s / 'a.jpg').read_bytes()
 
 
+def lock(path):
+    k = ctypes.WinDLL('kernel32')
+    k.CreateFileW.restype = ctypes.c_void_p
+    h = k.CreateFileW(str(path), 0x80000000, 0, None, 3, 0, None)
+    return lambda: k.CloseHandle(ctypes.c_void_p(h))
+
+
+@test
+def damaged_overwrite(d):
+    """what is on the disk stays when what should replace it is damaged"""
+    a = d / 'a.zip'
+    with zipfile.ZipFile(a, 'w') as z:
+        z.writestr('doc.txt', b'new contents ' * 1000)
+        z.writestr('good.txt', b'good')
+    b = bytearray(a.read_bytes())
+    b[60] ^= 0xff
+    a.write_bytes(b)
+    out = d / 'out'
+    out.mkdir()
+    (out / 'doc.txt').write_text('mine')
+    (out / 'good.txt').write_text('old')
+    os.chmod(out / 'good.txt', 0o444)
+    run('x', a, f'-o:{out}', '-aoa', ok=1)
+    assert files(out) == {'doc.txt': b'mine', 'good.txt': b'good'}, files(out)
+
+
+@test
+def add_locked(d):
+    """a file that cannot be read leaves the one the archive has"""
+    f = d / 'doc.txt'
+    f.write_text('v1')
+    run('c', d / 'a.zip', f)
+    f.write_text('v2')
+    unlock = lock(f)
+    try:
+        run('a', d / 'a.zip', f, ok=1)
+    finally:
+        unlock()
+    with zipfile.ZipFile(d / 'a.zip') as z:
+        assert z.read('doc.txt') == b'v1'
+    run('a', d / 'a.zip', f)
+    with zipfile.ZipFile(d / 'a.zip') as z:
+        assert z.namelist() == ['doc.txt'] and z.read('doc.txt') == b'v2'
+
+
+@test
+def split_again(d):
+    """parts of the larger one that was there do not become part of the new one"""
+    s = d / 's'
+    s.mkdir()
+    for size, ending in ((500_000, 5), (120_000, 2)):
+        (s / 'r.bin').write_bytes(os.urandom(size))
+        for kind in 'zip', '7z':
+            run('c', d / f'a.{kind}', s, f'-fmt:{kind}', '-v:100k')
+        assert len(list(d.glob('a.7z.*'))) == ending, list(d.iterdir())
+        for name in 'a.zip', 'a.7z.001':
+            run('t', d / name)
+            shutil.rmtree(d / 'out', ignore_errors=True)
+            run('x', d / name, f'-o:{d / "out"}')
+            assert files(d / 'out')['s/r.bin'] == (s / 'r.bin').read_bytes(), name
+    assert not list(d.glob('*.tmp*')), list(d.iterdir())
+
+
+@test
+def foreign_part(d):
+    """a.z01 of something else beside a.zip, and a split one that fails leaves what is there"""
+    f = d / 'f.txt'
+    f.write_text('x')
+    run('c', d / 'a.zip', f)
+    (d / 'a.z01').write_text('someone else')
+    run('t', d / 'a.zip')
+    run('c', d / 'a.zip', f)
+    assert (d / 'a.z01').read_text() == 'someone else'
+    (d / 'b.7z.001').write_text('before')
+    run('c', d / 'b.7z', d / 'missing', '-fmt:7z', '-v:100k', ok=None)
+    assert (d / 'b.7z.001').read_text() == 'before'
+
+
+@test
+def rename_onto(d):
+    for n in 'one', 'two':
+        (d / f'{n}.txt').write_text(n)
+    run('c', d / 'a.zip', d / 'one.txt', d / 'two.txt')
+    run('rn', d / 'a.zip', 'one.txt', 'two.txt', ok=1)
+    assert names(d / 'a.zip') == ['one.txt', 'two.txt']
+
+
+@test
+def unreadable_folder(d):
+    """said, not left out in silence"""
+    s = d / 's'
+    (s / 'closed').mkdir(parents=True)
+    (s / 'a.txt').write_text('a')
+    who = os.environ['USERNAME']
+    subprocess.run(['icacls', str(s / 'closed'), '/deny', f'{who}:(RD)'], capture_output=True, check=True)
+    try:
+        run('c', d / 'a.zip', s, ok=1)
+    finally:
+        subprocess.run(['icacls', str(s / 'closed'), '/remove:d', who], capture_output=True, check=True)
+    assert 's/a.txt' in names(d / 'a.zip')
+
+
 def one(t):
     d = WORK / t.__name__
     shutil.rmtree(d, ignore_errors=True)

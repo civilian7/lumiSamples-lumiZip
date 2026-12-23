@@ -58,6 +58,8 @@ type
     ItemSize: Int64;
     ItemModified: TDateTime;
     RenamedTo: string;
+    { into an archive, not out of one }
+    Adding: Boolean;
   end;
 
   { the answers; AForAll: the same for every later question of the job }

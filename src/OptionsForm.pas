@@ -113,6 +113,7 @@ uses
   System.Math,
   System.StrUtils,
   Vcl.SelectDirectory,
+  LumiZip.Types,
   LumiZip.Engine,
   LumiZip.Settings,
   LumiZip.Shell,
@@ -285,6 +286,15 @@ end;
 
 procedure TOptionsWindow.OkClick(Sender: TObject);
 begin
+  var Risks: TRisks := [];
+  if DeleteArchiveCheck.Checked and not Settings.ExtractDeleteArchive then
+    Include(Risks, rkDeleteArchive);
+  if (ConflictCombo.ItemIndex = Ord(caOverwrite)) and (Settings.ConflictAction <> Ord(caOverwrite)) then
+    Include(Risks, rkOverwrite);
+  if not RecycleCheck.Checked and Settings.UseRecycleBin then
+    Include(Risks, rkNoRecycleBin);
+  if not ConfirmRisks(Risks) then
+    Exit;
   { Enter in the box closes the window: what was typed counts }
   ExcludeAddClick(nil);
   Settings.AlwaysOnTop := OnTopCheck.Checked;

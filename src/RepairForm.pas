@@ -40,6 +40,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.UITypes,
   Vcl.Dialogs,
   LumiZip.Types,
   LumiZip.Zip,
@@ -94,6 +95,8 @@ begin
     Dialog.Filter := ZipFilter;
     Dialog.DefaultExt := 'zip';
     Dialog.FileName := RepairedEdit.Text;
+    { asked when the work starts }
+    Dialog.Options := Dialog.Options - [ofOverwritePrompt];
     if Dialog.Execute then
       RepairedEdit.Text := Dialog.FileName;
   finally
@@ -109,6 +112,9 @@ begin
     Exit;
   if SameText(ExpandFileName(Damaged), ExpandFileName(Repaired)) then
     raise EArchiveProblem.Create('복구된 파일은 다른 이름으로 저장해야 합니다.');
+  if FileExists(Repaired) and (MessageDlg('이미 있는 파일입니다. 덮어쓰겠습니까?'#13#10 + Repaired, mtConfirmation,
+    [mbYes, mbNo], 0) <> mrYes) then
+    Exit;
   var Saved := -1;
   RunJob(ExtractFileName(Damaged) + ' 복구',
     procedure(AState: TJobState)

@@ -200,6 +200,8 @@ begin
   Options.VolumeSize := VolumeBytes(ALine.Value('v'));
   Options.Threads := StrToIntDef(ALine.Value('t'), Options.Threads);
   Options.Comment := if ALine.Has('cmtfile') then TFile.ReadAllText(ALine.Value('cmtfile')) else ALine.Value('cmt');
+  if not ALine.Has('y') and not ConfirmReplacing(Options) then
+    Exit(joCancelled);
   var Paths := APaths;
   var Filter := FilterOf(ALine);
   var Root := NormalizeItemPath(ALine.Value('root'));
@@ -208,7 +210,7 @@ begin
   Result := RunJob(ExtractFileName(Options.FileName) + ' 압축',
     procedure(AState: TJobState)
     begin
-      CreateArchive(Options, CollectSources(Paths, Root, Filter, KeepRoot, Recurse), AState);
+      CreateArchive(Options, CollectSources(Paths, Root, Filter, KeepRoot, Recurse, AState), AState);
     end, JobOf(ALine), var Problems);
 end;
 
@@ -310,7 +312,8 @@ begin
     { of lumizipmenu.dll, a path in each line; it was made for this one time }
     var ListFile := ALine.Value('list');
     Paths := TFile.ReadAllText(ListFile, TEncoding.UTF8).Trim([#10, #13]).Split([#10]);
-    System.SysUtils.DeleteFile(ListFile);
+    if SameText(ExtractFileExt(ListFile), '.tmp') then
+      System.SysUtils.DeleteFile(ListFile);
   end;
   if (Paths = nil) and (ALine.Command <> 'cd') then
     raise EArchiveProblem.Create('파일 이름이 없습니다.');
@@ -351,9 +354,9 @@ begin
         var KeepRoot := not SameText(ALine.Value('storeroot'), 'no');
         var Recurse := not ALine.Has('r-');
         RunEdit(ALine, Paths[0], True,
-          procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
+          procedure(AArchive: TZipArchive; var AChanges: TZipChanges; AState: TJobState)
           begin
-            AChanges.Add := CollectSources(Rest, Root, Filter, KeepRoot, Recurse);
+            AChanges.Add := CollectSources(Rest, Root, Filter, KeepRoot, Recurse, AState);
           end);
       end;
     'd':
@@ -361,7 +364,7 @@ begin
         for var I := 0 to High(Rest) do
           Rest[I] := NormalizeItemPath(Rest[I]);
         RunEdit(ALine, Paths[0], False,
-          procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
+          procedure(AArchive: TZipArchive; var AChanges: TZipChanges; AState: TJobState)
           begin
             AChanges.Delete := ItemsUnder(AArchive, Rest);
             if AChanges.Delete = nil then
@@ -375,8 +378,10 @@ begin
         var OldPath := NormalizeItemPath(Rest[0]);
         var NewPath := NormalizeItemPath(Rest[1]);
         RunEdit(ALine, Paths[0], False,
-          procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
+          procedure(AArchive: TZipArchive; var AChanges: TZipChanges; AState: TJobState)
           begin
+            if not SameText(OldPath, NewPath) and (ItemsUnder(AArchive, [NewPath]) <> nil) then
+              raise EArchiveProblem.Create('같은 이름의 파일이 이미 있습니다: ' + NewPath);
             for var Item in ItemsUnder(AArchive, [OldPath]) do
               AChanges.Rename.Add(Item, NewPath + Copy(Item.Path, Length(OldPath) + 1));
             if AChanges.Rename.Count = 0 then

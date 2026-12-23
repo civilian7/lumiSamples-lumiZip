@@ -95,6 +95,9 @@ function Settings: TZipSettings;
 procedure SaveSettings;
 { for files that are opened from an archive; gone when the program ends }
 function WorkFolder: string;
+{ AFile of it is open in another program: the folder stays when this program ends, and is deleted by a later start only
+  when the file is as it is now }
+procedure NoteOpened(const AFile: string);
 
 implementation
 
@@ -115,6 +118,8 @@ const
 var
   GSettings: TZipSettings;
   GWorkFolder: string;
+  { files with their times }
+  GOpened: TStringList;
 
 function Settings: TZipSettings;
 begin
@@ -131,6 +136,66 @@ begin
   Application.SaveSettings(Settings);
 end;
 
+const
+  OpenedList = 'opened.txt';
+
+function AgeText(const AFile: string): string;
+begin
+  var Age: TDateTime;
+  Result := if FileAge(AFile, Age) then FormatDateTime('yyyymmddhhnnsszzz', Age) else '';
+end;
+
+procedure NoteOpened(const AFile: string);
+begin
+  if GOpened = nil then
+    GOpened := TStringList.Create;
+  for var I := GOpened.Count - 1 downto 0 do
+    if GOpened[I].StartsWith(AFile + FileSeparator, True) then
+      GOpened.Delete(I);
+  GOpened.Add(AFile + FileSeparator + AgeText(AFile));
+end;
+
+{ folders that were left for files that were open; one with a changed file is the only place that has the change }
+procedure DeleteOldFolders(const ABase: string);
+begin
+  for var Folder in TDirectory.GetDirectories(ABase, 'lumiZip-*') do
+    try
+      var List := TPath.Combine(Folder, OpenedList);
+      var Made: TDateTime;
+      if not FileAge(List, Made) or (Now - Made < 1) then
+        Continue;
+      var Changed := False;
+      for var Line in TFile.ReadAllText(List, TEncoding.UTF8).Replace(#13, '').Split([#10]) do
+      begin
+        var Parts := Line.Split([FileSeparator]);
+        Changed := Changed or (Length(Parts) = 2) and FileExists(Parts[0]) and (AgeText(Parts[0]) <> Parts[1]);
+      end;
+      if not Changed then
+        TDirectory.Delete(Folder, True);
+    except
+      { of another user, or still in use }
+      on Exception do ;
+    end;
+end;
+
+procedure DeleteWorkFolder;
+begin
+  if GOpened = nil then
+  begin
+    TDirectory.Delete(GWorkFolder, True);
+    Exit;
+  end;
+  GOpened.SaveToFile(TPath.Combine(GWorkFolder, OpenedList), TEncoding.UTF8);
+  for var Folder in TDirectory.GetDirectories(GWorkFolder) do
+  begin
+    var Needed := False;
+    for var Line in GOpened do
+      Needed := Needed or Line.StartsWith(Folder + '\', True);
+    if not Needed then
+      TDirectory.Delete(Folder, True);
+  end;
+end;
+
 function WorkFolder: string;
 begin
   if GWorkFolder = '' then
@@ -138,6 +203,7 @@ begin
     var Base := if DirectoryExists(Settings.TempFolder) then Settings.TempFolder else TPath.GetTempPath;
     GWorkFolder := TPath.Combine(Base, 'lumiZip-' + TGUID.NewGuid.ToString.Trim(['{', '}']));
     ForceDirectories(GWorkFolder);
+    DeleteOldFolders(Base);
   end;
   Result := GWorkFolder;
 end;
@@ -232,10 +298,11 @@ initialization
 finalization
   if GWorkFolder <> '' then
     try
-      TDirectory.Delete(GWorkFolder, True);
+      DeleteWorkFolder;
     except
       { a file in it is still open in its program }
     end;
+  GOpened.Free;
   GSettings.Free;
 
 end.
