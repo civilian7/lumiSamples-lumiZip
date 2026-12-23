@@ -42,6 +42,7 @@ type
     ExtractPage: TPanel;
     ConflictLabel: TLabel;
     ConflictCombo: TComboBox;
+    SameCheck: TCheckBox;
     OwnFolderCheck: TCheckBox;
     ComposeCheck: TCheckBox;
     AfterTitle: TLabel;
@@ -163,6 +164,7 @@ begin
   StoreEdit.Text := Settings.StoreFolder;
 
   ConflictCombo.ItemIndex := EnsureRange(Settings.ConflictAction, 0, ConflictCombo.Items.Count - 1);
+  SameCheck.Checked := Settings.SkipSameFiles;
   OwnFolderCheck.Checked := Settings.ExtractToOwnFolder;
   ComposeCheck.Checked := Settings.ComposeNames;
   OpenFolderCheck.Checked := Settings.ExtractOpenFolder;
@@ -291,6 +293,8 @@ begin
     Include(Risks, rkDeleteArchive);
   if (ConflictCombo.ItemIndex = Ord(caOverwrite)) and (Settings.ConflictAction <> Ord(caOverwrite)) then
     Include(Risks, rkOverwrite);
+  if (ConflictCombo.ItemIndex = Ord(caNewer)) and (Settings.ConflictAction <> Ord(caNewer)) then
+    Include(Risks, rkNewer);
   if not RecycleCheck.Checked and Settings.UseRecycleBin then
     Include(Risks, rkNoRecycleBin);
   if not ConfirmRisks(Risks) then
@@ -304,6 +308,7 @@ begin
   if FClearRecent or not RecentCheck.Checked then
     Settings.RecentFiles := '';
   Settings.ConflictAction := ConflictCombo.ItemIndex;
+  Settings.SkipSameFiles := SameCheck.Checked;
   Settings.ExtractToOwnFolder := OwnFolderCheck.Checked;
   Settings.ComposeNames := ComposeCheck.Checked;
   Settings.ExtractOpenFolder := OpenFolderCheck.Checked;

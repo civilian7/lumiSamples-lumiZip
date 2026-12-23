@@ -1,0 +1,52 @@
+format 1
+
+form ErrorWindow: TErrorWindow {
+  Caption = "파일 쓰기 오류"
+  Width = 560
+  Height = 206
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+
+  Message: TLabel {
+    AutoSize = false
+    Bounds = (16, 16, 528, 24)
+    Caption = "파일을 쓸 수 없습니다."
+    Style = "font-size: 15px; font-weight: 600"
+  }
+  PathLabel: TLabel {
+    Bounds = (16, 48, 528, 20)
+    Ellipsis = lePath
+  }
+  ReasonLabel: TLabel {
+    AutoSize = false
+    Bounds = (16, 72, 528, 36)
+    WordWrap = true
+  }
+  ForAllCheck: TCheckBox {
+    Bounds = (20, 114, 480, 24)
+    Caption = "다음 오류부터 묻지 않고 건너뛰기(&A)"
+  }
+  Footer: TPanel {
+    Bounds = (0, 0, 560, 52)
+    Align = alBottom
+    RetryButton: TButton {
+      Bounds = (20, 10, 112, 30)
+      Caption = "다시 시도(&1)"
+      Variant = bvPrimary
+      Default = true
+      ModalResult = 101
+    }
+    SkipButton: TButton {
+      Bounds = (140, 10, 112, 30)
+      Caption = "건너뛰기(&2)"
+      ModalResult = 102
+    }
+    StopButton: TButton {
+      Bounds = (428, 10, 112, 30)
+      Anchors = [akTop, akRight]
+      Caption = "중단"
+      Cancel = true
+      ModalResult = 2
+    }
+  }
+}

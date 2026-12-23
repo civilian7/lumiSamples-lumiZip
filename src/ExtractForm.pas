@@ -125,6 +125,8 @@ begin
     Include(Risks, rkDeleteArchive);
   if (ConflictCombo.ItemIndex = Ord(caOverwrite)) and (Settings.ConflictAction <> Ord(caOverwrite)) then
     Include(Risks, rkOverwrite);
+  if (ConflictCombo.ItemIndex = Ord(caNewer)) and (Settings.ConflictAction <> Ord(caNewer)) then
+    Include(Risks, rkNewer);
   if not ConfirmRisks(Risks) then
     Exit;
   Settings.ExtractToOwnFolder := OwnFolderCheck.Checked;

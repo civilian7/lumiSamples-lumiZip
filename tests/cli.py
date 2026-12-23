@@ -666,6 +666,78 @@ def unreadable_folder(d):
     assert 's/a.txt' in names(d / 'a.zip')
 
 
+@test
+def same_contents(d):
+    """a file with the same contents stays as it is; -same:keep turns that off"""
+    s = d / 's'
+    s.mkdir()
+    for n in 'a.txt', 'b.txt', 'c.txt':
+        (s / n).write_text('new ' + n)
+    for kind in 'zip', '7z', 'tar':
+        a = d / f'a.{kind}'
+        run('c', a, s, '-storeroot:no', f'-fmt:{kind}')
+        o = d / f'out-{kind}'
+        o.mkdir()
+        (o / 'a.txt').write_text('new a.txt')
+        (o / 'b.txt').write_text('old b.txt')
+        os.utime(o / 'a.txt', (1e9, 1e9))
+        run('x', a, f'-o:{o}', '-aou')
+        assert files(o) == {'a.txt': b'new a.txt', 'b.txt': b'old b.txt', 'b (2).txt': b'new b.txt',
+                            'c.txt': b'new c.txt'}, (kind, files(o))
+        run('x', a, f'-o:{o}', '-aoa')
+        assert (o / 'a.txt').stat().st_mtime == 1e9 and (o / 'b.txt').read_text() == 'new b.txt', kind
+        run('x', a, f'-o:{o}', '-aou', '-same:keep')
+        assert (o / 'a (2).txt').exists() and (o / 'c (2).txt').exists(), kind
+
+
+@test
+def newer_only(d):
+    a = d / 'a.zip'
+    times = {'older.txt': -3600, 'close.txt': 1, 'newer.txt': 3600}
+    s = d / 's'
+    o = d / 'out'
+    s.mkdir()
+    o.mkdir()
+    for n, ahead in times.items():
+        (s / n).write_text('archive')
+        os.utime(s / n, (1.7e9 + ahead, 1.7e9 + ahead))
+        (o / n).write_text('disk')
+        os.utime(o / n, (1.7e9, 1.7e9))
+    run('c', a, s, '-storeroot:no')
+    run('x', a, f'-o:{o}', '-aon')
+    assert files(o) == {'older.txt': b'disk', 'close.txt': b'disk', 'newer.txt': b'archive'}, files(o)
+
+
+@test
+def one_name_twice(d):
+    """items whose names differ in case only: both are kept, whatever is done with files on the disk"""
+    a = d / 'a.zip'
+    with zipfile.ZipFile(a, 'w') as z:
+        z.writestr('A.txt', 'upper')
+        z.writestr('a.txt', 'lower')
+    for how in '-aoa', '-aos', '-aou', '-aon':
+        run('x', a, f'-o:{d / how}', how)
+        assert sorted(files(d / how).values()) == [b'lower', b'upper'], (how, files(d / how))
+
+
+@test
+def in_use(d):
+    """nobody to ask: the file in use stays, the others are extracted"""
+    a = d / 'a.zip'
+    with zipfile.ZipFile(a, 'w') as z:
+        for n in '123':
+            z.writestr(n, 'new' + n)
+    o = d / 'out'
+    o.mkdir()
+    (o / '2').write_text('old')
+    unlock = lock(o / '2')
+    try:
+        run('x', a, f'-o:{o}', '-aoa', ok=1)
+    finally:
+        unlock()
+    assert files(o) == {'1': b'new1', '2': b'old', '3': b'new3'}, files(o)
+
+
 def one(t):
     d = WORK / t.__name__
     shutil.rmtree(d, ignore_errors=True)

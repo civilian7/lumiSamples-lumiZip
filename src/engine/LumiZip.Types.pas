@@ -48,7 +48,10 @@ type
 
   TArchiveItems = TArray<TArchiveItem>;
 
-  TConflictAction = (caAsk, caSkip, caOverwrite, caRename);
+  { caNewer: overwrite when the one in the archive is newer, else skip }
+  TConflictAction = (caAsk, caSkip, caOverwrite, caRename, caNewer);
+  { when the disk refuses something that may go well the next time: a file in use, a full disk }
+  TErrorAction = (eaRetry, eaSkip, eaStop);
 
   TConflictQuestion = record
     ExistingPath: string;
@@ -64,6 +67,8 @@ type
 
   { the answers; AForAll: the same for every later question of the job }
   TConflictEvent = reference to function(const AQuestion: TConflictQuestion; out AForAll: Boolean): TConflictAction;
+  { AForAll: later errors are skipped too }
+  TErrorEvent = reference to function(const APath, AReason: string; out AForAll: Boolean): TErrorAction;
   { False: the user gave none, the job stops. ARetry: the last one was wrong }
   TPasswordEvent = reference to function(const AArchive: string; ARetry: Boolean; var APassword: string): Boolean;
 
@@ -80,7 +85,9 @@ type
     FTitle: string;
     FCurrent: string;
     FProblems: TStringList;
+    FNotes: TStringList;
     FOnConflict: TConflictEvent;
+    FOnError: TErrorEvent;
     FOnPassword: TPasswordEvent;
     function GetCurrent: string;
     procedure SetCurrent(const AValue: string);
@@ -96,9 +103,13 @@ type
     procedure Start(ATotal: Int64);
     procedure FileDone;
     procedure AddProblem(const AText: string);
+    { nothing went wrong, but the user should know }
+    procedure AddNote(const AText: string);
     { the window's side }
     procedure Cancel;
     function Problems: TArray<string>;
+    { to be read when the job has ended }
+    function Notes: TArray<string>;
     function ProblemCount: Integer;
     function Percent: Integer;
     property Cancelled: Boolean read FCancelled;
@@ -109,6 +120,7 @@ type
     property Title: string read GetTitle write SetTitle;
     property Current: string read GetCurrent write SetCurrent;
     property OnConflict: TConflictEvent read FOnConflict write FOnConflict;
+    property OnError: TErrorEvent read FOnError write FOnError;
     property OnPassword: TPasswordEvent read FOnPassword write FOnPassword;
   end;
 
@@ -271,10 +283,12 @@ begin
   FLock := TCriticalSection.Create;
   FResume := TEvent.Create(nil, True, True, '');
   FProblems := TStringList.Create;
+  FNotes := TStringList.Create;
 end;
 
 destructor TJobState.Destroy;
 begin
+  FNotes.Free;
   FProblems.Free;
   FResume.Free;
   FLock.Free;
@@ -311,6 +325,26 @@ begin
   FLock.Enter;
   try
     FProblems.Add(AText);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TJobState.AddNote(const AText: string);
+begin
+  FLock.Enter;
+  try
+    FNotes.Add(AText);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TJobState.Notes: TArray<string>;
+begin
+  FLock.Enter;
+  try
+    Result := FNotes.ToStringArray;
   finally
     FLock.Leave;
   end;

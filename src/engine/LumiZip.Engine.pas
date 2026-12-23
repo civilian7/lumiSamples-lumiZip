@@ -58,19 +58,17 @@ type
 
   { extracted files on disk }
   TDiskSink = class(TExtractSink)
-  private type
-    TOpened = class
-      Path: string;
-      { the file it takes the place of once it is whole; '': none }
-      Target: string;
-    end;
   private
     FFolder: string;
     FBase: string;
     FState: TJobState;
     FPolicy: TConflictAction;
     FLock: TCriticalSection;
-    FOpened: TObjectDictionary<TStream, TOpened>;
+    { one question at a time }
+    FAsk: TCriticalSection;
+    { how often the user wanted to try again }
+    FRetries: Integer;
+    FSkipErrors: Boolean;
     FZone: TBytes;
     FWritten: TStringList;
     { folders that are there; True: made here, so nothing was in them before }
@@ -78,10 +76,19 @@ type
     { files made here, upper case: two items may have one name }
     FClaimed: THashSet<string>;
     FComposeNames: Boolean;
-    FLost: Integer;
+    FSkipSame: Boolean;
+    FSkipped: Integer;
+    FSame: Integer;
     function MakeFolder(const APath: string): Boolean;
     function Taken(const APath: string; AFolderIsNew: Boolean): Boolean;
     function FreeName(const APath: string): string;
+    { asks when AAction is caAsk }
+    function Decide(AItem: TArchiveItem; AAction: TConflictAction; const ATarget: string): TConflictAction;
+    { ASeen: FRetries before what failed was tried }
+    function AskError(const APath: string; AReason: Cardinal; ASeen: Integer): TErrorAction;
+    { the finished file gets its name. False: it is not wanted, or it cannot }
+    function PutInPlace(AItem: TArchiveItem; const APath: string; var ATarget: string; ACompare: Boolean;
+      AAction: TConflictAction): Boolean;
   public
     { ABase: the folder inside the archive that is left out of the paths. AArchive: where the mark of the web is taken
       from ('': none) }
@@ -94,8 +101,11 @@ type
     property Written: TStringList read FWritten;
     { TArchiveItem.Path (True) or GivenPath }
     property ComposeNames: Boolean read FComposeNames write FComposeNames;
-    { files that are not there though nothing went wrong: skipped, or written over by another of the archive }
-    property Lost: Integer read FLost;
+    { a file on the disk with the contents of the item stays as it is, whatever the policy is; no question }
+    property SkipSame: Boolean read FSkipSame write FSkipSame;
+    { files that were left out for the one on the disk; Same: those with the same contents, which are not in Skipped }
+    property Skipped: Integer read FSkipped;
+    property Same: Integer read FSame;
   end;
 
   { reads everything, keeps nothing }
@@ -405,7 +415,7 @@ begin
   FPolicy := APolicy;
   FState := AState;
   FLock := TCriticalSection.Create;
-  FOpened := TObjectDictionary<TStream, TOpened>.Create([doOwnsValues]);
+  FAsk := TCriticalSection.Create;
   FWritten := TStringList.Create;
   FFolders := TDictionary<string, Boolean>.Create;
   FClaimed := THashSet<string>.Create;
@@ -431,7 +441,7 @@ begin
   FClaimed.Free;
   FFolders.Free;
   FWritten.Free;
-  FOpened.Free;
+  FAsk.Free;
   FLock.Free;
   inherited;
 end;
@@ -487,6 +497,161 @@ begin
     Result := SystemTimeToDateTime(Parts);
 end;
 
+type
+  { a file that is being extracted. When the disk refuses to take more and the user skips it, the rest goes nowhere:
+    the items behind it can still be read }
+  TDiskFile = class(THandleStream)
+  public
+    Sink: TDiskSink;
+    Path: string;
+    { the file whose place it takes once it is whole; '': none }
+    Target: string;
+    { what is there may have the same contents: known when this one is whole, and only then Action is needed }
+    Compare: Boolean;
+    Action: TConflictAction;
+    { why it could not be written, 0: nothing failed }
+    Failure: Cardinal;
+    destructor Destroy; override;
+    function Write(const ABuffer; ACount: Longint): Longint; override;
+  end;
+
+destructor TDiskFile.Destroy;
+begin
+  CloseHandle(Handle);
+  inherited;
+end;
+
+function TDiskFile.Write(const ABuffer; ACount: Longint): Longint;
+begin
+  if Failure <> 0 then
+    Exit(ACount);
+  var Place := Position;
+  while True do
+  begin
+    var Seen := Sink.FRetries;
+    var Count: DWORD := 0;
+    if WriteFile(Handle, ABuffer, ACount, Count, nil) and (Integer(Count) = ACount) then
+      Exit(ACount);
+    var Reason := GetLastError;
+    if Reason = 0 then
+      Reason := ERROR_DISK_FULL;
+    Position := Place;
+    if Sink.AskError(if Target <> '' then Target else Path, Reason, Seen) <> eaRetry then
+    begin
+      Failure := Reason;
+      Exit(ACount);
+    end;
+  end;
+end;
+
+function TDiskSink.AskError(const APath: string; AReason: Cardinal; ASeen: Integer): TErrorAction;
+begin
+  Result := eaSkip;
+  { it will not go better the next time }
+  if (AReason = ERROR_FILE_NOT_FOUND) or (AReason = ERROR_PATH_NOT_FOUND) or (AReason = ERROR_INVALID_NAME) or
+    (AReason = ERROR_FILENAME_EXCED_RANGE) or not Assigned(FState.OnError) then
+    Exit;
+  FAsk.Enter;
+  try
+    FState.Check;
+    { another thread asked meanwhile, and the user has done something about it }
+    if FRetries <> ASeen then
+      Exit(eaRetry);
+    if FSkipErrors then
+      Exit;
+    var ForAll := False;
+    Result := FState.OnError(APath, SysErrorMessage(AReason), ForAll);
+    case Result of
+      eaRetry: Inc(FRetries);
+      eaSkip: FSkipErrors := ForAll;
+      eaStop:
+        begin
+          FState.Cancel;
+          raise EJobCancelled.Create('');
+        end;
+    end;
+  finally
+    FAsk.Leave;
+  end;
+end;
+
+function TDiskSink.Decide(AItem: TArchiveItem; AAction: TConflictAction; const ATarget: string): TConflictAction;
+begin
+  Result := AAction;
+  if Result <> caAsk then
+    Exit;
+  { it may have been answered for all by now }
+  Result := FPolicy;
+  if Result <> caAsk then
+    Exit;
+  FState.Check;
+  var Question: TConflictQuestion;
+  Question.ExistingPath := ATarget;
+  Question.ExistingModified := ModifiedOf(ATarget, Question.ExistingSize);
+  Question.ItemPath := AItem.Path;
+  Question.ItemSize := AItem.Size;
+  Question.ItemModified := AItem.Modified;
+  Question.RenamedTo := FreeName(ATarget);
+  Question.Adding := False;
+  var ForAll := False;
+  FAsk.Enter;
+  try
+    Result := if Assigned(FState.OnConflict) then FState.OnConflict(Question, ForAll) else caSkip;
+  finally
+    FAsk.Leave;
+  end;
+  if ForAll then
+    FPolicy := Result;
+  FState.Check;
+end;
+
+{ AOther '': the contents are to have ACrc }
+function HasContents(const APath, AOther: string; ACrc: Cardinal; AState: TJobState): Boolean;
+begin
+  Result := False;
+  var First: TFileStream := nil;
+  var Second: TFileStream := nil;
+  try
+    try
+      First := TFileStream.Create(LongPath(APath), fmOpenRead or fmShareDenyNone);
+      if AOther <> '' then
+      begin
+        Second := TFileStream.Create(LongPath(AOther), fmOpenRead or fmShareDenyNone);
+        if First.Size <> Second.Size then
+          Exit;
+      end;
+      var Block: TBytes;
+      var OtherBlock: TBytes;
+      SetLength(Block, Max(Min(First.Size, 1024 * 1024), 1));
+      SetLength(OtherBlock, Length(Block));
+      var Crc: Cardinal := 0;
+      while True do
+      begin
+        AState.Check;
+        var Count := First.Read(Block[0], Length(Block));
+        if Count <= 0 then
+          Break;
+        if Second = nil then
+          Crc := UpdateCrc(Crc, @Block[0], Count)
+        else
+        begin
+          Second.ReadBuffer(OtherBlock[0], Count);
+          if not CompareMem(@Block[0], @OtherBlock[0], Count) then
+            Exit;
+        end;
+      end;
+      Result := (Second <> nil) or (Crc = ACrc);
+    except
+      { one that cannot be read is not known to be the same }
+      on EStreamError do
+        Result := False;
+    end;
+  finally
+    Second.Free;
+    First.Free;
+  end;
+end;
+
 function TDiskSink.Open(AItem: TArchiveItem): TStream;
 begin
   Result := nil;
@@ -498,11 +663,14 @@ begin
   Relative := SafeRelativePath(Relative);
   if Relative = '' then
   begin
-    AtomicIncrement(FLost);
+    if AItem.Kind <> ikFolder then
+      FState.AddProblem(AItem.Path + ': 파일 이름으로 쓸 수 없는 이름입니다.');
     Exit;
   end;
   var Target := FFolder + '\' + Relative;
   var Written := Target;
+  var Compare := False;
+  var Action := caOverwrite;
 
   { the names are given out one at a time, the files are made side by side: making one takes the longest }
   FLock.Enter;
@@ -513,100 +681,173 @@ begin
       Exit;
     end;
     var FolderIsNew := MakeFolder(ExtractFileDir(Target));
-    if Taken(Target, FolderIsNew) then
+    var OnDisk := not FClaimed.Contains(Target.ToUpper) and Taken(Target, FolderIsNew);
+    if OnDisk then
     begin
-      FState.Check;
-      var Action := FPolicy;
-      if Action = caAsk then
+      var Size: Int64;
+      var Modified := ModifiedOf(Target, Size);
+      Action := FPolicy;
+      { a ZIP has steps of two seconds }
+      if Action = caNewer then
+        Action := if (AItem.Modified > Modified) and (SecondSpan(AItem.Modified, Modified) > 2) then caOverwrite
+          else caSkip;
+      Compare := FSkipSame and (Action <> caSkip) and (AItem.Size = Size) and not DirectoryExists(LongPath(Target));
+      if Compare and AItem.HasCrc and not AItem.Encrypted then
       begin
-        var Question: TConflictQuestion;
-        Question.ExistingPath := Target;
-        Question.ExistingModified := ModifiedOf(Target, Question.ExistingSize);
-        Question.ItemPath := AItem.Path;
-        Question.ItemSize := AItem.Size;
-        Question.ItemModified := AItem.Modified;
-        Question.RenamedTo := FreeName(Target);
-        Question.Adding := False;
-        var ForAll := False;
-        Action := if Assigned(FState.OnConflict) then FState.OnConflict(Question, ForAll) else caSkip;
-        if ForAll then
-          FPolicy := Action;
-        FState.Check;
+        Compare := False;
+        var Same := False;
+        { reading takes its time: the others go on }
+        FLock.Leave;
+        try
+          Same := HasContents(Target, '', AItem.Crc, FState);
+        finally
+          FLock.Enter;
+        end;
+        OnDisk := not FClaimed.Contains(Target.ToUpper);
+        if OnDisk and Same then
+        begin
+          FClaimed.Add(Target.ToUpper);
+          Inc(FSame);
+          Exit;
+        end;
       end;
-      case Action of
-        caRename:
-          begin
-            Target := FreeName(Target);
-            Written := Target;
-          end;
-        caOverwrite:
-          begin
-            if FClaimed.Contains(Target.ToUpper) then
-              AtomicIncrement(FLost);
-            { what is there stays until the new one is whole }
-            Written := FreeName(Target + '.lumizip.tmp');
-            FClaimed.Add(Written.ToUpper);
-          end;
-      else
-        AtomicIncrement(FLost);
-        Exit;
-      end;
+      if OnDisk and not Compare then
+        Action := Decide(AItem, Action, Target);
+    end;
+    if OnDisk and (Action = caSkip) then
+    begin
+      Inc(FSkipped);
+      Exit;
+    end;
+    { two items of the archive with one name: both are kept }
+    if FClaimed.Contains(Target.ToUpper) or OnDisk and not Compare and (Action = caRename) then
+    begin
+      Target := FreeName(Target);
+      Written := Target;
+    end
+    else if OnDisk then
+    begin
+      { what is there stays until the new one is whole }
+      Written := FreeName(Target + '.lumizip.tmp');
+      FClaimed.Add(Written.ToUpper);
     end;
     FClaimed.Add(Target.ToUpper);
   finally
     FLock.Leave;
   end;
 
-  Result := TFileStream.Create(LongPath(Written), fmCreate);
-  FLock.Enter;
+  while True do
+  begin
+    var Seen := FRetries;
+    var Handle := CreateFile(PChar(LongPath(Written)), GENERIC_READ or GENERIC_WRITE, FILE_SHARE_READ, nil,
+      CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    if Handle <> INVALID_HANDLE_VALUE then
+    begin
+      var Disk := TDiskFile.Create(Handle);
+      Disk.Sink := Self;
+      Disk.Path := Written;
+      Disk.Target := if Written = Target then '' else Target;
+      Disk.Compare := Compare;
+      Disk.Action := Action;
+      Exit(Disk);
+    end;
+    var Reason := GetLastError;
+    if AskError(Target, Reason, Seen) <> eaRetry then
+    begin
+      FState.AddProblem(AItem.Path + ': 파일을 만들 수 없습니다. ' + SysErrorMessage(Reason));
+      Exit;
+    end;
+  end;
+end;
+
+function TDiskSink.PutInPlace(AItem: TArchiveItem; const APath: string; var ATarget: string; ACompare: Boolean;
+  AAction: TConflictAction): Boolean;
+begin
+  Result := False;
   try
-    var Opened := TOpened.Create;
-    Opened.Path := Written;
-    Opened.Target := if Written = Target then '' else Target;
-    FOpened.Add(Result, Opened);
+    var Action := AAction;
+    if ACompare then
+    begin
+      var Same := HasContents(APath, ATarget, 0, FState);
+      FLock.Enter;
+      try
+        if Same then
+          Inc(FSame)
+        else
+        begin
+          Action := Decide(AItem, Action, ATarget);
+          if Action = caSkip then
+            Inc(FSkipped)
+          else if Action = caRename then
+          begin
+            ATarget := FreeName(ATarget);
+            FClaimed.Add(ATarget.ToUpper);
+          end;
+        end;
+      finally
+        FLock.Leave;
+      end;
+      if Same or (Action = caSkip) then
+        Exit;
+    end;
+
+    while not Result do
+    begin
+      if DirectoryExists(LongPath(ATarget)) then
+      begin
+        FState.AddProblem(AItem.Path + ': 같은 이름의 폴더가 있어 덮어쓸 수 없습니다.');
+        Exit;
+      end;
+      var Seen := FRetries;
+      var Before := GetFileAttributes(PChar(LongPath(ATarget)));
+      var Protected_ := (Before <> INVALID_FILE_ATTRIBUTES) and (Before and FILE_ATTRIBUTE_READONLY <> 0);
+      if Protected_ then
+        SetFileAttributes(PChar(LongPath(ATarget)), Before and not FILE_ATTRIBUTE_READONLY);
+      Result := MoveFileEx(PChar(LongPath(APath)), PChar(LongPath(ATarget)),
+        if Action = caRename then 0 else MOVEFILE_REPLACE_EXISTING);
+      if Result then
+        Break;
+      var Reason := GetLastError;
+      if Protected_ then
+        SetFileAttributes(PChar(LongPath(ATarget)), Before);
+      if AskError(ATarget, Reason, Seen) <> eaRetry then
+      begin
+        FState.AddProblem(AItem.Path + ': 파일을 덮어쓸 수 없습니다. ' + SysErrorMessage(Reason));
+        Exit;
+      end;
+    end;
   finally
-    FLock.Leave;
+    if not Result then
+      System.SysUtils.DeleteFile(LongPath(APath));
   end;
 end;
 
 procedure TDiskSink.Close(AItem: TArchiveItem; AStream: TStream; AComplete: Boolean);
 begin
-  var Path: string;
-  var Target: string;
-  FLock.Enter;
-  try
-    Path := FOpened[AStream].Path;
-    Target := FOpened[AStream].Target;
-    FOpened.Remove(AStream);
-  finally
-    FLock.Leave;
-  end;
-
-  if AComplete and (AItem.Modified > 0) then
+  var Disk := TDiskFile(AStream);
+  var Path := Disk.Path;
+  var Target := Disk.Target;
+  var Compare := Disk.Compare;
+  var Action := Disk.Action;
+  var Failure := Disk.Failure;
+  if AComplete and (Failure = 0) and (AItem.Modified > 0) then
   begin
     { 100 ns steps since 1601, UTC }
     var Ticks: Int64 := (DateTimeToUnix(AItem.Modified, False) + 11644473600) * 10000000;
-    SetFileTime(TFileStream(AStream).Handle, nil, nil, PFileTime(@Ticks));
+    SetFileTime(Disk.Handle, nil, nil, PFileTime(@Ticks));
   end;
   AStream.Free;
-  if not AComplete then
+  if Failure <> 0 then
+    FState.AddProblem(AItem.Path + ': 파일을 쓸 수 없습니다. ' + SysErrorMessage(Failure));
+  if not AComplete or (Failure <> 0) then
   begin
     System.SysUtils.DeleteFile(LongPath(Path));
     Exit;
   end;
   if Target <> '' then
   begin
-    var Before := GetFileAttributes(PChar(LongPath(Target)));
-    if (Before <> INVALID_FILE_ATTRIBUTES) and (Before and FILE_ATTRIBUTE_READONLY <> 0) then
-      SetFileAttributes(PChar(LongPath(Target)), Before and not FILE_ATTRIBUTE_READONLY);
-    if not MoveFileEx(PChar(LongPath(Path)), PChar(LongPath(Target)), MOVEFILE_REPLACE_EXISTING) then
-    begin
-      FState.AddProblem(AItem.Path + ': 파일을 덮어쓸 수 없습니다. ' + SysErrorMessage(GetLastError));
-      System.SysUtils.DeleteFile(LongPath(Path));
-      if (Before <> INVALID_FILE_ATTRIBUTES) and (Before and FILE_ATTRIBUTE_READONLY <> 0) then
-        SetFileAttributes(PChar(LongPath(Target)), Before);
+    if not PutInPlace(AItem, Path, Target, Compare, Action) then
       Exit;
-    end;
     Path := Target;
   end;
   FLock.Enter;

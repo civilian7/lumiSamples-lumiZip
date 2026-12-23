@@ -47,13 +47,13 @@ form ConflictWindow: TConflictWindow {
     SkipButton: TButton {
       Bounds = (20, 10, 112, 30)
       Caption = "건너뛰기(&1)"
+      Variant = bvPrimary
+      Default = true
       ModalResult = 101
     }
     OverwriteButton: TButton {
       Bounds = (140, 10, 112, 30)
       Caption = "덮어쓰기(&2)"
-      Variant = bvPrimary
-      Default = true
       ModalResult = 102
     }
     RenameButton: TButton {

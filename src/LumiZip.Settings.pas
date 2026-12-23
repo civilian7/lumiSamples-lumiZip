@@ -61,8 +61,9 @@ type
     property ExtractDeleteArchive: Boolean;
     property ExtractOpenFolder: Boolean = True;
     property ExtractCloseProgram: Boolean;
-    { 0 ask, 1 skip, 2 overwrite, 3 rename }
+    { 0 ask, 1 skip, 2 overwrite, 3 rename, 4 overwrite older ones }
     property ConflictAction: Integer = 0;
+    property SkipSameFiles: Boolean = True;
     { names from macOS: NFD to NFC }
     property ComposeNames: Boolean = True;
 

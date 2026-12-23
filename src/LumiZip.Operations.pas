@@ -28,6 +28,8 @@ type
     { left out of the extracted paths }
     Base: string;
     Conflict: TConflictAction;
+    { a file on the disk with the same contents stays, whatever Conflict says }
+    SkipSame: Boolean;
     DeleteArchive: Boolean;
     class function Standard(const AArchiveName: string): TExtractRequest; static;
   end;
@@ -89,6 +91,7 @@ begin
   Result.ArchiveName := ExpandFileName(AArchiveName);
   Result.Folder := ExtractFileDir(Result.ArchiveName);
   Result.Conflict := TConflictAction(EnsureRange(Settings.ConflictAction, 0, Ord(High(TConflictAction))));
+  Result.SkipSame := Settings.SkipSameFiles;
 end;
 
 function ChosenFilter(const AMasks: string): TSourceFilter;
@@ -221,12 +224,17 @@ begin
           if Settings.CopyZone then Archive.FileName else '', AState);
         try
           Sink.ComposeNames := Settings.ComposeNames;
+          Sink.SkipSame := Request.SkipSame;
           ExtractItems(Archive, Items, Sink, AState);
+          if Sink.Same > 0 then
+            AState.AddNote(Format('내용이 같은 파일 %d개를 건너뛰었습니다.', [Sink.Same]));
+          if Sink.Skipped > 0 then
+            AState.AddNote(Format('이미 있는 파일 %d개를 건너뛰었습니다.', [Sink.Skipped]));
           var FileCount := 0;
           for var Item in Archive.Items do
             if Item.Kind <> ikFolder then
               Inc(FileCount);
-          Whole := (Sink.Lost = 0) and (Sink.Written.Count = FileCount);
+          Whole := Sink.Written.Count + Sink.Same = FileCount;
         finally
           Sink.Free;
         end;
@@ -234,7 +242,7 @@ begin
           Exit;
         if not Whole then
         begin
-          AState.AddProblem('풀지 않은 파일이 있어 압축 파일을 삭제하지 않았습니다.');
+          AState.AddNote('풀지 않은 파일이 있어 압축 파일을 삭제하지 않았습니다.');
           Exit;
         end;
       finally

@@ -161,8 +161,12 @@ begin
       Request.Conflict := caSkip
     else if ALine.Has('aou') then
       Request.Conflict := caRename
+    else if ALine.Has('aon') then
+      Request.Conflict := caNewer
     else if ALine.Has('y') then
       Request.Conflict := caOverwrite;
+    if ALine.Has('same') then
+      Request.SkipSame := not SameText(ALine.Value('same'), 'keep');
     var Target := ALine.Value('target');
     if SameText(Target, 'dlg') then
     begin

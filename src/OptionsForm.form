@@ -143,31 +143,36 @@ form OptionsWindow: TOptionsWindow {
         건너뛰기
         덮어쓰기
         이름 변경
+        더 새로운 파일만 덮어쓰기
         """
     }
-    OwnFolderCheck: TCheckBox {
+    SameCheck: TCheckBox {
       Bounds = (16, 50, 486, 24)
+      Caption = "내용이 같은 파일은 건너뛰기"
+    }
+    OwnFolderCheck: TCheckBox {
+      Bounds = (16, 78, 486, 24)
       Caption = "대상 폴더 하위에 '압축 파일명' 폴더 생성 후 풀기"
     }
     ComposeCheck: TCheckBox {
-      Bounds = (16, 78, 486, 24)
+      Bounds = (16, 106, 486, 24)
       Caption = "자모가 분리된 파일 이름 합치기 (NFD → NFC)"
     }
     AfterTitle: TLabel {
-      Bounds = (12, 118, 486, 20)
+      Bounds = (12, 146, 486, 20)
       Caption = "압축 풀기 성공 후"
       Style = "font-weight: 600"
     }
     OpenFolderCheck: TCheckBox {
-      Bounds = (16, 142, 486, 24)
+      Bounds = (16, 170, 486, 24)
       Caption = "대상 폴더 열기"
     }
     DeleteArchiveCheck: TCheckBox {
-      Bounds = (16, 170, 486, 24)
+      Bounds = (16, 198, 486, 24)
       Caption = "압축 파일 삭제"
     }
     CloseProgramCheck: TCheckBox {
-      Bounds = (16, 198, 486, 24)
+      Bounds = (16, 226, 486, 24)
       Caption = "프로그램 종료"
     }
   }

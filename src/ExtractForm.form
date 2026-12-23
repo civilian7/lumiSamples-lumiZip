@@ -61,6 +61,7 @@ form ExtractWindow: TExtractWindow {
       건너뛰기
       덮어쓰기
       이름 변경
+      더 새로운 파일만 덮어쓰기
       """
     TabOrder = 5
   }

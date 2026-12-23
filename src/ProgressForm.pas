@@ -60,6 +60,7 @@ type
     procedure ShowState;
     procedure JobEnded;
     function AskConflict(const AQuestion: TConflictQuestion; out AForAll: Boolean): TConflictAction;
+    function AskError(const APath, AReason: string; out AForAll: Boolean): TErrorAction;
     function AskPassword(const AArchive: string; ARetry: Boolean; var APassword: string): Boolean;
   end;
 
@@ -77,6 +78,7 @@ uses
   Winapi.Windows,
   LumiZip.Preview,
   ConflictForm,
+  ErrorForm,
   PasswordForm;
 {$ENDREGION}
 
@@ -125,6 +127,11 @@ begin
         AForAll := True;
         Result := if Options.Silent then caSkip else WindowToAsk().AskConflict(AQuestion, AForAll);
       end;
+    State.OnError := function(const APath, AReason: string; out AForAll: Boolean): TErrorAction
+      begin
+        AForAll := True;
+        Result := if Options.Silent then eaSkip else WindowToAsk().AskError(APath, AReason, AForAll);
+      end;
     State.OnPassword := function(const AArchive: string; ARetry: Boolean; var APassword: string): Boolean
       begin
         if (Options.Password <> '') and not ARetry then
@@ -158,7 +165,7 @@ begin
     var Outcome := WaitForMultipleObjects(2, @Signals[0], False, if Options.Silent then SilentQuietTime else QuietTime);
     var StaysOpen: TFunc<Boolean> := function: Boolean
       begin
-        Result := Options.KeepOpen or ((State.ProblemCount > 0) and not Options.Silent);
+        Result := Options.KeepOpen or not Options.Silent and ((State.ProblemCount > 0) or (State.Notes <> nil));
       end;
     if (Outcome <> WAIT_OBJECT_0) or StaysOpen() then
     begin
@@ -233,7 +240,8 @@ begin
   FWatch.Stop;
   ShowState;
   var HasProblems := (FState.ProblemCount > 0) and not FCancelled;
-  if FOptions.Silent or FCancelled or not (HasProblems or FOptions.KeepOpen) then
+  var Lines := FState.Problems + FState.Notes;
+  if FOptions.Silent or FCancelled or ((Lines = nil) and not FOptions.KeepOpen) then
   begin
     ModalResult := 1;
     Exit;
@@ -243,9 +251,9 @@ begin
     else '작업을 마쳤습니다.';
   PauseButton.Visible := False;
   StopButton.Caption := '닫기';
-  if HasProblems then
+  if Lines <> nil then
   begin
-    ProblemMemo.Text := string.Join(sLineBreak, FState.Problems);
+    ProblemMemo.Text := string.Join(sLineBreak, Lines);
     ProblemMemo.Visible := True;
     ClientHeight := ProblemsHeight;
   end;
@@ -293,6 +301,27 @@ begin
       Result.Action := ConflictForm.AskConflict(Question, Result.ForAll);
       if Result.Action = caAsk then
         FState.Cancel;
+    end, Fallback);
+  AForAll := Answer.ForAll;
+  Result := Answer.Action;
+end;
+
+function TProgressWindow.AskError(const APath, AReason: string; out AForAll: Boolean): TErrorAction;
+type
+  TAnswer = record
+    Action: TErrorAction;
+    ForAll: Boolean;
+  end;
+begin
+  var Path := APath;
+  var Reason := AReason;
+  var Fallback: TAnswer;
+  Fallback.Action := eaSkip;
+  Fallback.ForAll := True;
+  var Answer := RunOnUiAndWait<TAnswer>(
+    function: TAnswer
+    begin
+      Result.Action := ErrorForm.AskError(Path, Reason, Result.ForAll);
     end, Fallback);
   AForAll := Answer.ForAll;
   Result := Answer.Action;

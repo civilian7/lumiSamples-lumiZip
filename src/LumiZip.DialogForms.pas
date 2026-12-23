@@ -23,7 +23,7 @@ type
   end;
 
   { options with which files can be lost }
-  TRisk = (rkDeleteSources, rkDeleteArchive, rkOverwrite, rkNoRecycleBin);
+  TRisk = (rkDeleteSources, rkDeleteArchive, rkOverwrite, rkNewer, rkNoRecycleBin);
   TRisks = set of TRisk;
 
 { says what AChosen, the options that are about to be saved and were not on before, do. False: they are not to be saved }
@@ -43,6 +43,7 @@ const
     '압축 후 원본 파일 삭제: 압축이 끝나면 원본 파일과 폴더를 삭제합니다.',
     '압축 파일 삭제: 압축을 모두 풀면 압축 파일을 삭제합니다.',
     '덮어쓰기: 같은 이름의 파일을 묻지 않고 바꿉니다. 이전 파일은 휴지통에 남지 않습니다.',
+    '더 새로운 파일만 덮어쓰기: 압축 파일에 든 것이 더 새로우면 묻지 않고 바꿉니다. 이전 파일은 휴지통에 남지 않습니다.',
     '휴지통 사용 안 함: 삭제한 파일을 되돌릴 수 없습니다.');
 
 function ConfirmRisks(AChosen: TRisks): Boolean;
