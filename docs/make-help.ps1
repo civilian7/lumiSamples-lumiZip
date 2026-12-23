@@ -67,6 +67,8 @@ body { margin: 0; color: var(--text); background: var(--back); font: 15px/1.7 "S
 main { max-width: 840px; margin-left: 260px; padding: 32px 40px 120px }
 nav { position: fixed; inset: 0 auto 0 0; width: 260px; padding: 16px 10px 32px; overflow-y: auto; background: var(--soft);
   border-right: 1px solid var(--line); font-size: 14px; line-height: 1.4 }
+/* its room stays: nothing moves when it shows */
+nav { scrollbar-width: thin; scrollbar-color: transparent transparent } nav:hover { scrollbar-color: var(--quiet) transparent }
 nav label { display: block; margin: 0 8px 6px; font-weight: 600 }
 nav input { width: calc(100% - 16px); margin: 0 8px 12px; padding: 6px 10px; border: 1px solid var(--quiet); border-radius: 6px;
   color: var(--text); background: var(--back); font: inherit }
