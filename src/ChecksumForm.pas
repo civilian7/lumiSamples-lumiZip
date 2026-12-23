@@ -104,7 +104,7 @@ begin
     procedure(AState: TJobState)
     begin
       var Sums: TArray<TChecksum> := nil;
-      for var Source in CollectSources(Paths, '', nil) do
+      for var Source in CollectSources(Paths, '', TSourceFilter.Make('')) do
       begin
         if Source.Folder then
           Continue;

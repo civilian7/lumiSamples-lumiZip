@@ -64,6 +64,8 @@ type
     ExcludeAddButton: TButton;
     ExcludeGitButton: TButton;
     ExcludeDeleteButton: TButton;
+    SkipLinksCheck: TCheckBox;
+    GitIgnoreCheck: TCheckBox;
     ColorPage: TPanel;
     SchemeLabel: TLabel;
     SchemeCombo: TComboBox;
@@ -177,6 +179,8 @@ begin
   ExcludeList.HeaderSort := False;
   ExcludeCombo.ItemIndex := 0;
   AddExcludes(Settings.Excludes.Split([';']));
+  SkipLinksCheck.Checked := Settings.SkipLinks;
+  GitIgnoreCheck.Checked := Settings.UseGitIgnore;
 
   SchemeCombo.ItemIndex := EnsureRange(Settings.ColorScheme, 0, SchemeCombo.Items.Count - 1);
   ZoneCheck.Checked := Settings.CopyZone;
@@ -300,6 +304,8 @@ begin
   Settings.Utf8Names := Utf8Check.Checked;
   Settings.TestAfter := TestAfterCheck.Checked;
   Settings.Excludes := string.Join(';', FExcludes);
+  Settings.SkipLinks := SkipLinksCheck.Checked;
+  Settings.UseGitIgnore := GitIgnoreCheck.Checked;
   Settings.Threads := Round(ThreadsEdit.Value);
   Settings.ColorScheme := SchemeCombo.ItemIndex;
   Settings.CopyZone := ZoneCheck.Checked;

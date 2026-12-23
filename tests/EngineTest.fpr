@@ -50,14 +50,14 @@ begin
     Options.Utf8Names := Option('utf8', '1') = '1';
     Options.Threads := StrToInt(Option('threads', IntToStr(Options.Threads)));
     Options.TestAfter := Option('test', '0') = '1';
-    CreateArchive(Options, CollectSources(Copy(Given, 1, MaxInt), '', [], Option('root', '1') = '1'), AState);
+    CreateArchive(Options, CollectSources(Copy(Given, 1, MaxInt), '', TSourceFilter.Make(''), Option('root', '1') = '1'), AState);
     Exit;
   end;
   { how long each part of finding what has changed takes }
   if Command = 'compare' then
   begin
     var Watch := TStopwatch.StartNew;
-    var Sources := CollectSources([Given[1]], '', []);
+    var Sources := CollectSources([Given[1]], '', TSourceFilter.Make(''));
     WriteLn(Length(Sources), ' sources ', Watch.ElapsedMilliseconds, ' ms');
     Watch := TStopwatch.StartNew;
     OpenArchive(Given[0], 0, AState).Free;
@@ -112,7 +112,7 @@ begin
         if Option('rename', '') <> '' then
           Changes.Rename.Add(Archive.Find(Option('rename', '')), Option('to', ''));
         if Length(Given) > 1 then
-          Changes.Add := CollectSources(Copy(Given, 1, MaxInt), Option('into', ''), []);
+          Changes.Add := CollectSources(Copy(Given, 1, MaxInt), Option('into', ''), TSourceFilter.Make(''));
         Changes.SetComment := Option('comment', '') <> '';
         Changes.Comment := Option('comment', '');
         var Zip := TZipArchive(Archive);

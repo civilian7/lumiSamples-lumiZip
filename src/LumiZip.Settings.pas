@@ -73,6 +73,8 @@ type
     property DeleteSources: Boolean;
     { masks with ';' between them, as CollectSources takes them }
     property Excludes: string = '.DS_Store;Thumbs.db';
+    property SkipLinks: Boolean = True;
+    property UseGitIgnore: Boolean = False;
     property ShowAdvanced: Boolean;
     property StoreCompressed: Boolean = True;
     property Utf8Names: Boolean = True;

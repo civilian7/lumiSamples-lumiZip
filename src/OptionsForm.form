@@ -212,7 +212,7 @@ form OptionsWindow: TOptionsWindow {
       Style = "font-weight: 600"
     }
     ExcludeList: TListView {
-      Bounds = (16, 44, 486, 256)
+      Bounds = (16, 44, 486, 192)
       Columns = [
         {
           Caption = "이름"
@@ -226,11 +226,11 @@ form OptionsWindow: TOptionsWindow {
       OnSelect = ExcludeSelect
     }
     ExcludeEdit: TEdit {
-      Bounds = (16, 314, 250, 24)
+      Bounds = (16, 250, 250, 24)
       Placeholder = "*.tmp"
     }
     ExcludeCombo: TComboBox {
-      Bounds = (274, 314, 132, 24)
+      Bounds = (274, 250, 132, 24)
       ReadOnly = true
       Items = """
         파일과 폴더
@@ -238,19 +238,27 @@ form OptionsWindow: TOptionsWindow {
         """
     }
     ExcludeAddButton: TButton {
-      Bounds = (414, 312, 88, 28)
+      Bounds = (414, 248, 88, 28)
       Caption = "추가"
       OnClick = ExcludeAddClick
     }
     ExcludeGitButton: TButton {
-      Bounds = (16, 356, 130, 28)
+      Bounds = (16, 286, 130, 28)
       Caption = "Git 항목 추가"
       OnClick = ExcludeGitClick
     }
     ExcludeDeleteButton: TButton {
-      Bounds = (414, 356, 88, 28)
+      Bounds = (414, 286, 88, 28)
       Caption = "삭제"
       OnClick = ExcludeDeleteClick
+    }
+    SkipLinksCheck: TCheckBox {
+      Bounds = (16, 330, 486, 24)
+      Caption = "심볼릭 링크, 정션, 폴더에 연결된 디스크 제외"
+    }
+    GitIgnoreCheck: TCheckBox {
+      Bounds = (16, 358, 486, 24)
+      Caption = ".gitignore에 적힌 파일 제외 (폴더 보관은 해당 없음)"
     }
   }
   ColorPage: TPanel {

@@ -58,6 +58,7 @@ type
     procedure FormatChange(Sender: TObject);
     procedure PasswordClick(Sender: TObject);
     procedure EachClick(Sender: TObject);
+    procedure ExcludeExit(Sender: TObject);
     procedure AdvancedClick(Sender: TObject);
     procedure StartClick(Sender: TObject);
   private
@@ -68,6 +69,7 @@ type
     FCreated: string;
     procedure AddPaths(const APaths: TArray<string>);
     procedure ShowFiles;
+    procedure ShowTotal;
     procedure SuggestName;
     procedure ShowAdvanced;
     function Kind: TArchiveKind;
@@ -276,21 +278,28 @@ begin
   SuggestName;
   ListSelect(nil);
   StartButton.Enabled := FPaths <> nil;
+  ShowTotal;
+end;
 
+procedure TCompressWindow.ShowTotal;
+begin
   { a folder may hold very many files: their sizes are added up behind the window }
   var Paths := FPaths;
   TotalLabel.Caption := '압축할 파일 크기: ...';
   var Total: Int64 := 0;
+  var LeftOut := 0;
+  var Filter := ChosenFilter(ExcludeEdit.Text);
   RunInBackground(
     procedure(AToken: ICancellationToken)
     begin
-      Total := TotalSize(CollectSources(Paths, '', []));
+      Total := TotalSize(CollectSources(Paths, '', Filter, True, True, LeftOut));
     end,
     procedure
     begin
       { the list has changed meanwhile: another count is on its way }
-      if Paths = FPaths then
-        TotalLabel.Caption := '압축할 파일 크기: ' + SizeText(Total);
+      if (Paths = FPaths) and (string.Join(';', Filter.Masks) = ExcludeEdit.Text) then
+        TotalLabel.Caption := '압축할 파일 크기: ' + SizeText(Total) +
+          (if LeftOut > 0 then Format(' (제외 %d개)', [LeftOut]) else '');
     end,
     procedure(AProblem: Exception)
     begin
@@ -374,6 +383,11 @@ begin
     FormatChange(nil);
 end;
 
+procedure TCompressWindow.ExcludeExit(Sender: TObject);
+begin
+  ShowTotal;
+end;
+
 procedure TCompressWindow.EachClick(Sender: TObject);
 begin
   NameEdit.Enabled := not EachCheck.Checked;
@@ -391,7 +405,7 @@ begin
 
   var Groups: TArray<TArray<string>> := nil;
   if EachCheck.Checked then
-    for var Path in FPaths do
+    for var Path in ChosenPaths(FPaths, ChosenFilter(ExcludeEdit.Text)) do
     begin
       var Group: TArray<string> := [Path];
       Insert(Group, Groups, Length(Groups));
@@ -414,7 +428,7 @@ begin
     Options.DeleteSources := DeleteCheck.Checked;
     if KindInfo(Kind).Password then
       Options.Password := FPassword;
-    var Outcome := MakeArchive(Options, Group, ExcludeEdit.Text.Split([';']), Default(TJobOptions));
+    var Outcome := MakeArchive(Options, Group, ChosenFilter(ExcludeEdit.Text), Default(TJobOptions));
     if Outcome = joCancelled then
       Exit;
     var Made := if FileExists(FileName) then FileName else FileName + '.001';

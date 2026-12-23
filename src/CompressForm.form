@@ -122,6 +122,7 @@ form CompressWindow: TCompressWindow {
   ExcludeEdit: TEdit {
     Bounds = (120, 440, 452, 24)
     Placeholder = "*.tmp;.git"
+    OnExit = ExcludeExit
     TabOrder = 10
   }
   TestCheck: TCheckBox {

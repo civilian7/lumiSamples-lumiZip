@@ -41,7 +41,7 @@ function ExtractForUse(AArchive: TArchive; const APaths: TArray<string>; const A
 function ScanArchive(AArchive: TArchive): TJobOutcome;
 
 function TestArchives(const ANames: TArray<string>; const AOptions: TJobOptions): TJobOutcome;
-function MakeArchive(const AOptions: TCreateOptions; const APaths: TArray<string>; const AExcludes: TArray<string>;
+function MakeArchive(const AOptions: TCreateOptions; const APaths: TArray<string>; const AFilter: TSourceFilter;
   const AJob: TJobOptions): TJobOutcome;
 type
   { fills in what to change; the items are those of the archive it is given }
@@ -53,13 +53,15 @@ function EditZip(const AFileName, APassword: string; ACodePage: Integer; AAdding
 
 { each folder in a ZIP of its own, quick to make; one that is there already is brought up to date.
   ATarget: where the archives go, '' beside the folders }
-function StoreFolders(const AFolders: TArray<string>; const ATarget: string; const AExcludes: TArray<string>;
+function StoreFolders(const AFolders: TArray<string>; const ATarget: string; const AFilter: TSourceFilter;
   ALevel: Integer; ARemoveMissing: Boolean; const AJob: TJobOptions): TJobOutcome;
 { new and changed files into a ZIP that is there }
 function RefreshZip(const AFileName: string; const APaths: TArray<string>; const ABase: string;
-  const AExcludes: TArray<string>; AKeepRoot: Boolean; const AOptions: TZipOptions; ARemoveMissing: Boolean;
+  const AFilter: TSourceFilter; AKeepRoot: Boolean; const AOptions: TZipOptions; ARemoveMissing: Boolean;
   const AJob: TJobOptions): TJobOutcome;
 
+{ what the options say about AMasks, links and .gitignore }
+function ChosenFilter(const AMasks: string): TSourceFilter;
 { the items for paths that may be folders without an item of their own }
 function ItemsUnder(AArchive: TArchive; const APaths: TArray<string>): TArchiveItems;
 { '사진' for several files in 사진\, the file's own name for one }
@@ -85,6 +87,11 @@ begin
   Result.ArchiveName := ExpandFileName(AArchiveName);
   Result.Folder := ExtractFileDir(Result.ArchiveName);
   Result.Conflict := TConflictAction(EnsureRange(Settings.ConflictAction, 0, Ord(High(TConflictAction))));
+end;
+
+function ChosenFilter(const AMasks: string): TSourceFilter;
+begin
+  Result := TSourceFilter.Make(AMasks, if Settings.SkipLinks then lrSkip else lrFollow, Settings.UseGitIgnore);
 end;
 
 function ItemsUnder(AArchive: TArchive; const APaths: TArray<string>): TArchiveItems;
@@ -251,11 +258,11 @@ begin
     Result := UnusedPath(Target + Name);
 end;
 
-procedure StoreFolder(const AFolder, AArchive: string; const AExcludes: TArray<string>; ALevel: Integer;
+procedure StoreFolder(const AFolder, AArchive: string; const AFilter: TSourceFilter; ALevel: Integer;
   ARemoveMissing: Boolean; AState: TJobState);
 begin
   AState.Title := ExtractFileName(AArchive) + ' 보관';
-  var Sources := CollectSources([AFolder], '', AExcludes);
+  var Sources := CollectSources([AFolder], '', AFilter);
   if not FileExists(AArchive) then
   begin
     ForceDirectories(LongPath(ExtractFileDir(AArchive)));
@@ -275,21 +282,21 @@ begin
 end;
 
 { made in a function of its own: closures of one loop share its variables }
-function StoreWork(const AFolder, AArchive: string; const AExcludes: TArray<string>; ALevel: Integer;
+function StoreWork(const AFolder, AArchive: string; const AFilter: TSourceFilter; ALevel: Integer;
   ARemoveMissing: Boolean): TProc<TJobState>;
 begin
   var Folder := AFolder;
   var Archive := AArchive;
-  var Excludes := AExcludes;
+  var Filter := AFilter;
   var Level := ALevel;
   var RemoveMissing := ARemoveMissing;
   Result := procedure(AState: TJobState)
     begin
-      StoreFolder(Folder, Archive, Excludes, Level, RemoveMissing, AState);
+      StoreFolder(Folder, Archive, Filter, Level, RemoveMissing, AState);
     end;
 end;
 
-function StoreFolders(const AFolders: TArray<string>; const ATarget: string; const AExcludes: TArray<string>;
+function StoreFolders(const AFolders: TArray<string>; const ATarget: string; const AFilter: TSourceFilter;
   ALevel: Integer; ARemoveMissing: Boolean; const AJob: TJobOptions): TJobOutcome;
 begin
   Result := joDone;
@@ -303,7 +310,7 @@ begin
     var Place := StorePlace(Folder, ATarget);
     if StartsText(Folder + '\', Place) then
       raise EArchiveProblem.Create('보관할 폴더 안에는 보관할 수 없습니다: ' + Place);
-    var Outcome := RunJob(ExtractFileName(Place) + ' 보관', StoreWork(Folder, Place, AExcludes, ALevel, ARemoveMissing),
+    var Outcome := RunJob(ExtractFileName(Place) + ' 보관', StoreWork(Folder, Place, AFilter, ALevel, ARemoveMissing),
       AJob, var Problems);
     if (ATarget <> '') and FileExists(Place) then
     begin
@@ -318,20 +325,20 @@ begin
 end;
 
 function RefreshZip(const AFileName: string; const APaths: TArray<string>; const ABase: string;
-  const AExcludes: TArray<string>; AKeepRoot: Boolean; const AOptions: TZipOptions; ARemoveMissing: Boolean;
+  const AFilter: TSourceFilter; AKeepRoot: Boolean; const AOptions: TZipOptions; ARemoveMissing: Boolean;
   const AJob: TJobOptions): TJobOutcome;
 begin
   var FileName := AFileName;
   var Paths := APaths;
   var Base := ABase;
-  var Excludes := AExcludes;
+  var Filter := AFilter;
   var KeepRoot := AKeepRoot;
   var Options := AOptions;
   var RemoveMissing := ARemoveMissing;
   Result := RunJob(ExtractFileName(FileName) + ' 업데이트',
     procedure(AState: TJobState)
     begin
-      var Counts := UpdateZip(FileName, CollectSources(Paths, Base, Excludes, KeepRoot), Options, RemoveMissing, AState);
+      var Counts := UpdateZip(FileName, CollectSources(Paths, Base, Filter, KeepRoot), Options, RemoveMissing, AState);
       AState.Title := ExtractFileName(FileName) + ': ' + CountsText(Counts);
     end, AJob, var Problems);
 end;
@@ -355,27 +362,27 @@ begin
     end, AOptions, var Problems);
 end;
 
-function MakeArchive(const AOptions: TCreateOptions; const APaths: TArray<string>; const AExcludes: TArray<string>;
+function MakeArchive(const AOptions: TCreateOptions; const APaths: TArray<string>; const AFilter: TSourceFilter;
   const AJob: TJobOptions): TJobOutcome;
 begin
   var Options := AOptions;
   var Paths := APaths;
-  var Excludes := AExcludes;
+  var Filter := AFilter;
   Result := RunJob(ExtractFileName(Options.FileName) + ' 압축',
     procedure(AState: TJobState)
     begin
       var Before := AState.ProblemCount;
-      var Sources := CollectSources(Paths, '', Excludes);
+      var Sources := CollectSources(Paths, '', Filter, True, True, var LeftOut);
       CreateArchive(Options, Sources, AState);
       { a file that could not be read is not in the archive: nothing is deleted then }
       if not Options.DeleteSources or (AState.ProblemCount > Before) then
         Exit;
       { what was left out must stay, and the folders it is in }
-      if Length(CollectSources(Paths, '', nil)) <> Length(Sources) then
+      if LeftOut > 0 then
       begin
         Paths := nil;
         for var Source in Sources do
-          if not Source.Folder then
+          if not Source.Folder and not Source.ThroughLink then
             Paths := Paths + [Source.FullPath];
       end;
       RemoveFiles(Paths, Settings.UseRecycleBin);

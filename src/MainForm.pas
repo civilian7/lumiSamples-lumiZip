@@ -1636,7 +1636,7 @@ begin
   Edit(True,
     procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
     begin
-      AChanges.Add := CollectSources(Paths, Base, Settings.Excludes.Split([';']));
+      AChanges.Add := CollectSources(Paths, Base, ChosenFilter(Settings.Excludes));
     end);
 end;
 
@@ -1747,7 +1747,7 @@ begin
       Edit(True,
         procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
         begin
-          AChanges.Add := CollectSources([Opened.DiskPath], ParentOf(Opened.ItemPath), nil);
+          AChanges.Add := CollectSources([Opened.DiskPath], ParentOf(Opened.ItemPath), TSourceFilter.Make(''));
         end);
       { the archive was loaded again: the rest at the next time }
       Break;

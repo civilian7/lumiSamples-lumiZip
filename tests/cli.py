@@ -1,5 +1,5 @@
 """The program's own command line (bin/LumiZip.exe), silent (-y): what a script or Explorer's menu starts."""
-import concurrent.futures, ctypes, os, random, shutil, subprocess, sys, tarfile, time, unicodedata, zipfile
+import _winapi, concurrent.futures, ctypes, os, random, shutil, subprocess, sys, tarfile, time, unicodedata, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -16,7 +16,7 @@ def test(f):
 
 def run(*args, ok=0, exe=EXE, env=None):
     r = subprocess.run([str(exe), *map(str, args), '-y'], capture_output=True, timeout=40, env=env)
-    assert r.returncode == ok, f'exit {r.returncode}, expected {ok}: {args}'
+    assert ok is None or r.returncode == ok, f'exit {r.returncode}, expected {ok}: {args}'
     return r.stdout.decode('utf-8', 'replace')
 
 
@@ -208,6 +208,111 @@ def excludes(d):
     run('bc', '-fmt:zip', f'-list:{listed}', env=options(d, {}))
     got = names(d / '자료.zip')
     assert '자료/sub/.DS_Store' not in got and '자료/.git/config' in got, got
+
+
+def git(folder, *args):
+    env = {**os.environ, 'GIT_CONFIG_GLOBAL': 'NUL', 'GIT_CONFIG_NOSYSTEM': '1'}
+    r = subprocess.run(['git', '-C', str(folder), '-c', 'core.ignorecase=true', *args], capture_output=True, env=env)
+    assert r.returncode == 0, r.stderr.decode('utf-8', 'replace')
+    return r.stdout
+
+
+@test
+def git_ignore(d):
+    """what is left out is what Git leaves out: rules made at random, in several folders"""
+    if not shutil.which('git'):
+        return
+    rnd = random.Random(11)
+    names_ = ['a', 'b', 'ab', 'Build', 'x.log', 'y.LOG', 'a b', '#c', '!d', 'z.o', 'a-c', '한글.txt', '[k]', 'x1', '.env']
+    s = d / 'repo'
+    folders = ['', 'a', 'b', 'a/b', 'a/b/a', 'Build', 'b/Build', 'a/sub/deep']
+    for folder in folders:
+        (s / folder).mkdir(parents=True, exist_ok=True)
+    for folder in folders:
+        for n in names_:
+            if not (s / folder / n).exists() and rnd.random() < .8:
+                (s / folder / n).write_bytes(b'.')
+    git(s, 'init', '-q')
+    parts = ['a', 'b', '*', '**', '?', 'build', '*.log', 'x*', '[a-c]', '[!a]', '[^x]*', '[[:digit:]]', 'a*c', '*b*', '\\#c',
+             '\\!d', '#c', 'sub', 'deep', '한글.*', '\\[k\\]', '[]a]', '***', 'a**', '*.?', 'x[[:alnum:]]', '[a', 'a\\', 'a\\ b',
+             '[a\\-c]*', '**b', 'a b  ', 'a\\ ', '.env']
+
+    def rule():
+        text = '/'.join(rnd.choice(parts) for _ in range(rnd.choice((1, 1, 1, 2, 2, 3))))
+        return rnd.choice(('', '', '', '!')) + rnd.choice(('', '', '/')) + text + rnd.choice(('', '', '/'))
+
+    for n in range(60):
+        for folder in ('', 'a', 'a/b'):
+            f = s / folder / '.gitignore'
+            f.unlink(missing_ok=True)
+            if folder == '' or rnd.random() < .5:
+                end = rnd.choice(('\n', '\r\n'))
+                rules = [rule() for _ in range(rnd.randint(1, 5))]
+                f.write_bytes((rnd.choice(('', '\ufeff')) + end.join(rules) + rnd.choice(('', end))).encode())
+        for top in (s, s / 'a'):  # a part of it follows the rules above it too
+            want = {n for n in git(top, 'ls-files', '-co', '--exclude-standard', '-z').decode().split('\0') if n}
+            if top != s and git(s, 'ls-files', '-oi', '--directory', '--exclude-standard', '-z').decode().split('\0').count('a/'):
+                continue  # chosen though it is ignored itself: Git has nothing to compare with
+            z = d / 'g.zip'
+            z.unlink(missing_ok=True)
+            run('c', z, top, '-storeroot:no', '-gitignore', '-ex:.git/', ok=None)
+            got = {n for n in names(z) if n[-1] != '/'} if z.exists() else set()
+            assert got == want, (n, top.name, got ^ want, {str(p.relative_to(s)): p.read_bytes() for p in s.rglob('.gitignore')})
+
+
+@test
+def git_nested(d):
+    s = d / 's'
+    for name in ('.git/x', 'a.log', 'in/.git/x', 'in/b.log', 'in/deep/c.log'):
+        (s / name).parent.mkdir(parents=True, exist_ok=True)
+        (s / name).write_bytes(b'x')
+    (s / '.gitignore').write_bytes(b'*.log\n')
+    run('c', d / 'a.zip', s, '-gitignore', '-ex:.git')
+    got = names(d / 'a.zip')
+    assert 's/a.log' not in got and 's/in/b.log' in got and 's/in/deep/c.log' in got, got
+    # a backup has all, whatever the options say
+    run('s', s, env=options(d, {'UseGitIgnore': 'true'}))
+    assert 's/a.log' in names(d / 's.zip')
+
+
+@test
+def links(d):
+    s = source(d)
+    far = d / 'far'
+    (far / 'deep').mkdir(parents=True)
+    (far / 'deep' / 'big.bin').write_bytes(b'far' * 100000)
+    for at, to in ((s / 'join', far), (s / 'loop', s), (s / '하위' / 'up', d / '자료')):
+        _winapi.CreateJunction(str(to), str(at))
+    try:
+        os.symlink(far / 'deep' / 'big.bin', s / 'link.bin')
+        symlinks = True
+    except OSError:
+        symlinks = False  # needs the developer mode
+    try:
+        plain = {'자료/', '자료/skip.tmp', '자료/하나.txt', '자료/하위/', '자료/하위/둘.txt'}
+        run('c', d / 'skip.zip', s, '-links:skip')
+        assert set(names(d / 'skip.zip')) == plain, names(d / 'skip.zip')
+        run('c', d / 'plain.zip', s)
+        want = plain | {'자료/join/', '자료/loop/', '자료/하위/up/'} | ({'자료/link.bin'} if symlinks else set())
+        assert set(names(d / 'plain.zip')) == want
+        run('c', d / 'follow.zip', s, '-links:follow')
+        assert set(names(d / 'follow.zip')) == want | {'자료/join/deep/', '자료/join/deep/big.bin'}, names(d / 'follow.zip')
+        # among others it is left out, alone it is meant
+        run('c', d / 'two.zip', s / 'join', s / '하나.txt', '-links:skip')
+        assert names(d / 'two.zip') == ['하나.txt']
+        run('c', d / 'one.zip', s / 'join', '-links:skip')
+        assert 'join/deep/big.bin' in names(d / 'one.zip')
+        # a followed file has its own size: the second time nothing has changed
+        run('u', d / 'follow.zip', s, '-links:follow')
+        was = (d / 'follow.zip').read_bytes()
+        run('u', d / 'follow.zip', s, '-links:follow')
+        assert (d / 'follow.zip').read_bytes() == was
+        run('s', s, env=options(d, {}))
+        assert set(names(d / '자료.zip')) == plain
+        run('c', d / 'bad.zip', s, '-links:x', ok=1)
+    finally:
+        for at in (s / 'join', s / 'loop', s / '하위' / 'up'):
+            os.rmdir(at)
 
 
 def options(d, values):

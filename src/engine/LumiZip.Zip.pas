@@ -29,6 +29,8 @@ type
     { the same in seconds since 1970, UTC }
     UnixTime: Int64;
     Attributes: Cardinal;
+    { it is in a folder behind a link: deleting it would delete it elsewhere }
+    ThroughLink: Boolean;
   end;
 
   TSourceEntries = TArray<TSourceEntry>;

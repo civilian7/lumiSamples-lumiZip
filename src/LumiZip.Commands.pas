@@ -111,9 +111,20 @@ begin
 end;
 
 { Explorer's menu has no switches: there it is what the options say. A script gets everything it does not leave out }
-function ExcludesOf(const ALine: TCommandLine): TArray<string>;
+function FilterOf(const ALine: TCommandLine): TSourceFilter;
 begin
-  Result := ALine.Value('ex', if ALine.IsFromExplorer then Settings.Excludes else '').Split([';']);
+  Result := if ALine.IsFromExplorer then ChosenFilter(Settings.Excludes) else TSourceFilter.Make('');
+  if ALine.Has('ex') then
+    Result.Masks := ALine.Value('ex').Split([';']);
+  if ALine.Has('gitignore') then
+    Result.GitIgnore := True;
+  if ALine.Has('links') then
+    case ALine.Value('links').ToLower of
+      'skip': Result.Links := lrSkip;
+      'follow': Result.Links := lrFollow;
+    else
+      raise EArchiveProblem.Create('-links:skip 또는 -links:follow');
+    end;
 end;
 
 procedure SetOutcome(AOutcome: TJobOutcome);
@@ -190,14 +201,14 @@ begin
   Options.Threads := StrToIntDef(ALine.Value('t'), Options.Threads);
   Options.Comment := if ALine.Has('cmtfile') then TFile.ReadAllText(ALine.Value('cmtfile')) else ALine.Value('cmt');
   var Paths := APaths;
-  var Excludes := ExcludesOf(ALine);
+  var Filter := FilterOf(ALine);
   var Root := NormalizeItemPath(ALine.Value('root'));
   var KeepRoot := not SameText(ALine.Value('storeroot'), 'no');
   var Recurse := not ALine.Has('r-');
   Result := RunJob(ExtractFileName(Options.FileName) + ' 압축',
     procedure(AState: TJobState)
     begin
-      CreateArchive(Options, CollectSources(Paths, Root, Excludes, KeepRoot, Recurse), AState);
+      CreateArchive(Options, CollectSources(Paths, Root, Filter, KeepRoot, Recurse), AState);
     end, JobOf(ALine), var Problems);
 end;
 
@@ -205,8 +216,14 @@ procedure RunStore(const ALine: TCommandLine; const AFolders: TArray<string>);
 begin
   var Job := JobOf(ALine);
   Job.KeepOpen := ALine.IsFromExplorer and not Job.Silent;
-  SetOutcome(StoreFolders(AFolders, ALine.Value('o', Settings.StoreFolder),
-    ALine.Value('ex', Settings.Excludes).Split([';']), LevelOf(ALine, StoreLevel), ALine.Has('sync'), Job));
+  { a backup: what .gitignore leaves out is wanted in it, unless one says so }
+  var Filter := FilterOf(ALine);
+  Filter.GitIgnore := ALine.Has('gitignore');
+  if not ALine.Has('ex') then
+    Filter.Masks := Settings.Excludes.Split([';']);
+  if not ALine.Has('links') then
+    Filter.Links := ChosenFilter('').Links;
+  SetOutcome(StoreFolders(AFolders, ALine.Value('o', Settings.StoreFolder), Filter, LevelOf(ALine, StoreLevel), ALine.Has('sync'), Job));
 end;
 
 procedure RunUpdate(const ALine: TCommandLine; const AArchive: string; const APaths: TArray<string>);
@@ -222,7 +239,7 @@ begin
   Options.Utf8Names := Settings.Utf8Names;
   Options.StoreCompressed := Settings.StoreCompressed;
   SetOutcome(RefreshZip(ExpandFileName(AArchive), APaths, NormalizeItemPath(ALine.Value('root')),
-    ExcludesOf(ALine), not SameText(ALine.Value('storeroot'), 'no'), Options, ALine.Has('sync'),
+    FilterOf(ALine), not SameText(ALine.Value('storeroot'), 'no'), Options, ALine.Has('sync'),
     JobOf(ALine)));
 end;
 
@@ -320,7 +337,7 @@ begin
       else
         SetOutcome(CreateOne(ALine, Paths[0], Rest));
     'bc':
-      for var Path in Paths do
+      for var Path in ChosenPaths(Paths, FilterOf(ALine)) do
         SetOutcome(CreateOne(ALine, SuggestedArchiveName([Path], KindOfName(ALine.Value('fmt', 'zip'))), [Path]));
     's': RunStore(ALine, Paths);
     'u': RunUpdate(ALine, Paths[0], Rest);
@@ -329,14 +346,14 @@ begin
         SetOutcome(CreateOne(ALine, Paths[0], Rest))
       else
       begin
-        var Excludes := ExcludesOf(ALine);
+        var Filter := FilterOf(ALine);
         var Root := NormalizeItemPath(ALine.Value('root'));
         var KeepRoot := not SameText(ALine.Value('storeroot'), 'no');
         var Recurse := not ALine.Has('r-');
         RunEdit(ALine, Paths[0], True,
           procedure(AArchive: TZipArchive; var AChanges: TZipChanges)
           begin
-            AChanges.Add := CollectSources(Rest, Root, Excludes, KeepRoot, Recurse);
+            AChanges.Add := CollectSources(Rest, Root, Filter, KeepRoot, Recurse);
           end);
       end;
     'd':
