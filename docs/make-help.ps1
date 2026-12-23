@@ -55,10 +55,10 @@ $contents = -join ($entries | ForEach-Object {
 
 $style = @'
 :root { color-scheme: light dark; --text: #202020; --quiet: #5c6370; --back: #ffffff; --soft: #f4f5f7; --line: #dcdfe4; --link: #0060c0;
-  --note: #eef5fd; --note-line: #3b8ede; --mark: #fff0a8; --red: #c92a2b }
+  --note: #eef5fd; --note-line: #3b8ede; --mark: #fff0a8; --red: #c92a2b; --key: #fcfcfd; --key-line: #c3c8cf }
 @media (prefers-color-scheme: dark) {
   :root { --text: #e6e6e6; --quiet: #a8adb7; --back: #1e1e1e; --soft: #2a2a2a; --line: #444444; --link: #4fc1ff;
-    --note: #22303f; --note-line: #4fa3e8; --mark: #6b5a00; --red: #ff7b7b }
+    --note: #22303f; --note-line: #4fa3e8; --mark: #6b5a00; --red: #ff7b7b; --key: #33373d; --key-line: #5a616b }
 }
 * { box-sizing: border-box }
 html { scroll-padding-top: 20px }
@@ -99,6 +99,7 @@ summary { padding: 10px 0; cursor: pointer; font-weight: 600 }
 table { border-collapse: collapse; margin: 16px 0; display: block; overflow-x: auto; font-size: 14px }
 th { white-space: nowrap; background: var(--soft) } th, td { padding: 6px 12px; border: 1px solid var(--line); text-align: left }
 code { padding: 2px 6px; border-radius: 4px; background: var(--soft); font: 13px Consolas, "Malgun Gothic", monospace }
+kbd { display: inline-block; margin: 0 1px; min-width: 12px; padding: 1px 7px 2px; border: 1px solid var(--key-line); border-bottom-width: 3px; border-radius: 5px; background: var(--key); font: 12px/1.5 "Segoe UI", "Malgun Gothic", sans-serif; text-align: center; white-space: nowrap }
 pre { padding: 12px 16px; border-radius: 6px; background: var(--soft); overflow-x: auto } pre code { padding: 0 }
 pre.console { background: #1e1e1e; color: #e6e6e6 } pre.console code { background: none; color: inherit } .say { color: #7fbf7f } .prompt { color: #8a8a8a; user-select: none }
 .hit { animation: hit 2.5s ease-out } @keyframes hit { from { background: var(--mark) } }
