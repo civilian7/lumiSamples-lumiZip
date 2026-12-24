@@ -16,6 +16,8 @@ pwsh native\build.ps1                       bin\lumiarc.dll (libarchive, xz, zst
 
 ## Microsoft Store 패키지
 
+스토어 페이지는 https://apps.microsoft.com/detail/9MV95C4VC73G 이다.
+
 ```
 pwsh store\build.ps1              out\release\LumiZip-<버전>.msix
 pwsh store\build.ps1 -Register    만든 다음 이 PC에 등록해서 시험한다 (Windows 개발자 모드 필요)
