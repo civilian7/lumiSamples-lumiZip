@@ -1,0 +1,12 @@
+/* The accent of the program: a quiet blue in place of the bright one of Windows. It is the ground of the main buttons,
+   the check marks, the focus and what is selected; the white text on it keeps a contrast of 4.5 or more. */
+
+:root {
+  --accent: rgb(74 111 148);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent: rgb(79 117 153);
+  }
+}
