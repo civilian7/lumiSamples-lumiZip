@@ -20,10 +20,11 @@
   </Dependencies>
   <Resources>
     <Resource Language="ko-KR" />
+    <Resource Language="en-US" />
   </Resources>
   <Applications>
     <Application Id="lumiZip" Executable="LumiZip.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="lumiZip" Description="ZIP, 7Z, RAR, ALZ, EGG를 여는 압축 프로그램"
+      <uap:VisualElements DisplayName="lumiZip" Description="ms-resource:Description"
         BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
@@ -31,7 +32,7 @@
       <Extensions>
         <uap:Extension Category="windows.fileTypeAssociation">
           <uap:FileTypeAssociation Name="archive">
-            <uap:DisplayName>압축 파일</uap:DisplayName>
+            <uap:DisplayName>ms-resource:FileType</uap:DisplayName>
             <uap:Logo>Assets\Square44x44Logo.png</uap:Logo>
             <uap:SupportedFileTypes>
 {fileTypes}

@@ -30,8 +30,9 @@ $makepri = Join-Path $sdk.DirectoryName 'makepri.exe'
 
 $version = (Get-Content (Join-Path $project 'LumiZip.lumiproj') -Raw | ConvertFrom-Json).versionInfo.version
 if ($version -notmatch '^(\d+)\.(\d+)\.(\d+)$') { throw "versionInfo.version is to be like 1.2.0, not '$version'" }
-# the Store takes no version that starts with 0, and keeps the fourth number for itself: 0.8.0 is 1.8.0.0, 1.0.0 is 2.0.0.0
-$packageVersion = '{0}.{1}.{2}.0' -f (1 + $Matches[1]), $Matches[2], $Matches[3]
+# the Store takes no version that starts with 0, and keeps the fourth number for itself
+if ($Matches[1] -eq '0') { throw "the Store takes no version that starts with 0: $version" }
+$packageVersion = "$version.0"
 
 Invoke-Native 'building the application' { & $Lumi build $project }
 $publish = Get-Content (Join-Path $project 'launcher\publish.json') -Raw | ConvertFrom-Json
@@ -57,6 +58,9 @@ $values = @{
 foreach ($name in 'name', 'publisher', 'publisherDisplayName') { $values[$name] = [Security.SecurityElement]::Escape($identity.$name) }
 foreach ($name in $values.Keys) { $manifest = $manifest.Replace("{$name}", $values[$name]) }
 Set-Content (Join-Path $stage 'AppxManifest.xml') $manifest -Encoding utf8NoBOM
+
+# what Windows shows of the package, in each language
+Copy-Item (Join-Path $PSScriptRoot 'Strings') $stage -Recurse
 
 # the icon on a canvas, at a share of its height
 Add-Type -AssemblyName System.Drawing
@@ -90,7 +94,7 @@ foreach ($size in 16, 20, 24, 32, 48, 64, 256) {
 }
 $config = Join-Path $out 'priconfig.xml'
 Invoke-Native 'makepri' { & $makepri createconfig /cf $config /dq ko-KR /pv 10.0.0 /o }
-# one package: resources split off for other scales would not be looked at
+# one package: resources split off for other scales or languages would not be looked at
 $settings = [xml](Get-Content $config -Raw)
 $split = $settings.SelectSingleNode('/resources/packaging')
 if ($split) { $split.ParentNode.RemoveChild($split) | Out-Null }
@@ -100,6 +104,8 @@ Invoke-Native 'makepri' { & $makepri new /pr $stage /cf $config /mn (Join-Path $
 $release = Join-Path $project 'out\release'
 New-Item -ItemType Directory -Force $release | Out-Null
 $package = Join-Path $release "LumiZip-$version.msix"
+# it is in resources.pri now
+Remove-Item (Join-Path $stage 'Strings') -Recurse
 Invoke-Native 'makeappx' { & $sdk pack /d $stage /p $package /o }
 Write-Host ('{0}  {1:n1} MB, package version {2}' -f $package, ((Get-Item $package).Length / 1MB), $packageVersion)
 if (-not $identity.fromPartnerCenter) {
