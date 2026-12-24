@@ -27,6 +27,10 @@ public static class MenuTest {
   interface IContextMenu { [PreserveSig] int QueryContextMenu(IntPtr m, uint i, uint a, uint b, uint f); void InvokeCommand(ref Invoke i); }
   [StructLayout(LayoutKind.Sequential)] struct Invoke { public int Size, Mask; public IntPtr Window, Verb, Parameters, Folder; public int Show, HotKey; public IntPtr Icon; }
   public static void UseKey(IntPtr key) { RegOverridePredefKey(new IntPtr(unchecked((int)0x80000001)), key); }
+  [DllImport("user32")] static extern IntPtr GetSubMenu(IntPtr m, int i);
+  static void Read(IntPtr menu, string before, List<string> texts) {
+    for (int i = 0; i < GetMenuItemCount(menu); i++) { var text = new StringBuilder(500); GetMenuString(menu, (uint)i, text, 500, 0x400);
+      texts.Add(before + text); var under = GetSubMenu(menu, i); if (under != IntPtr.Zero) Read(under, before + text + " > ", texts); } }
   public static string[] Entries(string dll, string[] files, int invoke) {
     var folderId = new Guid("000214E6-0000-0000-C000-000000000046"); var ids = new List<IntPtr>(); IShellFolder folder = null;
     foreach (var file in files) { SHParseDisplayName(file, IntPtr.Zero, out var id, 0, out var _); SHBindToParent(id, ref folderId, out folder, out var child); ids.Add(child); }
@@ -39,8 +43,7 @@ public static class MenuTest {
     var unknown = new Guid("00000000-0000-0000-C000-000000000046"); factory.CreateInstance(IntPtr.Zero, ref unknown, out var made);
     ((IShellExtInit)made).Initialize(IntPtr.Zero, data, IntPtr.Zero);
     var menu = CreatePopupMenu(); var count = ((IContextMenu)made).QueryContextMenu(menu, 0, 100, 200, 0);
-    var texts = new List<string>();
-    for (int i = 0; i < GetMenuItemCount(menu); i++) { var text = new StringBuilder(500); GetMenuString(menu, (uint)i, text, 500, 0x400); texts.Add(text.ToString()); }
+    var texts = new List<string>(); Read(menu, "", texts);
     if (count != texts.Count) throw new Exception("count " + count);
     if (invoke >= 0) { var x = new Invoke { Verb = (IntPtr)invoke, Show = 1 }; x.Size = Marshal.SizeOf(x); ((IContextMenu)made).InvokeCommand(ref x); }
     return texts.ToArray(); } }
@@ -48,19 +51,47 @@ public static class MenuTest {
 $work = Join-Path $PSScriptRoot 'out\메뉴 & 시험'
 Remove-Item $work -Recurse -Force -ErrorAction Ignore
 New-Item -ItemType Directory -Force "$work\folder" | Out-Null
-'a.txt', 'b.txt', '사진.zip', '자료 & 표.7z' | ForEach-Object { Set-Content "$work\$_" 'x' }
+New-Item -ItemType Directory "$work\folder.zip" | Out-Null
+'a.txt', 'b.txt', '사진.zip', '자료 & 표.7z', '나눔.z01', '나눔.z02', '나눔.zip' | ForEach-Object { Set-Content "$work\$_" 'x' }
 $dllPath = (Resolve-Path $Dll).Path
 $keyName = "Software\lumiZipMenuTest"
 $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($keyName)
 try {
     $class = $key.CreateSubKey('Software\Classes\CLSID\{6F0C0B5E-4C1B-4C0E-9E55-7B1D5A3C2E41}')
     $class.SetValue('Program', (Join-Path (Split-Path $dllPath) 'LumiZip.exe'))
-    $class.SetValue('Archives', '.zip;.7z;.egg;')
+    $class.SetValue('Archives', '.zip;.7z;.egg;.z01;')
     [MenuTest]::UseKey($key.Handle.DangerousGetHandle())
+    foreach ($language in 'ko', 'en') {
+    $key.CreateSubKey('Software\lumiZip').SetValue('Language', $language)
     foreach ($names in @('사진.zip'), @('사진.zip', '자료 & 표.7z'), @('a.txt'), @('a.txt', 'b.txt'), @('folder'), @('a.txt', '사진.zip'), @('자료 & 표.7z')) {
         '== ' + ($names -join ' + ')
         [MenuTest]::Entries($dllPath, [string[]]($names | ForEach-Object { "$work\$_" }), -1) | ForEach-Object { "  $_" }
     }
+    }
+    # what the options leave out, and all under one
+    function Compare-Entries([string]$Hidden, [string]$Cascade, [string[]]$Names, [string[]]$Expected) {
+        $options = $key.CreateSubKey('Software\lumiZip')
+        $options.SetValue('Language', 'ko'); $options.SetValue('MenuHidden', $Hidden); $options.SetValue('MenuCascade', $Cascade)
+        $found = [MenuTest]::Entries($dllPath, [string[]]($Names | ForEach-Object { "$work\$_" }), -1)
+        if (($found -join '|') -cne ($Expected -join '|')) { throw "hidden '$Hidden' cascade '$Cascade': $($found -join '|')" }
+    }
+    $all = ';bx -target:here;bx -target:auto;bx -target:name;x -target:dlg;open;c -fmt:zip;c -fmt:7z;bc -fmt:zip;cd;h;'
+    Compare-Entries ';bx -target:here;open;h;' '' '사진.zip' '알아서 풀기(&Z)', '사진\ 에 풀기(&E)', 'lumiZip으로 압축 풀기(&B)...'
+    Compare-Entries ';c -fmt:7z;' '' 'folder' 'folder.zip으로 압축하기(&Z)', 'lumiZip으로 압축하기(&L)...', '체크섬 정보...'
+    Compare-Entries $all '' '사진.zip' @()
+    Compare-Entries $all '1' '사진.zip' @()
+    Compare-Entries $all '1' 'folder' 'lumiZip', 'lumiZip > lumiZip 폴더 보관'
+    Compare-Entries "${all}s;" '1' 'folder' @()
+    Compare-Entries ';c -fmt:7z;h;' '1' 'a.txt' 'lumiZip', 'lumiZip > a.zip으로 압축하기(&Z)', 'lumiZip > lumiZip으로 압축하기(&L)...'
+    Compare-Entries '' '' 'a.txt' 'a.zip으로 압축하기(&Z)', 'a.7z로 압축하기(&7)', 'lumiZip으로 압축하기(&L)...', '체크섬 정보...'
+    # archives among other files, and the parts of a split one
+    $packing = "$(Split-Path $work -Leaf)".Replace('&', '&&')
+    $packing = "$packing.zip으로 압축하기(&Z)", "$packing.7z로 압축하기(&7)", '각각 파일명/폴더명으로 압축하기(&U)', 'lumiZip으로 압축하기(&L)...', '체크섬 정보...'
+    $some = '압축 파일만 여기에 풀기(&X)', '압축 파일만 각각 알아서 풀기(&1)', '압축 파일만 각각 파일명 폴더에 풀기(&E)', 'lumiZip으로 압축 파일만 풀기(&B)...'
+    Compare-Entries '' '' ('a.txt', '사진.zip', 'folder') ($some + $packing)
+    Compare-Entries '' '' ('나눔.z01', '나눔.z02', '나눔.zip') ($some + $packing)
+    Compare-Entries '' '' ('a.txt', 'folder.zip') $packing
+    'options: ok'
     if ($Start) {
         [MenuTest]::Entries($dllPath, [string[]]("$work\a.txt", "$work\b.txt"), 1) | Out-Null
         $made = "$work\$(Split-Path $work -Leaf).7z"
