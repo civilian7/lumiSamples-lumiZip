@@ -1,0 +1,57 @@
+format 1
+
+form ReclaimWindow: TReclaimWindow {
+  Caption = "디스크 공간 확인"
+  Width = 580
+  Height = 324
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+
+  Message: TLabel {
+    AutoSize = false
+    Bounds = (16, 16, 548, 24)
+    Style = "font-size: 15px; font-weight: 600"
+  }
+  SpaceLabel: TLabel {
+    Bounds = (16, 44, 548, 20)
+  }
+  WarningLabel: TLabel {
+    AutoSize = false
+    Bounds = (16, 76, 548, 22)
+    Style = "font-weight: 600"
+  }
+  DetailLabel: TLabel {
+    AutoSize = false
+    Bounds = (16, 102, 548, 116)
+    Layout = svaTop
+    WordWrap = true
+  }
+  AgreeCheck: TCheckBox {
+    Bounds = (16, 230, 548, 24)
+    Caption = "압축 파일이 사라지는 것을 이해했습니다(&U)"
+    OnClick = AgreeClick
+  }
+  Footer: TPanel {
+    Bounds = (0, 0, 580, 52)
+    Align = alBottom
+    ReclaimButton: TButton {
+      Bounds = (20, 10, 176, 30)
+      Caption = "원본을 지우면서 풀기(&R)"
+      Enabled = false
+      ModalResult = 101
+    }
+    PlainButton: TButton {
+      Bounds = (204, 10, 120, 30)
+      Caption = "그냥 풀기(&N)"
+      ModalResult = 102
+    }
+    StopButton: TButton {
+      Bounds = (448, 10, 112, 30)
+      Anchors = [akTop, akRight]
+      Caption = "취소"
+      Default = true
+      Cancel = true
+      ModalResult = 2
+    }
+  }
+}
