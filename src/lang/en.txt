@@ -1,0 +1,664 @@
+    남은 시간: %s	    Remaining: %s
+    속도: %s/초	    Speed: %s/s
+   선택 %s개	   Selected: %s
+ (제외 %s개)	 (%s left out)
+ ISO 9660 목록을 대신 보여 줍니다. 빠진 파일이 있을 수 있습니다.	 The ISO 9660 list is shown instead. Some files may be missing.
+ 압축 파일	 Archive
+ 외 %s개	 and %s more
+ 일치	 matches
+"%s" 폴더에 풀기	Extract to "%s"
+"%s"의 암호를 입력하세요.	Enter the password for "%s".
+%s %s개	%s: %s
+%s (%.0n 바이트)	%s (%.0n bytes)
+%s (*%s)|*%s|모든 파일 (*.*)|*.*	%s (*%s)|*%s|All files (*.*)|*.*
+%s 만드는 중	Creating %s
+%s 보관	Backing up %s
+%s 복구	Repairing %s
+%s 설명 편집	Comment on %s
+%s 수정	Modifying %s
+%s 악성코드 검사	Scanning %s
+%s 압축	Compressing %s
+%s 압축 풀기	Extracting %s
+%s 업데이트	Updating %s
+%s 열기	Opening %s
+%s 저장	Saving %s
+%s 체크섬	Checksums of %s
+%s 테스트	Testing %s
+%s 파일을 만들었습니다	%s was created
+%s 파일을 삭제하시겠습니까?	Delete %s?
+%s 파일을 압축 파일에서 삭제하시겠습니까?	Delete %s from the archive?
+%s 파일을 완전히 삭제하시겠습니까? 되돌릴 수 없습니다.	Permanently delete %s? This cannot be undone.
+%s 파일이 수정되었습니다. 압축 파일에 반영하시겠습니까?	%s has been modified. Update it in the archive?
+%s 파일이 수정되었습니다. 이 압축 파일은 수정할 수 없습니다. 다른 곳에 저장하시겠습니까?	%s has been modified, but this archive cannot be changed. Save the file somewhere else?
+%s 파티션은 읽을 수 없어 통째로 보여 줍니다.	The %s partition cannot be read, so it is shown as one file.
+%s 푸는 중	Extracting %s
+%s 형식은 파일 하나만 압축할 수 있습니다.	The %s format can only hold a single file.
+%s 확인하는 중	Checking %s
+%s. 파일 %s개, 각 %s	%s. %s files, %s each
+%s: 추가 %s개	%s: added %s
+%s개를 꺼냈고 %s개는 압축 파일에 남아 있습니다. 압축 파일을 다시 풀면 이어서 합니다.	%s items were taken out and %s are still in the archive. Extract the archive again to go on.
+, 삭제 %s개	, removed: %s
+-links:skip 또는 -links:follow	-links:skip or -links:follow
+-profile은 c와 bc에서만 쓸 수 있습니다.	-profile can only be used with c and bc.
+.gitignore에 적힌 파일 제외 (폴더 보관은 해당 없음)	Leave out files listed in .gitignore (not for folder backups)
+100KB 이상	100 KB or more
+100MB 이상	100 MB or more
+10MB 이상	10 MB or more
+1MB 이상	1 MB or more
+: 같은 이름의 폴더가 있어 덮어쓸 수 없습니다.	: a folder with the same name is in the way.
+: 링크는 풀지 않습니다.	: links are not extracted.
+: 문제가 있어 원본을 삭제하지 않았습니다.	: there was a problem, so the original was not deleted.
+: 삭제하지 못했습니다. 	: could not be deleted. 
+: 압축하는 동안 파일이 작아졌습니다.	: the file became smaller while it was being compressed.
+: 지원하지 않는 압축 방식입니다(	: unsupported compression method (
+: 파일 이름으로 쓸 수 없는 이름입니다.	: this name cannot be used for a file.
+: 파일을 덮어쓸 수 없습니다. 	: cannot overwrite the file. 
+: 파일을 만들 수 없습니다. 	: cannot create the file. 
+: 파일을 쓸 수 없습니다. 	: cannot write the file. 
+: 폴더를 읽을 수 없습니다. 	: cannot read the folder. 
+AES-256으로 암호화합니다. 암호를 비우면 걸린 암호를 없앱니다.	Encrypted with AES-256. Leave the password empty to remove the one it has.
+AES-256으로 암호화합니다. 암호를 비우면 암호 없이 압축합니다.	Encrypts with AES-256. Leave the password empty to compress without one.
+CD-R, CD-RW 에 여러 번 나누어 기록한 UDF 는 지원하지 않습니다.	UDF recorded on CD-R or CD-RW in several sessions is not supported.
+CPU 스레드 개수 (0: 자동):	CPU threads (0: automatic):
+CRC 가 다릅니다. 암호가 틀렸거나 파일이 손상되었습니다.	CRC mismatch. The password is wrong, or the file is damaged.
+CRC 가 다릅니다. 앞에서 푼 파일도 손상되었을 수 있습니다.	CRC mismatch. Files extracted before this one may be damaged too.
+CRC 가 다릅니다. 파일이 손상되었습니다.	CRC mismatch. The file is damaged.
+EGG (솔리드)	EGG (solid)
+EXE 형식은 분할할 수 없습니다.	EXE files cannot be split.
+Git 항목 추가	Add Git Items
+LZMA2 에는 lumiarc.dll 이 필요합니다.	LZMA2 requires lumiarc.dll.
+RAR 4 형식에서 %d자를 넘는 암호는 지원하지 않습니다.	Passwords longer than %d characters are not supported in the RAR 4 format.
+UDF 구조가 손상되었습니다.	The UDF structure is damaged.
+Windows 설정에 따름	Same as Windows
+Windows 설정에서 고르기...	Choose in Windows Settings...
+Windows 암호화 기능 오류 (0x%.8x)	Windows encryption error (0x%.8x)
+Windows 의 악성코드 검사 기능(AMSI)을 쓸 수 없습니다.	The malware scan of Windows (AMSI) is not available.
+Windows가 암호화한 파일(EFS)이라 풀 수 없습니다.	This file was encrypted by Windows (EFS) and cannot be extracted.
+Windows가 압축하거나 암호화해 저장한 파일은 원본을 지우면서 풀 수 없습니다.	An archive that Windows stores compressed or encrypted cannot be erased while it is extracted.
+ZIP 파일 이름을 유니코드(UTF-8)로 저장	Save file names in ZIP archives as Unicode (UTF-8)
+ZIP 파일만 원본을 지우면서 풀 수 있습니다.	Only ZIP files can be erased while they are extracted.
+ZIP 파일이 아니거나 끝부분이 손상되었습니다. 도구 메뉴의 복구를 사용해 보세요.	This is not a ZIP file, or its end is damaged. Try the repair command.
+Zstandard 에는 lumiarc.dll 이 필요합니다.	Zstandard requires lumiarc.dll.
+_복구	_repaired
+cm <압축 파일> [항목 ...] -cmt:<설명>	cm <archive> [item ...] -cmt:<comment>
+df <압축 파일> <폴더>	df <archive> <folder>
+lumiZip 정보	About lumiZip
+lumiZip 정보(&A)	&About lumiZip
+lumiZip 폴더 보관	Back Up Folder with lumiZip
+lumiZip으로 압축 풀기...	Extract with lumiZip...
+lumiZip으로 압축하기...	Compress with lumiZip...
+lumiZip으로 열기	Open with lumiZip
+lumiZip을 만든 개발 도구, lumiStudio 홈페이지 열기	Open the website of lumiStudio, the development tool lumiZip was made with
+lumiarc.dll이 없거나 이전 버전이라 복구 파일을 쓸 수 없습니다.	Recovery files cannot be used: lumiarc.dll is missing or an older version.
+lumiarc.dll이 이전 버전이라 암호를 걸 수 없습니다.	This version of lumiarc.dll is too old to encrypt archives.
+m"월" d"일"	mmm d
+md <압축 파일> <새 폴더>	md <archive> <new folder>
+pw <압축 파일> -np:<새 암호> [-p:<지금 암호>]	pw <archive> -np:<new password> [-p:<current password>]
+rn <압축 파일> <이전 이름> <새 이름>	rn <archive> <old name> <new name>
+|모든 파일|*.*	|All files|*.*
+• 꺼낸 파일을 디스크에서 다시 읽어 확인한 뒤에만 압축 파일에서 그만큼 지웁니다.	• A file is erased from the archive only after it was read back from the disk and compared.
+• 다 풀면 압축 파일을 삭제합니다. 휴지통에도 남지 않습니다.	• At the end the archive is deleted. It does not go to the Recycle Bin.
+• 먼저 압축 파일 전체를 검사합니다. 문제가 있으면 아무것도 지우지 않습니다.	• The whole archive is checked first. With any problem, nothing is erased.
+• 중간에 멈추면 나머지는 압축 파일에 남고, lumiZip으로 다시 풀면 이어서 합니다. 그때까지 압축 파일을 다른 디스크로 옮기지 마세요.	• If it is stopped, the rest stays in the archive. Extract it again with lumiZip to go on, and do not move the archive to another disk before that.
+• 중요한 파일이라면 먼저 다른 디스크에 복사해 두세요. 푸는 동안 컴퓨터를 끄지 마세요.	• Copy an important archive to another disk first. Do not switch off the computer meanwhile.
+가A	가A
+가장 오래된 파일 남기기	Keep the oldest file
+가장 최근 파일 남기기	Keep the newest file
+각각 파일명/폴더명으로 압축하기	Compress Each to Its Own Archive
+각각 파일명/폴더명으로 압축하기(&S)	Compre&ss each to its own archive
+간단히	List
+값	Value
+같은 이름의 파일이 이미 있습니다: 	There is already a file with this name: 
+같은 이름의 파일이 있으면(&W):	&When a file already exists:
+같은 이름의 파일이 있으면:	When a file already exists:
+같은 이름의 프로필이 있습니다. 지금 설정으로 바꾸시겠습니까?	There is already a profile with this name. Replace it with the current settings?
+같은 파일	Identical
+같은 파일 묶음 %s개, 줄일 수 있는 크기 %s	%s groups of identical files, %s can be freed
+같은 파일도 보기(&S)	&Show identical files
+개	
+개발 도구	Made with
+건너뛰기	Skip
+건너뛰기(&1)	&1 Skip
+건너뛰기(&2)	&2 Skip
+검사값(BLAKE2)이 암호화되어 있어 푼 내용이 손상되지 않았는지 확인하지 못했습니다.	The checksum (BLAKE2) is encrypted, so the extracted content could not be verified.
+경과 시간: %s	Elapsed: %s
+경로	Location
+경로 복사(&P)	Copy Pat&h
+경로가 가장 짧은 파일 남기기	Keep the one with the shortest path
+계속	Resume
+고급	Advanced
+고급 옵션	Advanced
+그냥 풀기(&N)	Extract &normally
+그림 파일|*.png;*.jpg;*.jpeg;*.bmp;*.gif|모든 파일|*.*	Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif|All files|*.*
+그림을 읽을 수 없습니다. PNG, JPG, BMP, GIF 파일을 고르세요.\n	Cannot read the picture. Choose a PNG, JPG, BMP or GIF file.\n
+기존 파일	Existing file
+나누어 압축한 파일과 스스로 풀리는 파일은 원본을 지우면서 풀 수 없습니다.	Split and self-extracting archives cannot be erased while they are extracted.
+나누어 저장한 DMG는 열 수 없습니다.	A DMG that was split into several files cannot be opened.
+남길 파일(&K):	&Keep:
+남산 (기본)	Namsan (default)
+남산 (기본)(&N)	&Namsan (default)
+내 로고	My logo
+내 로고(&L)	My &Logo
+내용이 같은 파일 %s개를 건너뛰었습니다.	Skipped files with the same content: %s
+내용이 같은 파일은 건너뛰기	Skip files with the same content
+내용이 같은 파일이 없습니다.	There are no files with the same contents.
+내용이 다른 파일	Different
+내용이 이 파일에 없습니다.	Its contents are not in this file.
+다른 디스크 이미지와의 차이만 담은 파일이라 혼자서는 열 수 없습니다.	This file only holds the differences from another disk image and cannot be opened alone.
+다른 위치에 풀기(&E)...	&Extract to...
+다른 위치에 풀기...	Extract to...
+다른 이름으로 저장(&A)...	Save &As...
+다른 프로그램이 압축 파일을 사용하고 있어 원본을 지울 수 없습니다. 	Another program is using the archive, so it cannot be erased. 
+다른 프로그램이 파일을 바꾸었습니다: 	Another program has changed the file: 
+다른 형식으로 변환(&V)...	Con&vert to Another Format...
+다시 시도(&1)	&1 Try Again
+다운로드	Downloads
+다음 오류부터 묻지 않고 건너뛰기(&A)	Skip further errors without &asking
+닫기	Close
+대상	Applies to
+대상 폴더 열기	Open the destination folder
+대상 폴더 열기(&O)	&Open the destination folder
+대상 폴더 하위에 '압축 파일명' 폴더 생성 후 풀기	Extract into a subfolder named after the archive
+대상 폴더 하위에 '압축 파일명' 폴더 생성 후 풀기(&E)	&Extract into a subfolder named after the archive
+대상 폴더(&D):	&Destination:
+대상 폴더를 입력하세요.	Enter a destination folder.
+더 새로운 파일만 덮어쓰기	Overwrite older files
+더 새로운 파일만 덮어쓰기: 압축 파일에 든 것이 더 새로우면 묻지 않고 바꿉니다. 이전 파일은 휴지통에 남지 않습니다.	Overwrite older files: when the file in the archive is newer, the existing one is replaced without asking. It does not go to the Recycle Bin.
+덮어쓰기	Overwrite
+덮어쓰기(&2)	&2 Overwrite
+덮어쓰기: 같은 이름의 파일을 묻지 않고 바꿉니다. 이전 파일은 휴지통에 남지 않습니다.	Overwrite: files with the same name are replaced without asking. The old ones do not go to the Recycle Bin.
+데이터가 손상되었거나 메모리가 모자랍니다.	The data is damaged, or there is not enough memory.
+데이터가 손상되었습니다.	The data is damaged.
+도구	Tools
+도움말(&H)	&Help
+드라이브 전체는 보관할 수 없습니다: 	A whole drive cannot be backed up: 
+디스크 공간 확인	Disk space
+디스크 공간이 모자랍니다.	There is not enough disk space.
+디스크 이미지	Disk image
+디스크 이미지가 제대로 닫히지 않았습니다. Windows에서 한 번 연결했다가 분리한 뒤 다시 여세요.	The disk image was not closed properly. Mount it once in Windows, eject it, and open it again.
+디스크에 남은 공간이 모자라 멈췄습니다.	Stopped: too little space is left on the disk.
+디스크에 쓴 파일이 압축 파일의 내용과 다릅니다. 디스크를 검사하세요: 	A file on the disk is not what the archive has. Check the disk: 
+라이브러리	Libraries
+라이선스	License
+라이선스 전문 보기	View Full License
+레지스트리에 쓸 수 없습니다: 	Cannot write to the registry: 
+로고 파일 고르기(&F)...	Choose Logo &File...
+로고 파일:	Logo file:
+로고로 쓸 그림 파일을 고르세요.	Choose a picture file for the logo.
+만든 압축 파일이 테스트를 통과하지 못했습니다.	The new archive did not pass the test.
+만들 압축 파일이 압축할 파일 목록에 들어 있습니다: 	The archive to be created is one of the files to compress: 
+만들 파일: 	File to create: 
+만들기	Create
+만들지 않음	None
+맨 위 폴더	Top Folder
+메뉴	Menu
+메뉴를 lumiZip 하나로 묶기	Group the entries under "lumiZip"
+메모리가 부족합니다. 압축 수준이나 스레드 수를 낮춰 주세요.	Not enough memory. Lower the compression level or the number of threads.
+메일용으로 바꾼 확장자 되돌리기 (.ex_ → .exe)(&M)	Restore names changed for e&mail (.ex_ → .exe)
+모두	All
+모두 선택	Select All
+모두 선택(&S)	&Select All
+모두 해제	Clear All
+모든 크기	Any size
+모든 파일|*.*	All files|*.*
+모든 파일에 적용(&A)	&Apply to all files
+목록 지우기(&C)	&Clear List
+목록까지 암호화한 EGG 파일은 지원하지 않습니다.	EGG files with an encrypted file list are not supported.
+목록에서 제거(&R)	&Remove from List
+묶음	Group
+묶음마다 파일 하나는 남겨야 합니다: 	One file of each group has to stay: 
+문서	Documents
+문서 파일에서 불러오기...	Load from Text File...
+문제가 %s개 있습니다.	Problems: %s
+물어보기	Ask
+바꿀 파일을 읽지 못해 압축 파일을 그대로 두었습니다: 	The archive was left as it is, because a file to replace could not be read: 
+바꿀 형식(&M):	Convert &to:
+바뀐 파일이 없습니다	Nothing has changed
+바이트)	 bytes)
+바탕 화면	Desktop
+밝게	Light
+배경 그림 바꾸기	Change background picture
+배경 그림:	Background picture:
+변환 시작	Convert
+변환에 성공하면 원본 압축 파일 삭제(&E)	D&elete original archives after a successful conversion
+변환한 뒤 원본 압축 파일을 완전히 삭제하시겠습니까? 되돌릴 수 없습니다.	Permanently delete the original archives after converting? This cannot be undone.
+보관할 폴더 안에는 보관할 수 없습니다: 	The backup cannot be placed inside the folder itself: 
+보관할 폴더 옆	Next to the folder
+보기(&V)	Vie&w
+보안	Security
+보통	Normal
+복구 비율(&P):	&Percentage:
+복구 비율은 1에서 100까지입니다.	The recovery percentage is from 1 to 100.
+복구 시작	Repair
+복구 파일 %s개를 만들었습니다	Created %s recovery files
+복구 파일 만드는 중	Creating the recovery file
+복구 파일 만들기	Create Recovery File
+복구 파일 만들기(&P)...	Create Recovery File (&P)...
+복구 파일 크기: 약 %s	Recovery file size: about %s
+복구 파일(&R):	&Recovery file:
+복구 파일로 되살립니다: 	It will be repaired with this recovery file: 
+복구 파일은 바꾸기 전의 내용으로 만든 것입니다. 새로 만드세요: 	The recovery file is for the archive as it was before the change. Create a new one: 
+복구 파일을 만들 내용이 없습니다.	There is nothing to make a recovery file for.
+복구 파일이 부족해 복구할 수 없습니다.	The recovery file is not large enough for this damage.
+복구 파일이 아니거나 손상되었습니다.	This is not a recovery file, or it is damaged.
+복구 파일이 없습니다. ZIP에서 남아 있는 파일을 찾아냅니다.	There is no recovery file. What is left in the ZIP will be saved.
+복구된 파일(&R):	&Repaired file:
+복구된 파일은 다른 이름으로 저장해야 합니다.	The repaired file must have a different name.
+복구하는 중	Repairing
+복구하지 못했습니다.	It could not be repaired.
+복구한 내용이 원래와 다릅니다. 복구 파일이 손상된 것 같습니다.	The repaired contents differ from the original. The recovery file seems to be damaged.
+복구할 수 있는 파일을 찾지 못했습니다.	No recoverable files were found.
+복구할 수 있는 파일이 없습니다.	There are no files that can be recovered.
+복구할 파일(&D):	&Damaged file:
+복사	Copy
+복사(&C)	&Copy
+분할 %s개	Volumes: %s
+분할 압축 크기는 64KB 이상이어야 합니다.	The volume size must be at least 64KB.
+분할 압축 파일의 일부가 없습니다.	Part of the split archive is missing.
+분할 압축(&V):	&Volume size:
+분할 압축된 파일은 다른 이름으로 저장할 수 없습니다.	A split archive cannot be saved under another name.
+분할 크기를 알 수 없습니다: 	Unknown volume size: 
+분할된 WIM입니다. 다른 파일에 있는 내용은 풀 수 없습니다.	This WIM is split. What is in the other files cannot be extracted.
+분할된 WIM입니다. 첫 번째 파일을 여세요.	This WIM is split. Open the first file.
+분할하지 않음	Do not split
+불러오기...	Load...
+붙여 넣기(&V)	&Paste
+비교(&C):	&Compare:
+비교하지 못한 파일	Not compared
+비교할 파일이 없습니다.	There are no files to compare.
+비교할 폴더 선택	Select Folder to Compare
+빠르게	Fast
+사용자가 작업을 중지했습니다.	Stopped by the user.
+삭제	Delete
+삭제(&D)	&Delete
+삭제하지 못한 파일이 모두 %s개 있습니다.	Files that could not be deleted: %s
+삭제하지 못한 파일이 있습니다.	Some files could not be deleted.
+상위 폴더	Up One Folder
+상위 폴더(&U)	&Up One Folder
+상태 표시줄(&B)	Status &Bar
+새 버전 v%s 받기(&G)...	&Get the New Version v%s...
+새 버전: v%s	New version: v%s
+새 이름	New name
+새 창 (관리자 권한)	New Window as Administrator
+새 창(&I)	New W&indow
+새 폴더	New folder
+새 폴더 만들기	New Folder
+새 폴더(&N)...	&New Folder...
+새로 압축	New Archive
+새로 압축(&N)...	&New Archive...
+새로 압축하기(&N)	&New Archive
+색상	Colors
+색상 모드:	Color mode:
+서유럽어 (1252)	Western European (1252)
+선택 항목 풀기	Extract Selected
+선택 항목 풀기(&E)	&Extract Selected
+선택된 파일(&S)	&Selected files
+선택한 %s개 항목을 압축 파일에서 삭제하시겠습니까?	Delete the %s selected items from the archive?
+선택한 파일 삭제	Delete Selected
+설명 편집(&C)...	Edit Co&mment...
+설명(&C):	&Comment:
+세부 정보	Details
+세부 정보 창(&D)	&Details Pane
+소스	Source
+속성	Attributes
+손상되었거나 확인할 수 없는 암호화된 파일입니다.	The encrypted file is damaged or cannot be verified.
+손상된 곳을 찾는 중	Looking for the damage
+손상된 곳이 너무 많습니다. 조각 %s개가 없는데 복구 조각은 %s개입니다.	There is too much damage: %s blocks are missing and there are %s recovery blocks.
+손상된 곳이 없습니다. 원래 파일 그대로입니다.	There is no damage. The file is as it was.
+손상된 압축 파일 복구(&R)...	&Repair Damaged Archive...
+손상된 조각 %s개를 복구해 원래 파일과 똑같이 되살렸습니다.	Repaired %s blocks. The file is identical to the original.
+솔리드 압축이라 뒤의 %s개 항목도 풀 수 없습니다.	This is a solid archive, so the %s items that follow cannot be extracted either.
+수정한 날짜	Modified
+실행 파일 확장자를 메일용으로 바꾸기 (.exe → .ex_)(&I)	Rename programs for ema&il (.exe → .ex_)
+심볼릭 링크, 정션, 폴더에 연결된 디스크 제외	Leave out symbolic links, junctions and mounted disks
+악성코드 검사(&M)	Scan for &Malware
+악성코드가 발견되었습니다: 	Malware found: 
+알 수 없는 데이터가 있습니다.	There is unknown data in the file.
+알 수 없는 압축 형식입니다: 	Unknown archive format: 
+알고리즘	Algorithm
+알아서 풀기	Smart Extract
+암호	Password
+암호 관리자	Password Manager
+암호 관리자(&M)...	Password &Manager...
+암호 관리자(&P)...	&Password Manager...
+암호 관리자...	Password Manager...
+암호 방식	Encryption
+암호 변경	Change Password
+암호 변경(&H)...	C&hange Password...
+암호 보이기	Show
+암호 보이기(&S)	&Show password
+암호 설정	Set Password
+암호 설정(&P)...	Set &Password...
+암호 입력	Enter Password
+암호 확인(&C):	&Confirm:
+암호(&P):	&Password:
+암호가 걸려 있지 않은 압축 파일입니다.	This archive has no password.
+암호가 걸린 압축 파일은 ZIP이나 7Z로만 변환할 수 있습니다.	Encrypted archives can only be converted to ZIP or 7Z.
+암호가 걸린 파일은 같은 암호를 겁니다 (ZIP, 7Z만)	Encrypted archives keep their password (ZIP, 7Z only)
+암호가 걸린 파일입니다. 이 형식의 암호는 지원하지 않습니다.	The file is encrypted. Passwords are not supported for this format.
+암호가 틀렸거나 데이터가 손상되었습니다.	Wrong password, or the data is damaged.
+암호가 틀렸거나 파일이 손상되었습니다.	Wrong password, or the file is damaged.
+암호가 틀렸습니다.	Wrong password.
+암호가 틀렸습니다. 	Wrong password. 
+암호가 필요합니다.	A password is required.
+암호는 ZIP, 7Z 형식에서만 쓸 수 있습니다.	Passwords can only be used with ZIP and 7Z.
+암호는 ZIP, 7Z, EXE 형식에서만 쓸 수 있습니다.	Passwords can only be used with ZIP, 7Z and EXE.
+암호를 없애면 누구나 압축 파일을 풀 수 있습니다. 계속하시겠습니까?	Without a password anyone can extract the archive. Continue?
+암호를 입력하지 않아 작업을 중지했습니다.	Stopped because no password was entered.
+암호화된 데이터가 손상되었습니다.	The encrypted data is damaged.
+압축	Compress
+압축 데이터가 손상되었습니다.	The compressed data is damaged.
+압축 방식	Method
+압축 수준(&L):	&Level:
+압축 수준은 0에서 9까지입니다.	The compression level is from 0 to 9.
+압축 시작	Compress
+압축 크기	Packed size
+압축 파일	Archives
+압축 파일 %s개 가운데 %s개를 풀었습니다	Of %s archives, %s were extracted
+압축 파일 %s개 풀기	Extract %s Archives
+압축 파일 %s개를 만들었습니다	Archives created: %s
+압축 파일 %s개를 풀었습니다	Archives extracted: %s
+압축 파일 닫기(&W)	&Close Archive
+압축 파일 복구	Repair
+압축 파일 삭제	Delete Archive
+압축 파일 삭제(&R)	Delete the a&rchive
+압축 파일 삭제: 압축을 모두 풀면 압축 파일을 삭제합니다.	Delete the archive: when everything has been extracted, the archive is deleted.
+압축 파일 설명 편집	Edit Archive Comment
+압축 파일 설명이 너무 깁니다.	The archive comment is too long.
+압축 파일 안의 파일들이 겹쳐 있습니다.	The files in the archive overlap.
+압축 파일 열기	Open Archive
+압축 파일 열기(&O)	&Open Archive
+압축 파일 열기(&O)...	&Open Archive...
+압축 파일 완전 삭제	Delete Archive Permanently
+압축 파일 테스트	Testing Archives
+압축 파일(&A):	&Archive:
+압축 파일(&F)	Archi&ve
+압축 파일:	Archive:
+압축 파일|*	Archives|*
+압축 파일과 같은 디스크에 풀 때만 원본을 지우면서 풀 수 있습니다.	The archive can only be erased while it is extracted to the disk it is on.
+압축 파일에 남길 메모 (ZIP, EXE)	A note kept in the archive (ZIP, EXE)
+압축 파일에 다른 이름(하드 링크)이 있어 원본을 지우면서 풀 수 없습니다.	The archive has another name (a hard link) and cannot be erased while it is extracted.
+압축 파일에 문제가 있어 풀지 않았습니다. 원본은 그대로입니다.	The archive has a problem and was not extracted. It is unchanged.
+압축 파일에 없는 파일입니다: 	Not in the archive: 
+압축 파일에만 있는 파일	Only in archive
+압축 파일을 끝맺지 못했습니다.	The archive could not be completed.
+압축 파일을 마무리하고 있습니다.	Finishing the archive.
+압축 파일을 바꿀 수 없습니다. 	Cannot replace the archive. 
+압축 파일을 삭제할 수 없습니다: 	The archive cannot be deleted: 
+압축 파일의 크기	Size in archive
+압축 파일이 그동안 바뀌어 멈췄습니다.	Stopped: the archive has changed meanwhile.
+압축 파일이 담을 파일 목록에 들어 있습니다: 	The archive is one of the files to be put in it: 
+압축 파일이 비어 있습니다. 삭제해도 됩니다.	Nothing is left in the archive. You can delete it.
+압축 파일이 사라지는 것을 이해했습니다(&U)	I &understand that the archive will be gone
+압축 파일이 읽기 전용입니다.	The archive is read-only.
+압축 풀 파일	To be extracted
+압축 풀 폴더 선택	Extract To
+압축 풀기	Extract
+압축 풀기 성공 후	After extracting
+압축 풀기(&X)	E&xtract
+압축 형식 변환	Convert Archives
+압축 형식(&M):	For&mat:
+압축 형식:	Format:
+압축 후 원본 파일 삭제(&E)	D&elete original files
+압축 후 원본 파일 삭제: 압축이 끝나면 원본 파일과 폴더를 삭제합니다.	Delete original files after compressing: when compression is done, the original files and folders are deleted.
+압축 후 테스트	Test after compressing
+압축 후 테스트(&T)	&Test archive
+압축률	Ratio
+압축률 최대	Maximum
+압축을 푼 파일에 Zone.Identifier 정보 복사	Copy Zone.Identifier information to extracted files
+압축을 풀기 전에 악성코드 검사	Scan for malware before extracting
+압축하는 동안 파일이 작아졌습니다: 	The file became smaller while it was being compressed: 
+압축하는 동안 파일이 커졌습니다: 	The file became larger while it was being compressed: 
+압축하지 못했습니다.	Compression failed.
+압축하지 않은 파일이 있어 폴더를 남겨 두었습니다: 	The folder was kept because some files in it were not compressed: 
+압축하지 않음	Store only
+압축할 파일 크기: 	Size of files: 
+압축할 파일 크기: ...	Size of files: ...
+압축할 파일이 없습니다.	There are no files to compress.
+앞부분만 표시    	Only the beginning is shown    
+어둡게	Dark
+어제	Yesterday
+언어	Language
+언어 (Language)	Language (언어)
+업데이트 자동 확인	Check for updates automatically
+업데이트 자동 확인 (Microsoft Store가 업데이트합니다)	Check for updates automatically (Microsoft Store does this)
+업데이트 확인(&U)	Check for &Updates
+없는 파일 제거(&M)	Remove &Missing Files
+없는 프로필입니다: 	No such profile: 
+없음	None
+없음(&X)	N&one
+여기에 풀기	Extract Here
+여러 파일, 폴더	Several files, folders
+열 설정	Columns
+열 설정(&N)...	Colum&ns...
+열기(&O)	&Open
+오늘	Today
+원래 파일과 똑같이 되살렸습니다.	Repaired. The file is identical to the original.
+원본 삭제	Deleting the originals
+원본 크기	Original size
+원본과 같은 폴더	Same folder as the original
+원본을 지우면서 이미 꺼낸 파일입니다.	This file was already taken out while the archive was being erased.
+원본을 지우면서 풀 수도 없습니다.	The archive cannot be erased meanwhile either.
+원본을 지우면서 풀기(&R)	E&rase while extracting
+원본을 지우면서 풀면 압축 파일이 사라지고, 되돌릴 수 없습니다.	This erases the archive. It cannot be undone.
+원본을 지우면서 풀어도 %s가 필요합니다.	Even when the archive is erased meanwhile, %s is needed.
+원본을 지우면서 풉니다.	The archive is erased while it is extracted.
+위치와 목록	Places and list
+유니코드 (UTF-8)	Unicode (UTF-8)
+이 7Z 파일의 구조는 수정할 수 없습니다.	The structure of this 7Z file cannot be modified.
+이 디스크에서는 파일의 일부만 지울 수 없습니다. NTFS로 포맷한 이 컴퓨터의 디스크여야 합니다.	This disk cannot erase a part of a file. It has to be a disk of this computer with NTFS.
+이 압축 방식은 원본을 지우면서 풀 수 없습니다: 	An archive with this method cannot be erased while it is extracted: 
+이 압축 파일은 갱신할 수 없습니다. 분할되지 않은 ZIP 파일만 갱신할 수 있습니다.	This archive cannot be updated. Only ZIP files that are not split can be updated.
+이 압축 파일은 수정할 수 없습니다. 분할되지 않은 ZIP과 7Z 파일만 수정할 수 있습니다.	This archive cannot be modified. Only ZIP and 7Z files that are not split can be modified.
+이 파일(%s)은 압축 파일이 아니거나 지원하지 않는 포맷입니다.	This file (%s) is not an archive, or its format is not supported.
+이 파일로 되살릴 수 있을지도 모릅니다: 	This file may be able to repair it: 
+이 폴더를 보관한 파일이 아닙니다: 	This archive is not a backup of this folder: 
+이 형식에는 lumiarc.dll 이 필요합니다. native\build.ps1 로 만들어 주세요.	This format requires lumiarc.dll. Build it with native\build.ps1.
+이 형식에는 설명을 쓸 수 없습니다. ZIP 파일에만 쓸 수 있습니다.	This format cannot hold a comment. Only ZIP files can.
+이 형식으로는 변환할 수 없습니다: 	Cannot convert to this format: 
+이대로 저장하시겠습니까?	Save these settings?
+이름	Name
+이름 바꾸기	Rename
+이름 바꾸기(&R)...	&Rename...
+이름 변경	Rename
+이름 변경(&3)	&3 Rename
+이름:	Name:
+이미 같은 이름의 파일이 존재합니다.	There is already a file with the same name.
+이미 꺼낸 파일 %s개는 압축 파일에 없습니다.	%s items were taken out before and are no longer in the archive.
+이미 압축된 파일(jpg, mp4, zip 등)은 다시 압축하지 않기	Do not recompress files such as jpg, mp4 and zip
+이미 있는 복구 파일을 바꿉니다: 	The existing recovery file is replaced: 
+이미 있는 파일 %s개를 건너뛰었습니다.	Skipped files that already exist: %s
+이미 있는 파일입니다. 덮어쓰겠습니까?	The file already exists. Overwrite it?
+이미지의 구조가 손상되었습니다.	The structure of the image is damaged.
+이전	Older
+인증 코드가 다릅니다. 파일이 손상되었습니다.	Authentication code mismatch. The file is damaged.
+일반	General
+일본어 (932)	Japanese (932)
+일부만 풀 때는 원본을 지우면서 풀 수 없습니다.	The archive cannot be erased when only a part of it is extracted.
+일시 정지	Pause
+일치하지 않음	Does not match
+읽기 전용	Read-only
+읽을 수 없어 비교하지 못한 파일이 %s개 있습니다.	%s files could not be read and were not compared.
+임시 폴더	Temporary Folder
+임시 폴더:	Temporary folder:
+있음	Yes
+자동	Automatic
+자모가 분리된 파일 이름 합치기 (NFD → NFC)	Join decomposed Korean file names (NFD → NFC)
+자세히	Details
+작업 선택	Choose Action
+작업을 마쳤습니다.	Done.
+작은 아이콘	Small Icons
+저장 위치(&F):	Save in &folder:
+저장한 암호를 확인하고 있습니다.	Trying the saved passwords.
+저장할 폴더 선택	Select Destination Folder
+전체 파일(&L)	A&ll files
+제거(&D)	&Remove
+제목 표시줄에 전체 경로 표시	Show the full path in the title bar
+제외 항목	Exclusions
+제외 항목(&X):	E&xclude:
+제작자	Author
+종료(&X)	E&xit
+종류	Type
+중국어 간체 (936)	Chinese, Simplified (936)
+중국어 번체 (950)	Chinese, Traditional (950)
+중단	Stop
+중복 파일 삭제	Delete Duplicate Files
+중복 파일 찾기	Find Duplicate Files
+중복 파일 찾기(&D)...	Find &Duplicate Files...
+중지	Stop
+지난 30일	Last 30 days
+지난 7일	Last 7 days
+지울 파일 %s개, %s	To delete: %s files, %s
+지원하지 않는 UDF 블록 크기입니다.	Unsupported UDF block size.
+지원하지 않는 암호 알고리즘입니다.	Unsupported encryption algorithm.
+지원하지 않는 압축 방식이라 목록의 일부만 읽었습니다: 	Because of an unsupported compression method, only part of the list could be read: 
+지원하지 않는 압축 방식입니다(%s).	Unsupported compression method (%s).
+지원하지 않는 압축 방식입니다(BZip2 0.9).	Unsupported compression method (BZip2 0.9).
+지원하지 않는 압축 방식입니다.	Unsupported compression method.
+직접 고르기	Choose by hand
+찾기	Find
+찾기(&F)	&Find
+찾기(&S)	Fi&nd
+찾기: 	Find: 
+찾아보기	Browse
+찾아보기...	Browse...
+찾은 뒤에 바뀌어 지우지 않았습니다: 	Not deleted, because it was changed after the search: 
+찾을 폴더 선택	Select a Folder to Search
+찾을 폴더(&F):	&Folders:
+첫 화면	Start page
+체크섬	Checksums
+체크섬 정보	Checksums
+체크섬 정보...	Checksums...
+체크섬(&K)...	Chec&ksums...
+최근 파일	Recent files
+최근 파일 목록 사용	Remember recent files
+최근 파일 목록 지우기	Clear Recent Files
+최근 파일(&R)	&Recent Files
+추가	Add
+추가 %s개, 변경 %s개	Added: %s, changed: %s
+추가(&A)...	&Add...
+추가할 파일	File to add
+추가할 폴더 선택	Select Folder to Add
+취소	Cancel
+카드	Cards
+크게 보기(&W)...	Vie&w Larger...
+크기	Size
+크기가 같은 파일을 비교하는 중	Comparing files of the same size
+크기를 알 수 없습니다.	The size is unknown.
+큰 아이콘	Large Icons
+클라우드에 있거나 다른 파일을 가리키는 압축 파일은 원본을 지우면서 풀 수 없습니다.	An archive in the cloud, or one that points to another file, cannot be erased while it is extracted.
+키릴 문자 (1251)	Cyrillic (1251)
+탐색기	Explorer
+탐색기 메뉴	Explorer menu
+탐색기 메뉴에 lumiZip 추가	Add lumiZip to the Explorer menu
+탐색기에서 보기(&L)	Show in Exp&lorer
+테스트	Test
+테스트(&T)	&Test
+텍스트 문서 (*.txt)|*.txt|모든 파일 (*.*)|*.*	Text documents (*.txt)|*.txt|All files (*.*)|*.*
+파일	Files
+파일 %s: 	File %s: 
+파일 %s개	%s files
+파일 %s개(%s)를 완전히 삭제하시겠습니까? 휴지통이 없는 드라이브가 있어 되돌릴 수 없습니다.	Permanently delete %s files (%s)? One of the drives has no Recycle Bin, so this cannot be undone.
+파일 %s개(%s)를 휴지통으로 보내시겠습니까?	Move %s files (%s) to the Recycle Bin?
+파일 %s개, 폴더 %s개	Files: %s, folders: %s
+파일 %s개가 모두 같습니다.	All %s files are identical.
+파일 %s개는 검사하지 못했습니다.	Files that could not be scanned: %s
+파일 %s개를 복구했습니다.	Files recovered: %s
+파일 (	File (
+파일 덮어쓰기 확인	Confirm File Replace
+파일 목록을 만드는 중	Listing the files
+파일 설명	Comment
+파일 설명 편집(&M)...	Edit File Co&mment...
+파일 설명이 너무 깁니다.	The comment on the file is too long.
+파일 쓰기 오류	Write Error
+파일 연결	File types
+파일 이름 문자 집합	File Name Encoding
+파일 이름(&N):	File &name:
+파일 이름: 	File names: 
+파일 이름까지 	File names are encrypted too. 
+파일 이름에는 다음 문자를 사용할 수 없습니다.	A file name cannot contain any of these characters.
+파일 이름이 너무 깁니다: 	The file name is too long: 
+파일 이름이 없습니다.	No file name was given.
+파일 정보가 손상되었습니다.	The file information is damaged.
+파일 종류	File type
+파일 추가(&A)...	&Add Files...
+파일 크기	File size
+파일 크기(&Z):	File si&ze:
+파일 크기가 다릅니다. 파일이 손상되었습니다.	Size mismatch. The file is damaged.
+파일(&F):	&File:
+파일, 폴더	Files, folders
+파일과 폴더	Files and folders
+파일명.7z로 압축하기	Compress to <name>.7z
+파일명.zip으로 압축하기	Compress to <name>.zip
+파일명\ 에 풀기	Extract to <name>\
+파일을 만들 수 없습니다: 	Cannot create the file: 
+파일을 삭제할 때 휴지통 사용	Use the Recycle Bin when deleting files
+파일을 쓸 수 없습니다.	The file cannot be written.
+파일을 열 수 없습니다.	Cannot open the file.
+파일을 열 수 없습니다: 	Cannot open the file: 
+파일을 읽을 수 없습니다. 	Cannot read the file. 
+파일을 읽을 수 없습니다: 	Cannot read the file: 
+파일을 찾을 수 없습니다: 	File not found: 
+파일의 헤더가 손상되어서 파일을 열 수 없습니다.	The file cannot be opened because its header is damaged.
+파일이 너무 많아 복구 파일을 만들 수 없습니다.	There are too many files to create a recovery file.
+파일이 삭제되거나 바뀔 수 있는 옵션을 선택했습니다.	You have chosen options that can delete or replace files.
+파일이 손상되어 목록의 일부만 읽었습니다: 	The file is damaged, and only part of the list could be read: 
+파일이 손상되었습니다.	The file is damaged.
+파일이 없습니다.	There are no files.
+파일이 없습니다. 최근 파일 목록에서 제거할까요?	The file does not exist. Remove it from the recent files?
+파일이 없습니다: 	File not found: 
+파일이 잘렸습니다.	The file is truncated.
+파일이 잘렸습니다. 뒷부분이 없습니다.	The file is truncated. Its end is missing.
+파일이 중간에 끝났습니다.	Unexpected end of file.
+파일이 중간에 끝났습니다: 	Unexpected end of file: 
+편집(&E)	&Edit
+편집(&E)...	&Edit...
+폴더	Folder
+폴더 	Folders 
+폴더 보관 위치	Backup Location
+폴더 보관 위치:	Backup folder:
+폴더 열기(&F)	Open &Folder
+폴더 추가	Add Folder
+폴더 추가(&A)...	&Add Folder...
+폴더 추가(&F)...	Add &Folder...
+폴더 트리(&T)	Folder &Tree
+폴더:	Folder:
+폴더를 고르고 찾기를 누르세요. 여러 폴더는 ;로 나눕니다.	Choose a folder and click Find. Separate several folders with ;
+폴더를 만들 수 없습니다: 	Cannot create the folder: 
+폴더를 압축할 때 제외할 파일과 폴더	Files and folders to leave out when compressing a folder
+폴더를 찾을 수 없습니다: 	Folder not found: 
+폴더에 풀기	Extract to Folder
+폴더에만 있는 파일	Only in folder
+폴더에서 보기(&O)	Sh&ow in Folder
+폴더와 비교	Compare with Folder
+폴더와 비교(&F)...	Compare with &Folder...
+폴더의 크기	Size in folder
+풀 수 없는 파일이 있어 암호를 바꾸지 않았습니다.	Some files cannot be extracted, so the password was not changed.
+풀 압축 파일이 없습니다.	There is no archive to extract.
+풀지 않은 파일이 있어 압축 파일을 삭제하지 않았습니다.	The archive was not deleted because some files were not extracted.
+프로그램 종료	Exit the program
+프로그램 종료(&X)	E&xit the program
+프로그램으로 열기	Open with Program
+프로필 선택	Choose profile
+프로필 저장	Save Profile
+프로필 저장...	Save Profile...
+프로필을 삭제하시겠습니까?	Delete this profile?
+필요한 공간 %s, 남은 공간 %s	Needed: %s, free: %s
+한국어	한국어
+한국어 (949)	Korean (949)
+한국어(&K)	한국어(&K)
+함께 압축된 다른 파일을 온전히 풀 수 없어 수정하지 않았습니다.	Nothing was changed: other files packed together with it could not be fully extracted.
+함께 있어야 할 파일이 없습니다: 	A file that belongs to it is missing: 
+항목 %s개	Items: %s
+항상 위에 표시	Always on top
+항상 위에 표시(&A)	&Always on Top
+현재 파일에 추가하기(&A)	&Add to Current Archive
+형식	Format
+화면 언어:	Display language:
+확인	OK
+확장자	Extension
+환경 설정	Options
+환경 설정(&O)...	Op&tions...
+휴지통 사용 안 함: 삭제한 파일을 되돌릴 수 없습니다.	Do not use the Recycle Bin: deleted files cannot be restored.
+휴지통이 없는 위치입니다. 압축을 푼 뒤 압축 파일을 완전히 삭제하시겠습니까?	There is no Recycle Bin at this location. Permanently delete the archive after extracting?
+휴지통이 없는 위치입니다. 압축한 뒤 원본 파일을 완전히 삭제하시겠습니까?	There is no Recycle Bin at this location. Permanently delete the original files after compressing?
