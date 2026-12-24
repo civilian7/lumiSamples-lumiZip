@@ -1,0 +1,101 @@
+format 1
+
+form ConvertWindow: TConvertWindow {
+  Caption = "압축 형식 변환"
+  Width = 720
+  Height = 396
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+  OnShow = WindowShow
+  OnDropFiles = WindowDropFiles
+
+  List: TListView {
+    Bounds = (20, 20, 552, 180)
+    MultiSelect = true
+    Columns = [
+      {
+        Caption = "이름"
+        Width = 190
+      }
+      {
+        Caption = "파일 크기"
+        Width = 100
+        Alignment = taRightJustify
+      }
+      {
+        Caption = "경로"
+        Width = 240
+      }
+    ]
+    TabOrder = 0
+    OnSelect = ListSelect
+  }
+  AddButton: TButton {
+    Bounds = (584, 20, 116, 28)
+    Caption = "파일 추가(&A)..."
+    TabOrder = 1
+    OnClick = AddClick
+  }
+  RemoveButton: TButton {
+    Bounds = (584, 54, 116, 28)
+    Caption = "제거(&D)"
+    TabOrder = 2
+    OnClick = RemoveClick
+  }
+  FormatLabel: TLabel {
+    Bounds = (16, 220, 100, 20)
+    Caption = "바꿀 형식(&M):"
+    FocusControl = FormatCombo
+  }
+  FormatCombo: TComboBox {
+    Bounds = (120, 216, 180, 24)
+    ReadOnly = true
+    TabOrder = 3
+  }
+  FormatNote: TLabel {
+    Bounds = (314, 220, 386, 20)
+    Caption = "암호가 걸린 파일은 같은 암호를 겁니다 (ZIP, 7Z만)"
+  }
+  FolderLabel: TLabel {
+    Bounds = (16, 256, 100, 20)
+    Caption = "저장 위치(&F):"
+    FocusControl = FolderEdit
+  }
+  FolderEdit: TEdit {
+    Bounds = (120, 252, 452, 24)
+    Placeholder = "원본과 같은 폴더"
+    TabOrder = 4
+  }
+  BrowseButton: TButton {
+    Bounds = (584, 250, 116, 28)
+    Caption = "찾아보기..."
+    TabOrder = 5
+    OnClick = BrowseClick
+  }
+  DeleteCheck: TCheckBox {
+    Bounds = (120, 288, 452, 24)
+    Caption = "변환에 성공하면 원본 압축 파일 삭제(&E)"
+    TabOrder = 6
+  }
+  Footer: TPanel {
+    Bounds = (0, 0, 720, 52)
+    Align = alBottom
+    StartButton: TButton {
+      Bounds = (460, 10, 116, 30)
+      Anchors = [akTop, akRight]
+      Caption = "변환 시작"
+      Default = true
+      Variant = bvPrimary
+      TabOrder = 7
+      OnClick = StartClick
+    }
+    CancelButton: TButton {
+      Bounds = (584, 10, 116, 30)
+      Anchors = [akTop, akRight]
+      Caption = "취소"
+      Cancel = true
+      ModalResult = 2
+      TabOrder = 8
+    }
+  }
+}
