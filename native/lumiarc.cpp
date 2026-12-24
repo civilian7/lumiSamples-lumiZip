@@ -102,11 +102,26 @@ LA_API void *__stdcall LaOpenRead(LaReadFn read, LaSeekFn seek, void *ctx, const
     h->ctx = ctx;
     h->buffer.resize(1 << 18);
     h->a = archive_read_new();
-    archive_read_support_filter_all(h->a);
-    if (raw)
+    /* not all it knows: the old ones are left out, and those that start other programs. .rpm is cpio, .deb is ar */
+    archive_read_support_filter_gzip(h->a);
+    archive_read_support_filter_bzip2(h->a);
+    archive_read_support_filter_xz(h->a);
+    archive_read_support_filter_zstd(h->a);
+    archive_read_support_filter_rpm(h->a);
+    if (raw) {
         archive_read_support_format_raw(h->a);
-    else
-        archive_read_support_format_all(h->a);
+    } else {
+        archive_read_support_format_7zip(h->a);
+        archive_read_support_format_ar(h->a);
+        archive_read_support_format_cab(h->a);
+        archive_read_support_format_cpio(h->a);
+        archive_read_support_format_empty(h->a);
+        archive_read_support_format_iso9660(h->a);
+        archive_read_support_format_rar(h->a);
+        archive_read_support_format_rar5(h->a);
+        archive_read_support_format_tar(h->a);
+        archive_read_support_format_zip(h->a);
+    }
     if (charset && *charset) archive_read_set_options(h->a, (std::string("hdrcharset=") + charset).c_str());
     archive_read_set_read_callback(h->a, OnRead);
     archive_read_set_seek_callback(h->a, OnSeek);
