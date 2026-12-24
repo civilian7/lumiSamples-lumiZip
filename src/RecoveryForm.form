@@ -1,0 +1,65 @@
+format 1
+
+form RecoveryWindow: TRecoveryWindow {
+  Caption = "복구 파일 만들기"
+  Width = 560
+  Height = 178
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+  OnDropFiles = WindowDropFiles
+
+  ArchiveLabel: TLabel {
+    Bounds = (16, 26, 108, 20)
+    Caption = "압축 파일(&A):"
+    FocusControl = ArchiveEdit
+  }
+  ArchiveEdit: TEdit {
+    Bounds = (124, 22, 304, 24)
+    TabOrder = 0
+    OnChange = ArchiveChange
+  }
+  ArchiveButton: TButton {
+    Bounds = (440, 20, 100, 28)
+    Caption = "찾아보기..."
+    TabOrder = 1
+    OnClick = ArchiveClick
+  }
+  PercentLabel: TLabel {
+    Bounds = (16, 62, 108, 20)
+    Caption = "복구 비율(&P):"
+    FocusControl = PercentCombo
+  }
+  PercentCombo: TComboBox {
+    Bounds = (124, 58, 100, 24)
+    ReadOnly = true
+    TabOrder = 2
+    OnChange = ArchiveChange
+  }
+  PercentNote: TLabel {
+    Bounds = (236, 62, 304, 20)
+  }
+  ResultLabel: TLabel {
+    Bounds = (16, 94, 528, 20)
+  }
+  Footer: TPanel {
+    Bounds = (0, 0, 560, 52)
+    Align = alBottom
+    StartButton: TButton {
+      Bounds = (340, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "만들기"
+      Default = true
+      Variant = bvPrimary
+      TabOrder = 3
+      OnClick = StartClick
+    }
+    CloseButton: TButton {
+      Bounds = (444, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "닫기"
+      Cancel = true
+      ModalResult = 2
+      TabOrder = 4
+    }
+  }
+}
