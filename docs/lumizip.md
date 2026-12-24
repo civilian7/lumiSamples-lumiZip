@@ -16,7 +16,7 @@ pwsh native\build.ps1                       bin\lumiarc.dll (libarchive, xz, zst
 
 ## Microsoft Store 패키지
 
-스토어 페이지는 https://apps.microsoft.com/detail/9MV95C4VC73G 이다.
+스토어 페이지는 https://apps.microsoft.com/detail/9MV95C4VC73G 이다. 2026-12-24에 1.0.0을 심사에 보냈고 아직 공개 전이다. 공개되면 README와 설명서의 「심사 중」 안내를 지운다.
 
 ```
 pwsh store\build.ps1              out\release\LumiZip-<버전>.msix

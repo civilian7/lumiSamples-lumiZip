@@ -92,6 +92,8 @@ Windows가 이름 끝을 숨겨서 보이지 않을 때도 있는데 이때는 l
 
 ### Microsoft Store에서 설치하기
 
+> **지금은 심사 중이라 아직 받을 수 없습니다.** 공개될 때까지는 [파일을 내려받아 설치](#파일을-내려받아-설치하기)하세요.
+
 가장 쉬운 방법입니다. 경고 창이 나오지 않고 업데이트도 스토어가 합니다.
 
 1. [Microsoft Store의 lumiZip 페이지](https://apps.microsoft.com/detail/9MV95C4VC73G)를 엽니다.
