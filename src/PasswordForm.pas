@@ -37,13 +37,16 @@ type
   end;
 
 function AskPassword(const AArchiveName: string; ARetry: Boolean; out APassword: string): Boolean;
-{ '' : no password }
-function SetPassword(var APassword: string): Boolean;
+{ '' : no password. AHidesNames: the archive will not show the names of its files either }
+function SetPassword(var APassword: string; AHidesNames: Boolean = False): Boolean;
+{ of an archive that is there already; '': it is to have none any more }
+function ChangePassword(out APassword: string; AHidesNames: Boolean): Boolean;
 
 implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   PasswordListForm;
 {$ENDREGION}
 
@@ -56,8 +59,8 @@ function AskPassword(const AArchiveName: string; ARetry: Boolean; out APassword:
 begin
   var Window := TPasswordWindow.Create(nil);
   try
-    Window.Message.Caption := (if ARetry then '암호가 틀렸습니다. ' else '') +
-      Format('"%s"의 암호를 입력하세요.', [AArchiveName]);
+    Window.Message.Caption := (if ARetry then Tr('암호가 틀렸습니다. ') else '') +
+      Format(Tr('"%s"의 암호를 입력하세요.'), [AArchiveName]);
     Window.ConfirmLabel.Visible := False;
     Window.ConfirmEdit.Visible := False;
     Window.Height := Window.Height - (Window.ShowCheck.Top - Window.ConfirmEdit.Top);
@@ -70,13 +73,13 @@ begin
   end;
 end;
 
-function SetPassword(var APassword: string): Boolean;
+function EnterNew(const ACaption, AText: string; var APassword: string): Boolean;
 begin
   var Window := TPasswordWindow.Create(nil);
   try
     Window.FSetting := True;
-    Window.Caption := '암호 설정';
-    Window.Message.Caption := 'AES-256으로 암호화합니다. 암호를 비우면 암호 없이 압축합니다.';
+    Window.Caption := ACaption;
+    Window.Message.Caption := AText;
     Window.PasswordEdit.Text := APassword;
     Window.ConfirmEdit.Text := APassword;
     Window.PasswordChange(nil);
@@ -86,6 +89,19 @@ begin
   finally
     Window.Free;
   end;
+end;
+
+function SetPassword(var APassword: string; AHidesNames: Boolean): Boolean;
+begin
+  Result := EnterNew(Tr('암호 설정'), (if AHidesNames then Tr('파일 이름까지 ') else '') +
+    Tr('AES-256으로 암호화합니다. 암호를 비우면 암호 없이 압축합니다.'), APassword);
+end;
+
+function ChangePassword(out APassword: string; AHidesNames: Boolean): Boolean;
+begin
+  APassword := '';
+  Result := EnterNew(Tr('암호 변경'), (if AHidesNames then Tr('파일 이름까지 ') else '') +
+    Tr('AES-256으로 암호화합니다. 암호를 비우면 걸린 암호를 없앱니다.'), APassword);
 end;
 
 procedure TPasswordWindow.PasswordChange(Sender: TObject);

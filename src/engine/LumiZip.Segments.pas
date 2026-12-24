@@ -59,8 +59,11 @@ type
     FFilled: TThreadedQueue<TFilled>;
     FEmpty: TThreadedQueue<TBytes>;
     FCrc: Cardinal;
-    FFailure: string;
+    FFailed: Boolean;
+    { what went wrong, until it is raised }
+    FProblem: TObject;
     procedure Run;
+    procedure CheckFailure;
   public
     constructor Create(ATarget: TStream);
     destructor Destroy; override;
@@ -77,6 +80,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.Math,
   System.ZLib,
   LumiZip.Codec,
@@ -192,7 +196,7 @@ begin
     if AMethod = 93 then
     begin
       if DecompressZstd(AZstd, @ASlot.Output[0], ASegment.Size, @AInput[0], ASegment.PackedSize) <> ASegment.Size then
-        raise EArchiveProblem.Create('압축 데이터가 손상되었습니다.');
+        raise EArchiveProblem.Create(Tr('압축 데이터가 손상되었습니다.'));
       ASlot.Crc := UpdateCrc(0, @ASlot.Output[0], ASegment.Size);
       Exit;
     end;
@@ -205,7 +209,7 @@ begin
     { the last one ends the stream, the others end at a flush with nothing left over }
     if (Status <> (if ALast then Z_STREAM_END else Z_OK)) or (AInflater.avail_out <> 0) or
       (AInflater.avail_in <> 0) then
-      raise EArchiveProblem.Create('압축 데이터가 손상되었습니다.');
+      raise EArchiveProblem.Create(Tr('압축 데이터가 손상되었습니다.'));
   end;
   ASlot.Crc := UpdateCrc(0, @ASlot.Output[0], ASegment.Size);
 end;
@@ -332,7 +336,19 @@ begin
   end;
   FFilled.Free;
   FEmpty.Free;
+  FProblem.Free;
   inherited;
+end;
+
+procedure TSideWriter.CheckFailure;
+begin
+  if not FFailed then
+    Exit;
+  var Problem := FProblem;
+  FProblem := nil;
+  if Problem = nil then
+    raise EJobCancelled.Create('');
+  raise Problem;
 end;
 
 procedure TSideWriter.Run;
@@ -342,13 +358,13 @@ begin
     var Filled := FFilled.PopItem;
     if Filled.Count = 0 then
       Break;
-    if FFailure = '' then
+    if not FFailed then
       try
         FCrc := UpdateCrc(FCrc, @Filled.Buffer[0], Filled.Count);
         FTarget.WriteBuffer(Filled.Buffer[0], Filled.Count);
       except
-        on Problem: Exception do
-          FFailure := Problem.Message;
+        FProblem := TObject(AcquireExceptionObject);
+        FFailed := True;
       end;
     { also after a failure: the other side waits for buffers until it sees it }
     FEmpty.PushItem(Filled.Buffer);
@@ -362,8 +378,7 @@ begin
   Filled.Count := ACount;
   FFilled.PushItem(Filled);
   ABuffer := FEmpty.PopItem;
-  if FFailure <> '' then
-    raise EArchiveProblem.Create(FFailure);
+  CheckFailure;
 end;
 
 function TSideWriter.Finish: Cardinal;
@@ -371,8 +386,7 @@ begin
   FFilled.PushItem(Default(TFilled));
   FThread.WaitFor;
   FreeAndNil(FThread);
-  if FFailure <> '' then
-    raise EArchiveProblem.Create(FFailure);
+  CheckFailure;
   Result := FCrc;
 end;
 

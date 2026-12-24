@@ -89,6 +89,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.Math,
   System.DateUtils,
   LumiZip.Workers;
@@ -117,7 +118,7 @@ const
 
 function Damaged: EArchiveProblem;
 begin
-  Result := EArchiveProblem.Create('UDF 구조가 손상되었습니다.');
+  Result := EArchiveProblem.Create(Tr('UDF 구조가 손상되었습니다.'));
 end;
 
 function WordAt(const AData: TBytes; APlace: Integer): Word;
@@ -243,7 +244,7 @@ end;
 function TUdfArchive.ReadAt(APosition: Int64; ACount: Integer): TBytes;
 begin
   if (APosition < 0) or (APosition >= FStream.Size) then
-    raise EArchiveProblem.Create('파일이 잘렸습니다. 뒷부분이 없습니다.');
+    raise EArchiveProblem.Create(Tr('파일이 잘렸습니다. 뒷부분이 없습니다.'));
   if ACount > WindowSize div 2 then
   begin
     SetLength(Result, Min(ACount, FStream.Size - APosition));
@@ -384,7 +385,7 @@ begin
         { the list goes on elsewhere }
         Inc(Lists);
         Data := ReadDescriptor(Place(Partition, Block), FBlockSize);
-        if (Data = nil) or (TagOf(Data, 0) <> TagExtents) or (Lists > 1000000) then
+        if (Data = nil) or (TagOf(Data, 0) <> TagExtents) or (Lists > 1 shl 16) then
           raise Damaged;
         Start := 24;
         Stop := Min(24 + Int64(LongAt(Data, 20)), Length(Data));
@@ -519,7 +520,7 @@ begin
     end
     else
       { written in packets, with a table of blocks that are elsewhere }
-      raise EArchiveProblem.Create('CD-R, CD-RW 에 여러 번 나누어 기록한 UDF 는 지원하지 않습니다.');
+      raise EArchiveProblem.Create(Tr('CD-R, CD-RW 에 여러 번 나누어 기록한 UDF 는 지원하지 않습니다.'));
   end;
 end;
 
@@ -546,7 +547,7 @@ begin
     if Volume = nil then
       raise Damaged;
     if LongAt(Volume, 212) <> SectorSize then
-      raise EArchiveProblem.Create('지원하지 않는 UDF 블록 크기입니다.');
+      raise EArchiveProblem.Create(Tr('지원하지 않는 UDF 블록 크기입니다.'));
     FRevision := WordAt(Volume, 240);
     ReadPartitions(Volume, Partitions);
     ABlock := LongAt(Volume, 252);
@@ -666,7 +667,7 @@ begin
   AState.Check;
   AState.Current := AItem.Path;
   if AItem.Kind = ikLink then
-    AState.AddProblem(AItem.Path + ': 링크는 풀지 않습니다.');
+    AState.AddProblem(AItem.Path + Tr(': 링크는 풀지 않습니다.'));
   var Target: TStream := if AItem.Kind = ikLink then nil else ASink.Open(AItem);
   if Target = nil then
   begin
@@ -679,8 +680,8 @@ begin
     SetLength(Buffer, Max(Min(AItem.Size, 1 shl 20), 1));
     for var Extent in AItem.Extents do
     begin
-      if Extent.Position + Extent.Size > ASource.Size then
-        raise EArchiveProblem.Create('파일이 잘렸습니다. 뒷부분이 없습니다.');
+      if (Extent.Position >= 0) and (Extent.Position + Extent.Size > ASource.Size) then
+        raise EArchiveProblem.Create(Tr('파일이 잘렸습니다. 뒷부분이 없습니다.'));
       if Extent.Position < 0 then
         FillChar(Buffer[0], Length(Buffer), 0)
       else
@@ -688,6 +689,7 @@ begin
       var Left := Extent.Size;
       while Left > 0 do
       begin
+        AState.Check;
         var Count := Integer(Min(Left, Length(Buffer)));
         if Extent.Position >= 0 then
           ASource.ReadBuffer(Buffer[0], Count);

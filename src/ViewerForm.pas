@@ -30,6 +30,8 @@ type
     procedure NextExecute(Sender: TObject);
     procedure CloseExecute(Sender: TObject);
     procedure OpenClick(Sender: TObject);
+  protected
+    procedure DoCreate; override;
   private
     FArchive: TArchive;
     FItems: TArray<TArchiveItem>;
@@ -47,6 +49,8 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
+  LumiZip.FormTexts,
   Vcl.Controls,
   LumiZip.Operations;
 {$ENDREGION}
@@ -66,6 +70,13 @@ begin
   finally
     Window.Free;
   end;
+end;
+
+procedure TViewerWindow.DoCreate;
+begin
+  { before OnCreate }
+  TranslateForm(Self);
+  inherited;
 end;
 
 procedure TViewerWindow.WindowShow(Sender: TObject);
@@ -109,7 +120,7 @@ begin
   if FItems[FIndex].Size >= 0 then
     Text := SizeText(FItems[FIndex].Size) + '    ' + Text;
   if FPreview.Partial then
-    Text := '앞부분만 표시    ' + Text;
+    Text := Tr('앞부분만 표시    ') + Text;
   if FPreview.Problem <> '' then
     Text := FPreview.Problem;
   Bar.FindByName('state').Caption := Text;

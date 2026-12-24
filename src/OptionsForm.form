@@ -96,6 +96,24 @@ form OptionsWindow: TOptionsWindow {
       Caption = "찾아보기"
       OnClick = LogoClick
     }
+    LanguageTitle: TLabel {
+      Bounds = (12, 302, 486, 20)
+      Caption = "언어 (Language)"
+      Style = "font-weight: 600"
+    }
+    LanguageLabel: TLabel {
+      Bounds = (12, 334, 200, 20)
+      Caption = "화면 언어:"
+    }
+    LanguageCombo: TComboBox {
+      Bounds = (220, 330, 200, 24)
+      ReadOnly = true
+      Items = """
+        Windows 설정에 따름
+        한국어
+        English
+        """
+    }
   }
   AssociationPage: TPanel {
     Bounds = (182, 20, 518, 400)
@@ -124,6 +142,12 @@ form OptionsWindow: TOptionsWindow {
       Caption = "모두 해제"
       OnClick = NoneClick
     }
+    DefaultsButton: TButton {
+      Bounds = (16, 356, 260, 28)
+      Visible = false
+      Caption = "Windows 설정에서 고르기..."
+      OnClick = DefaultsClick
+    }
   }
   ExplorerPage: TPanel {
     Bounds = (182, 20, 518, 400)
@@ -131,9 +155,15 @@ form OptionsWindow: TOptionsWindow {
     ExplorerCheck: TCheckBox {
       Bounds = (16, 14, 486, 24)
       Caption = "탐색기 메뉴에 lumiZip 추가"
+      OnClick = ExplorerClick
+    }
+    CascadeCheck: TCheckBox {
+      Bounds = (16, 42, 486, 24)
+      Caption = "메뉴를 lumiZip 하나로 묶기"
     }
     VerbList: TListView {
-      Bounds = (16, 46, 486, 292)
+      Bounds = (16, 74, 486, 264)
+      ShowCheckBoxes = true
       Columns = [
         {
           Caption = "메뉴"

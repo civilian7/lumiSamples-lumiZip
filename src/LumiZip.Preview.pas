@@ -82,12 +82,15 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.Math,
   System.StrUtils,
   System.IOUtils,
+  System.SyncObjs,
+  System.Generics.Collections,
   System.Csv,
   System.EncodingDetect,
-  Data.Excel.Import.Xlsx,
+  Data.Excel.Xlsx.Api,
   Winapi.ActiveX,
   Win32.UI.Shell,
   Vcl.Forms,
@@ -160,10 +163,25 @@ type
     procedure Close(AItem: TArchiveItem; AStream: TStream; AComplete: Boolean); override;
   end;
 
+  { a file that is read in a thread of its own }
+  TReading = class
+  public
+    State: TJobState;
+    Worker: TThread;
+    { set once the archive is no longer needed }
+    Read: TEvent;
+    constructor Create;
+    { waits for the thread }
+    destructor Destroy; override;
+  end;
+
 var
   { one file is read at a time }
-  GState: TJobState;
-  GWorker: TThread;
+  GReading: TReading;
+  { stopped, but not at their end yet }
+  GLeft: TObjectList<TReading>;
+  { one workbook at a time: they take much memory }
+  GBooks: TCriticalSection;
   { counts what was begun and stopped: what a thread left in the queue knows by it that it is late }
   GSerial: Integer;
 
@@ -307,6 +325,78 @@ begin
   end;
 end;
 
+{ '' for an empty cell }
+function CellText(ASheet: Pointer; ARow, AColumn: Integer): string;
+const
+  Longest = 32768;
+begin
+  Result := '';
+  var Kind := XLSX_GetCellType(ASheet, ARow, AColumn);
+  if Kind = XLSX_CELL_EMPTY then
+    Exit;
+  if Kind = XLSX_CELL_DATE then
+  begin
+    var Date := XLSX_GetCellAsDate(ASheet, ARow, AColumn);
+    if Date > 0 then
+      Exit(DateTimeToStr(TDateTime(Date)));
+  end;
+  var Size := 256;
+  while Size <= Longest * 2 do
+  begin
+    var Buffer: TArray<WideChar>;
+    { zeros: it ends with one, whatever is written }
+    SetLength(Buffer, Size + 1);
+    var Outcome := XLSX_GetCellAsString(ASheet, ARow, AColumn, @Buffer[0], Size);
+    if Outcome >= 0 then
+      Exit(PWideChar(@Buffer[0]));
+    if Outcome <> XLSX_BUFFER_TOO_SMALL then
+      Exit;
+    Size := Size * 4;
+  end;
+end;
+
+{ as much of the first sheet as is shown: TXlsxImport reads all of it, and cannot be stopped }
+procedure ReadWorkbook(const AFileName: string; var AContent: TPreviewContent; AState: TJobState);
+begin
+  GBooks.Enter;
+  try
+    AState.Check;
+    var Book := XLSX_Open(PWideChar(AFileName));
+    if Book = nil then
+      raise EArchiveProblem.Create(AFileName);
+    try
+      AState.Check;
+      var Sheet := XLSX_OpenSheet(Book, 0);
+      if Sheet = nil then
+        raise EArchiveProblem.Create(AFileName);
+      try
+        var Rows := 0;
+        var Columns := 0;
+        if XLSX_GetSheetDimension(Sheet, Rows, Columns) <> XLSX_OK then
+          Exit;
+        { one more: LimitRows sees by it that there are more }
+        Rows := Min(Rows, MaxRows + 1);
+        Columns := Min(Columns, MaxColumns);
+        for var Row := 1 to Rows do
+        begin
+          AState.Check;
+          var Cells: TArray<string> := nil;
+          SetLength(Cells, Max(Columns, 0));
+          for var Column := 1 to Columns do
+            Cells[Column - 1] := CellText(Sheet, Row, Column);
+          Insert(Cells, AContent.Rows, Length(AContent.Rows));
+        end;
+      finally
+        XLSX_CloseSheet(Sheet);
+      end;
+    finally
+      XLSX_Close(Book);
+    end;
+  finally
+    GBooks.Leave;
+  end;
+end;
+
 { the readers of these want a file }
 procedure ReadThroughFile(const AName: string; var AContent: TPreviewContent; AState: TJobState);
 begin
@@ -320,14 +410,14 @@ begin
     TFile.WriteAllBytes(FileName, AContent.Bytes);
     if IsWorkbook(AName) then
     begin
-      AContent.Rows := TXlsxImport.ReadSheet(FileName).Cells;
+      ReadWorkbook(FileName, AContent, AState);
       AContent.Kind := pkTable;
     end
     else
     begin
       var Archive := OpenArchive(FileName, 0, AState);
       try
-        AContent.Rows := [['이름', '크기']];
+        AContent.Rows := [[Tr('이름'), Tr('크기')]];
         for var Item in Archive.Items do
         begin
           if Length(AContent.Rows) > MaxRows then
@@ -352,8 +442,9 @@ begin
   end;
 end;
 
-function ReadContent(AArchive: TArchive; AItem: TArchiveItem; ALarge: Boolean; AState: TJobState): TPreviewContent;
+function ReadContent(AArchive: TArchive; AItem: TArchiveItem; ALarge: Boolean; AReading: TReading): TPreviewContent;
 begin
+  var AState := AReading.State;
   Result := Default(TPreviewContent);
   var Name := AItem.Name;
   var ReadsFile := IsWorkbook(Name) or IsInnerArchive(Name);
@@ -377,6 +468,8 @@ begin
     Sink.Free;
     Stream.Free;
   end;
+  { from here on without the archive }
+  AReading.Read.SetEvent;
   if AState.ProblemCount > 0 then
     Result.Problem := AState.Problems[0];
   if (Result.Problem <> '') and (Result.Bytes = nil) then
@@ -393,8 +486,11 @@ begin
       ReadThroughFile(Name, Result, AState);
       Exit;
     except
+      on EJobCancelled do
+        raise;
       { only its name is one's: shown as what it is }
-      on Exception do;
+      on Exception do
+        Result.Rows := nil;
     end;
   end;
 
@@ -427,20 +523,43 @@ begin
   end;
 end;
 
+constructor TReading.Create;
+begin
+  inherited Create;
+  State := TJobState.Create;
+  Read := TEvent.Create(nil, True, False, '');
+end;
+
+destructor TReading.Destroy;
+begin
+  if Worker <> nil then
+    Worker.WaitFor;
+  Worker.Free;
+  Read.Free;
+  State.Free;
+  inherited;
+end;
+
+{ those that have come to their end; AAll: waits for them }
+procedure FreeLeft(AAll: Boolean);
+begin
+  for var I := GLeft.Count - 1 downto 0 do
+    if AAll or GLeft[I].Worker.Finished then
+      GLeft.Delete(I);
+end;
+
 procedure StopPreview;
 begin
-  if GWorker = nil then
+  if GReading = nil then
     Exit;
-  { waiting may run what is in the queue }
   Inc(GSerial);
-  var Worker := GWorker;
-  var State := GState;
-  GWorker := nil;
-  GState := nil;
-  State.Cancel;
-  Worker.WaitFor;
-  Worker.Free;
-  State.Free;
+  var Reading := GReading;
+  GReading := nil;
+  Reading.State.Cancel;
+  Reading.Read.WaitFor(INFINITE);
+  { a workbook is opened in one go, which may take seconds: nobody has to wait for that }
+  FreeLeft(False);
+  GLeft.Add(Reading);
 end;
 
 { TFilePreview }
@@ -485,17 +604,19 @@ begin
 
   var Archive := AArchive;
   var Item := AItem;
+  { the item may be gone when the reading was stopped }
+  var Name := AItem.Name;
   Inc(GSerial);
   var Serial := GSerial;
   var IsLarge := FLarge;
-  var State := TJobState.Create;
-  GState := State;
-  GWorker := TThread.CreateAnonymousThread(
+  var Reading := TReading.Create;
+  GReading := Reading;
+  Reading.Worker := TThread.CreateAnonymousThread(
     procedure
     begin
       var Content: TPreviewContent;
       try
-        Content := ReadContent(Archive, Item, IsLarge, State);
+        Content := ReadContent(Archive, Item, IsLarge, Reading);
       except
         on Problem: Exception do
         begin
@@ -503,7 +624,7 @@ begin
           Content.Problem := Problem.Message;
         end;
       end;
-      var Name := Item.Name;
+      Reading.Read.SetEvent;
       TThread.Queue(nil,
         procedure
         begin
@@ -516,8 +637,8 @@ begin
             FOnLoaded(Self);
         end);
     end);
-  GWorker.FreeOnTerminate := False;
-  GWorker.Start;
+  Reading.Worker.FreeOnTerminate := False;
+  Reading.Worker.Start;
 end;
 
 procedure TFilePreview.Render(const AName: string; const AContent: TPreviewContent);
@@ -719,7 +840,13 @@ begin
 end;
 
 initialization
+  GLeft := TObjectList<TReading>.Create(True);
+  GBooks := TCriticalSection.Create;
+
 finalization
   StopPreview;
+  FreeLeft(True);
+  GLeft.Free;
+  GBooks.Free;
 
 end.

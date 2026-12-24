@@ -13,6 +13,8 @@ uses
   Vcl.Panel,
   Vcl.Buttons,
   LumiZip.Engine,
+  LumiZip.Files,
+  LumiZip.Sources,
   LumiZip.DialogForms;
 {$ENDREGION}
 
@@ -46,6 +48,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   Vcl.Dialogs,
   Vcl.Clipbrd,
   LumiZip.Types,
@@ -74,7 +77,7 @@ procedure TChecksumWindow.LoadFile(const AFileName: string);
 begin
   var Name := AFileName;
   var Sums: TArray<TChecksum> := nil;
-  if RunJob(ExtractFileName(Name) + ' 체크섬',
+  if RunJob(Tr('%s 체크섬', [ExtractFileName(Name)]),
     procedure(AState: TJobState)
     begin
       Sums := Checksums(Name, AState);
@@ -82,15 +85,20 @@ begin
     Exit;
   FileEdit.Text := Name;
   FSums := Sums;
-  List.Columns[0].Caption := '알고리즘';
+  List.Columns[0].Caption := Tr('알고리즘');
   FillSums;
 end;
 
 procedure TChecksumWindow.FillSums;
 begin
-  List.ClearItems;
-  for var Sum in FSums do
-    List.AddItem(Sum.Name).SubItems.Add(Sum.Value);
+  List.Items.BeginUpdate;
+  try
+    List.ClearItems;
+    for var Sum in FSums do
+      List.AddItem(Sum.Name).SubItems.Add(Sum.Value);
+  finally
+    List.Items.EndUpdate;
+  end;
   CompareChange(nil);
 end;
 
@@ -100,16 +108,15 @@ const
 begin
   var Paths := APaths;
   var Found: TArray<TChecksum> := nil;
-  if RunJob('체크섬',
+  if RunJob(Tr('체크섬'),
     procedure(AState: TJobState)
     begin
       var Sums: TArray<TChecksum> := nil;
-      for var Source in CollectSources(Paths, '', TSourceFilter.Make('')) do
+      for var Source in CollectSources(Paths, '', TSourceFilter.Make(''), True, True, AState) do
       begin
         if Source.Folder then
           Continue;
-        for var Sum in Checksums(Source.FullPath, AState) do
-          if Sum.Name = Algorithm then
+        for var Sum in Checksums(Source.FullPath, AState, [Algorithm]) do
           begin
             var Line := Sum;
             Line.Name := Source.ItemPath;
@@ -121,7 +128,7 @@ begin
     Exit;
   FileEdit.Text := ExtractFileDir(Paths[0]);
   FSums := Found;
-  List.Columns[0].Caption := '파일 (' + Algorithm + ')';
+  List.Columns[0].Caption := Tr('파일 (') + Algorithm + ')';
   List.Columns[0].Width := 220;
   List.Columns[1].Width := 440;
   FillSums;
@@ -150,10 +157,10 @@ begin
   ResultLabel.Caption := '';
   if (Wanted = '') or (FSums = nil) then
     Exit;
-  ResultLabel.Caption := '일치하지 않음';
+  ResultLabel.Caption := Tr('일치하지 않음');
   for var Sum in FSums do
     if SameText(Sum.Value, Wanted) then
-      ResultLabel.Caption := Sum.Name + ' 일치';
+      ResultLabel.Caption := Sum.Name + Tr(' 일치');
 end;
 
 procedure TChecksumWindow.CopyClick(Sender: TObject);

@@ -3,12 +3,22 @@ program LumiZip;
 {$APPTYPE GUI}
 
 uses
+  System.Math,
   Vcl.Base.Forms,
+  Vcl.Styles,
+  LumiZip.Lang,
+  LumiZip.Settings,
   LumiZip.Commands,
   MainForm;
 
+{$embedstr AppStyle 'app.css'}
+
 begin
   Application.Initialize;
+  RegisterAppStyle(AppStyle, 'app.css');
+  { also for the windows of the command line }
+  Application.ColorScheme := TColorScheme(EnsureRange(Settings.ColorScheme, 0, 2));
+  UseLanguage(Settings.Language);
   if RunCommandLine(var FileName) then
     Exit;
   Application.CreateForm(TMainWindow, MainWindow);

@@ -44,11 +44,14 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.Math,
   System.DateUtils,
   System.Generics.Collections,
   Winapi.Windows,
   LumiZip.Codec,
+  LumiZip.ReadAhead,
+  LumiZip.MailNames,
   LumiZip.Workers,
   LumiZip.Volumes;
 {$ENDREGION}
@@ -157,7 +160,7 @@ begin
       while True do
       begin
         AState.Check;
-        var Count := Input.Read(Buffer[0], Length(Buffer));
+        var Count := ReadPart(Input, Buffer[0], Length(Buffer));
         if Count <= 0 then
           Break;
         Crc := UpdateCrc(Crc, @Buffer[0], Count);
@@ -171,6 +174,8 @@ begin
   except
     { it is reported when it is to be packed }
     on EStreamError do
+      Result := False;
+    on EReadProblem do
       Result := False;
   end;
 end;
@@ -192,11 +197,24 @@ begin
   var Cut := APath.LastIndexOf('/');
   while Cut > 0 do
   begin
-    if AFolders.TryGetValue(Copy(APath, 1, Cut).ToLower, Result) then
+    if AFolders.TryGetValue(ComposedName(Copy(APath, 1, Cut)).ToLower, Result) then
       Exit(Result + '\' + Copy(APath, Cut + 2, MaxInt).Replace('/', '\'));
     Cut := Copy(APath, 1, Cut).LastIndexOf('/');
   end;
   Result := '';
+end;
+
+{ is an item without a source gone from the disk. It may have another name there: with its letters taken apart, or the one
+  it had before the archive was made for mail }
+function HasLeft(AItem: TArchiveItem; AFolders: TDictionary<string, string>; ASources: TItemNames): Boolean;
+begin
+  var Place := PlaceOf(AItem.Path, AFolders);
+  if (Place = '') or not IsGone(Place) then
+    Exit(False);
+  if (AItem.GivenPath <> AItem.Path) and not IsGone(PlaceOf(AItem.GivenPath, AFolders)) then
+    Exit(False);
+  var Plain := WithoutMailName(AItem.Path);
+  Result := (Plain = AItem.Path) or ASources.HasMark(Plain) or IsGone(PlaceOf(Plain, AFolders));
 end;
 
 type
@@ -218,7 +236,7 @@ begin
   inherited Create;
   Remove := TDictionary<TArchiveItem, Boolean>.Create;
   Touch := TDictionary<TArchiveItem, TSourceEntry>.Create;
-  var Existing := TDictionary<string, TZipItem>.Create;
+  var Existing := TItemNames.Create(AArchive.Items);
   var Folders := TDictionary<string, string>.Create;
   { files that were folders }
   var Flattened := TDictionary<string, string>.Create;
@@ -226,16 +244,15 @@ begin
   { of the same size, but with another time }
   var Doubtful := TList<TPair<TSourceEntry, TZipItem>>.Create;
   try
-    for var Item in AArchive.Items do
-      Existing.AddOrSetValue(Item.Path.ToLower, TZipItem(Item));
     for var Source in ASources do
     begin
       AState.Check;
-      var Key := Source.ItemPath.ToLower;
+      Existing.Mark(Source.ItemPath);
+      var Key := ComposedName(Source.ItemPath).ToLower;
       if Source.Folder then
         Folders.AddOrSetValue(Key, Source.FullPath);
-      var Item: TZipItem;
-      if not Existing.TryGetValue(Key, Item) then
+      var Item := TZipItem(Existing.Find(Source.ItemPath));
+      if Item = nil then
         Inc(Counts.Added)
       else if IsSame(Source, Item) then
       begin
@@ -286,13 +303,18 @@ begin
       for var Item in AArchive.Items do
       begin
         AState.Check;
-        var Place := if ARemoveMissing then PlaceOf(Item.Path, Folders) else '';
-        if (PlaceOf(Item.Path, Flattened) <> '') or ((Place <> '') and IsGone(Place)) then
+        if (PlaceOf(Item.Path, Flattened) <> '') or
+          (ARemoveMissing and not Existing.IsMarked(Item) and HasLeft(Item, Folders, Existing)) then
         begin
           Remove.AddOrSetValue(Item, True);
           Inc(Counts.Removed);
         end;
       end;
+    { a drive that was pulled out meanwhile looks as if everything were deleted }
+    if ARemoveMissing and (Counts.Removed > 0) then
+      for var Source in ASources do
+        if (Source.ItemPath.IndexOf('/') < 0) and IsGone(Source.FullPath) then
+          raise EArchiveProblem.Create(Tr('폴더를 찾을 수 없습니다: ') + Source.FullPath);
   finally
     Doubtful.Free;
     Wanted.Free;
@@ -324,13 +346,13 @@ begin
       Writer := TZipWriter.Create(Output, AOptions);
       Writer.AddFiles(APlan.Add, AState);
       { one that could not be read keeps what the archive has of it }
-      var Replaced := TDictionary<string, Boolean>.Create;
+      var Replaced := TItemNames.Create(AArchive.Items);
       var Live: Int64 := 0;
       try
         for var Path in Writer.WrittenPaths do
-          Replaced.AddOrSetValue(Path.ToLower, True);
+          Replaced.Mark(Path);
         for var Item in AArchive.Items do
-          if not Replaced.ContainsKey(Item.Path.ToLower) and not APlan.Remove.ContainsKey(Item) then
+          if not Replaced.IsMarked(Item) and not APlan.Remove.ContainsKey(Item) then
           begin
             var Source: TSourceEntry;
             if APlan.Touch.TryGetValue(Item, Source) then
@@ -363,8 +385,9 @@ end;
 
 function HasRoot(AArchive: TZipArchive; const ARoot: string): Boolean;
 begin
+  var Root := ComposedName(ARoot);
   for var Item in AArchive.Items do
-    if SameText(Item.Path, ARoot) or Item.Path.StartsWith(ARoot + '/', True) then
+    if SameText(Item.Path, Root) or Item.Path.StartsWith(Root + '/', True) then
       Exit(True);
   Result := False;
 end;
@@ -374,7 +397,7 @@ function UpdateZip(const AFileName: string; const ASources: TSourceEntries; cons
 begin
   for var Source in ASources do
     if SameText(Source.FullPath, AFileName) then
-      raise EArchiveProblem.Create('압축 파일이 담을 파일 목록에 들어 있습니다: ' + AFileName);
+      raise EArchiveProblem.Create(Tr('압축 파일이 담을 파일 목록에 들어 있습니다: ') + AFileName);
   RecoverZip(AFileName);
 
   var Options := AOptions;
@@ -383,9 +406,9 @@ begin
   var Archive := TZipArchive.Create(AFileName);
   try
     if not Archive.CanModify then
-      raise EArchiveProblem.Create('이 압축 파일은 수정할 수 없습니다. 분할되지 않은 ZIP 파일만 수정할 수 있습니다.');
+      raise EArchiveProblem.Create(Tr('이 압축 파일은 갱신할 수 없습니다. 분할되지 않은 ZIP 파일만 갱신할 수 있습니다.'));
     if (ARoot <> '') and not HasRoot(Archive, ARoot) then
-      raise EArchiveProblem.Create('이 폴더를 보관한 파일이 아닙니다: ' + AFileName);
+      raise EArchiveProblem.Create(Tr('이 폴더를 보관한 파일이 아닙니다: ') + AFileName);
     Plan := TUpdatePlan.Create(Archive, ASources, ARemoveMissing, AState);
     Result := Plan.Counts;
     if not Result.Any then
@@ -408,7 +431,7 @@ begin
 
   if Rewrite then
   begin
-    ModifyZip(TZipArchive.Create(AFileName), Default(TZipChanges), Options, AState);
+    ModifyZip(TZipArchive.Create(AFileName), Default(TArchiveChanges), Options, AState);
     Result.Rewritten := True;
   end;
 end;

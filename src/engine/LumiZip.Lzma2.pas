@@ -66,6 +66,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.Math,
   Win32.System.SystemInformation,
   LumiZip.Codec,
@@ -145,7 +146,7 @@ begin
   inherited Create;
   FContext := OpenLzma2;
   if FContext = nil then
-    raise EArchiveProblem.Create('LZMA2 에는 lumiarc.dll 이 필요합니다.');
+    raise EArchiveProblem.Create(Tr('LZMA2 에는 lumiarc.dll 이 필요합니다.'));
 end;
 
 destructor TLzma2Packer.Destroy;
@@ -165,7 +166,7 @@ begin
   AStep(0);
   case StartLzma2(FContext, APlan.Level, APlan.DictionarySize, PByte(ABefore), Length(ABefore)) of
     0: ;
-    -2: raise EArchiveProblem.Create('메모리가 부족합니다. 압축 수준이나 스레드 수를 낮춰 주세요.');
+    -2: raise EArchiveProblem.Create(Tr('메모리가 부족합니다. 압축 수준이나 스레드 수를 낮춰 주세요.'));
   else
     raise EArchiveProblem.Create('LZMA2');
   end;

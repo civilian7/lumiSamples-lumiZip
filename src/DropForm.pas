@@ -31,6 +31,12 @@ function AskDrop(const AFiles: TArray<string>; ACanOpen, ACanAdd: Boolean): TDro
 
 implementation
 
+{$REGION 'uses'}
+uses
+  LumiZip.Lang,
+  LumiZip.Types;
+{$ENDREGION}
+
 {$R *.form}
 
 const
@@ -44,7 +50,7 @@ begin
   var Window := TDropWindow.Create(nil);
   try
     Window.NameLabel.Caption := ExtractFileName(AFiles[0]) +
-      (if Length(AFiles) > 1 then Format(' 외 %d개', [Length(AFiles) - 1]) else '');
+      (if Length(AFiles) > 1 then Format(Tr(' 외 %s개'), [NumberText(Length(AFiles) - 1)]) else '');
     Window.OpenButton.Enabled := ACanOpen;
     Window.AddButton.Enabled := ACanAdd;
     case Window.ShowModal of

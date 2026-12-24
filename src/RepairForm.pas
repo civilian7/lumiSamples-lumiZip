@@ -40,18 +40,19 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.UITypes,
   Vcl.Dialogs,
   LumiZip.Types,
-  LumiZip.Zip,
-  LumiZip.Engine,
+  LumiZip.Recovery,
+  LumiZip.Operations,
   ProgressForm;
 {$ENDREGION}
 
 {$R *.form}
 
 const
-  ZipFilter = 'ZIP (*.zip)|*.zip|모든 파일 (*.*)|*.*';
+  DamagedFilter = '모든 파일|*.*';
 
 procedure RepairWithDialog(const AFileName: string);
 begin
@@ -68,7 +69,10 @@ end;
 procedure TRepairWindow.SetDamaged(const AFileName: string);
 begin
   DamagedEdit.Text := AFileName;
-  RepairedEdit.Text := UnusedPath(ChangeFileExt(AFileName, '') + '_복구.zip');
+  RepairedEdit.Text := RepairedNameOf(AFileName);
+  var Recovery := FindRecovery(AFileName);
+  ResultLabel.Caption := if Recovery = '' then Tr('복구 파일이 없습니다. ZIP에서 남아 있는 파일을 찾아냅니다.')
+    else Tr('복구 파일로 되살립니다: ') + ExtractFileName(Recovery);
 end;
 
 procedure TRepairWindow.WindowDropFiles(Sender: TObject; const AFiles: TArray<string>; X, Y: Single);
@@ -80,7 +84,7 @@ procedure TRepairWindow.DamagedClick(Sender: TObject);
 begin
   var Dialog := TOpenDialog.Create(nil);
   try
-    Dialog.Filter := ZipFilter;
+    Dialog.Filter := Tr(DamagedFilter);
     if Dialog.Execute then
       SetDamaged(Dialog.FileName);
   finally
@@ -92,8 +96,7 @@ procedure TRepairWindow.RepairedClick(Sender: TObject);
 begin
   var Dialog := TSaveDialog.Create(nil);
   try
-    Dialog.Filter := ZipFilter;
-    Dialog.DefaultExt := 'zip';
+    Dialog.Filter := Tr(DamagedFilter);
     Dialog.FileName := RepairedEdit.Text;
     { asked when the work starts }
     Dialog.Options := Dialog.Options - [ofOverwritePrompt];
@@ -111,18 +114,12 @@ begin
   if (Damaged = '') or (Repaired = '') then
     Exit;
   if SameText(ExpandFileName(Damaged), ExpandFileName(Repaired)) then
-    raise EArchiveProblem.Create('복구된 파일은 다른 이름으로 저장해야 합니다.');
-  if FileExists(Repaired) and (MessageDlg('이미 있는 파일입니다. 덮어쓰겠습니까?'#13#10 + Repaired, mtConfirmation,
-    [mbYes, mbNo], 0) <> mrYes) then
+    raise EArchiveProblem.Create(Tr('복구된 파일은 다른 이름으로 저장해야 합니다.'));
+  if FileExists(Repaired) and (MessageDlg(Tr('이미 있는 파일입니다. 덮어쓰겠습니까?') + #13#10 + Repaired, mtConfirmation,
+    [mbYes, mbNo], 0, mbNo) <> mrYes) then
     Exit;
-  var Saved := -1;
-  RunJob(ExtractFileName(Damaged) + ' 복구',
-    procedure(AState: TJobState)
-    begin
-      Saved := RepairZip(Damaged, Repaired, AState);
-    end);
-  ResultLabel.Caption := if Saved > 0 then Format('파일 %d개를 복구했습니다.', [Saved])
-    else '복구할 수 있는 파일을 찾지 못했습니다.';
+  RepairArchive(Damaged, Repaired, Default(TJobOptions), var Text);
+  ResultLabel.Caption := if Text = '' then Tr('복구하지 못했습니다.') else Text;
 end;
 
 end.

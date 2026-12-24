@@ -70,6 +70,7 @@ type
     destructor Destroy; override;
     procedure Extract(const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState); override;
     function PasswordFits(const APassword: string): Boolean; override;
+    function PasswordIsSure: Boolean; override;
   end;
 
   TAlzArchive = class(TPackArchive)
@@ -97,6 +98,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.Math,
   System.DateUtils,
   System.Generics.Collections,
@@ -215,7 +217,7 @@ begin
   if FPlace < FBlocks[FBlock].Size then
     Exit;
   if FCrc <> FBlocks[FBlock].Crc then
-    raise EArchiveProblem.Create('CRC 가 다릅니다. 앞에서 푼 파일도 손상되었을 수 있습니다.');
+    raise EArchiveProblem.Create(Tr('CRC 가 다릅니다. 앞에서 푼 파일도 손상되었을 수 있습니다.'));
   Inc(FBlock);
   FPlace := 0;
   FCrc := 0;
@@ -249,7 +251,7 @@ begin
   begin
     var Found := TZipAes(FCipher).Code;
     if not CompareMem(@Found[0], @Code[0], CodeSize) then
-      raise EArchiveProblem.Create('인증 코드가 다릅니다. 파일이 손상되었습니다.');
+      raise EArchiveProblem.Create(Tr('인증 코드가 다릅니다. 파일이 손상되었습니다.'));
   end;
   FreeAndNil(FCipher);
   Inc(FItem);
@@ -278,7 +280,7 @@ begin
     FStream.Position := Item.Blocks[FBlock].Position + FPlace;
     Result := FStream.Read(ABuffer^, Min(Left, ACount));
     if Result <= 0 then
-      raise EArchiveProblem.Create('파일이 잘렸습니다.');
+      raise EArchiveProblem.Create(Tr('파일이 잘렸습니다.'));
     Inc(FPlace, Result);
     if FCipher <> nil then
       FCipher.Decrypt(ABuffer, Result);
@@ -311,7 +313,7 @@ begin
     pmLzma: Result := TLzmaDecoder.CreateSized(AInput, ASize);
     pmAzo: Result := TAzoDecoder.Create(AInput);
   else
-    raise EArchiveProblem.Create('지원하지 않는 압축 방식입니다.');
+    raise EArchiveProblem.Create(Tr('지원하지 않는 압축 방식입니다.'));
   end;
 end;
 
@@ -327,14 +329,14 @@ begin
   begin
     var Count := ASource.Read(@ABuffer[0], Min(Left, Length(ABuffer)));
     if Count <= 0 then
-      raise EArchiveProblem.Create('데이터가 손상되었습니다.');
+      raise EArchiveProblem.Create(Tr('데이터가 손상되었습니다.'));
     Crc := UpdateCrc(Crc, @ABuffer[0], Count);
     ATarget.WriteBuffer(ABuffer[0], Count);
     AState.Advance(Count);
     Dec(Left, Count);
   end;
   if Crc <> ABlock.Crc then
-    raise EArchiveProblem.Create('CRC 가 다릅니다. 파일이 손상되었습니다.');
+    raise EArchiveProblem.Create(Tr('CRC 가 다릅니다. 파일이 손상되었습니다.'));
 end;
 
 { TPackArchive }
@@ -352,7 +354,7 @@ begin
       if FItems.Count = 0 then
         raise;
       { what was read so far is shown }
-      AState.AddProblem('파일이 손상되어 목록의 일부만 읽었습니다: ' + Problem.Message);
+      AState.AddProblem(Tr('파일이 손상되어 목록의 일부만 읽었습니다: ') + Problem.Message);
     end;
   end;
   Finish;
@@ -368,13 +370,13 @@ end;
 procedure TPackArchive.ReadExactly(var ABuffer; ACount: Integer);
 begin
   if FStream.Read(ABuffer, ACount) <> ACount then
-    raise EArchiveProblem.Create('파일이 잘렸습니다.');
+    raise EArchiveProblem.Create(Tr('파일이 잘렸습니다.'));
 end;
 
 function TPackArchive.ReadBytes(ACount: Int64): TBytes;
 begin
   if (ACount < 0) or (ACount > FStream.Size - FStream.Position) then
-    raise EArchiveProblem.Create('파일이 잘렸습니다.');
+    raise EArchiveProblem.Create(Tr('파일이 잘렸습니다.'));
   SetLength(Result, ACount);
   if ACount > 0 then
     ReadExactly(Result[0], ACount);
@@ -389,7 +391,7 @@ end;
 procedure TPackArchive.Skip(ACount: Int64);
 begin
   if (ACount < 0) or (ACount > FStream.Size - FStream.Position) then
-    raise EArchiveProblem.Create('파일이 잘렸습니다.');
+    raise EArchiveProblem.Create(Tr('파일이 잘렸습니다.'));
   FStream.Seek(ACount, soCurrent);
 end;
 
@@ -487,7 +489,7 @@ begin
   if AItem.Cipher = pcNone then
     Exit;
   if APassword = '' then
-    raise EPasswordProblem.Create('암호가 필요합니다.');
+    raise EPasswordProblem.Create(Tr('암호가 필요합니다.'));
   var Forms: TArray<TBytes> := [TEncoding.UTF8.GetBytes(APassword), TEncoding.GetEncoding(KoreanPage).GetBytes(APassword)];
   if Self is TAlzArchive then
     Forms := [Forms[1], Forms[0]];
@@ -510,7 +512,7 @@ begin
     end;
     FreeAndNil(Result);
   end;
-  raise EPasswordProblem.Create('암호가 틀렸습니다.');
+  raise EPasswordProblem.Create(Tr('암호가 틀렸습니다.'));
 end;
 
 { the smallest encrypted file is taken out, as for ZIP }
@@ -553,6 +555,16 @@ begin
   end;
 end;
 
+{ a solid one is not unpacked for it, and the one check byte of the old encryption lets 1 of 256 pass }
+function TPackArchive.PasswordIsSure: Boolean;
+begin
+  if FSolid then
+    for var Item in FItems do
+      if TPackItem(Item).Cipher = pcZipCrypto then
+        Exit(False);
+  Result := True;
+end;
+
 { False: nothing to take out }
 function Starts(AItem: TPackItem; ASink: TExtractSink; AState: TJobState; out ATarget: TStream): Boolean;
 begin
@@ -560,7 +572,7 @@ begin
   AState.Current := AItem.Path;
   ATarget := nil;
   if AItem.Kind = ikLink then
-    AState.AddProblem(AItem.Path + ': 링크는 풀지 않습니다.')
+    AState.AddProblem(AItem.Path + Tr(': 링크는 풀지 않습니다.'))
   else
     ATarget := ASink.Open(AItem);
   Result := ATarget <> nil;
@@ -629,7 +641,7 @@ begin
   for var Block in Blocks do
   begin
     if Block.Method <> Blocks[0].Method then
-      raise EArchiveProblem.Create('데이터가 손상되었습니다.');
+      raise EArchiveProblem.Create(Tr('데이터가 손상되었습니다.'));
     Inc(Total, Block.Size);
   end;
 
@@ -668,7 +680,7 @@ begin
             AState.Check;
             var Count := Checked.Read(@Buffer[0], Min(Rest, Length(Buffer)));
             if Count <= 0 then
-              raise EArchiveProblem.Create('데이터가 손상되었습니다.');
+              raise EArchiveProblem.Create(Tr('데이터가 손상되었습니다.'));
             if Target <> nil then
             begin
               Target.WriteBuffer(Buffer[0], Count);
@@ -681,7 +693,7 @@ begin
           begin
             AState.Check;
             if Checked.Read(@Buffer[0], Length(Buffer)) <= 0 then
-              raise EArchiveProblem.Create('데이터가 손상되었습니다.');
+              raise EArchiveProblem.Create(Tr('데이터가 손상되었습니다.'));
           end;
           Complete := True;
         finally
@@ -697,7 +709,7 @@ begin
         begin
           AState.AddProblem(Each.Path + ': ' + Problem.Message);
           if Left > 0 then
-            AState.AddProblem(Format('솔리드 압축이라 뒤의 %d개 항목도 풀 수 없습니다.', [Left]));
+            AState.AddProblem(Format(Tr('솔리드 압축이라 뒤의 %s개 항목도 풀 수 없습니다.'), [NumberText(Left)]));
           Break;
         end;
       end;
@@ -752,7 +764,7 @@ begin
       Exit;
     end;
     if Signature <> AlzItem then
-      raise EArchiveProblem.Create('알 수 없는 데이터가 있습니다.');
+      raise EArchiveProblem.Create(Tr('알 수 없는 데이터가 있습니다.'));
 
     var NameSize := Integer(ReadNumber(2));
     var Attributes := Cardinal(ReadNumber(1));
@@ -761,7 +773,7 @@ begin
     Skip(1);
     var NumberSize := Flags shr 4;
     if not (NumberSize in [0, 1, 2, 4, 8]) then
-      raise EArchiveProblem.Create('알 수 없는 데이터가 있습니다.');
+      raise EArchiveProblem.Create(Tr('알 수 없는 데이터가 있습니다.'));
     var Block := Default(TPackBlock);
     if NumberSize > 0 then
     begin
@@ -783,7 +795,7 @@ begin
       Salt := ReadBytes(12);
     Block.Position := FStream.Position;
     if (Block.Size < 0) or (Block.PackedSize < 0) then
-      raise EArchiveProblem.Create('알 수 없는 데이터가 있습니다.');
+      raise EArchiveProblem.Create(Tr('알 수 없는 데이터가 있습니다.'));
 
     var Item := NewItem;
     Item.RawName := RawName;
@@ -830,7 +842,7 @@ end;
 
 function TEggArchive.GetFormatName: string;
 begin
-  Result := if FSolid then 'EGG (솔리드)' else 'EGG';
+  Result := if FSolid then Tr('EGG (솔리드)') else 'EGG';
 end;
 
 function TEggArchive.FieldSize(out AFlags: Byte): Int64;
@@ -850,7 +862,7 @@ begin
     if Signature = EggEnd then
       Exit;
     if Signature = EggEncrypted then
-      raise EArchiveProblem.Create('목록까지 암호화한 EGG 파일은 지원하지 않습니다.');
+      raise EArchiveProblem.Create(Tr('목록까지 암호화한 EGG 파일은 지원하지 않습니다.'));
     if Signature = EggSolid then
       FSolid := True;
     Skip(FieldSize(Flags));
@@ -893,7 +905,7 @@ begin
     Item.Number := ReadNumber(4);
     Item.Size := ReadNumber(8);
     if Item.Size < 0 then
-      raise EArchiveProblem.Create('알 수 없는 데이터가 있습니다.');
+      raise EArchiveProblem.Create(Tr('알 수 없는 데이터가 있습니다.'));
     while True do
     begin
       var Signature := Cardinal(ReadNumber(4));
@@ -960,7 +972,7 @@ begin
       Block.PackedSize := ReadNumber(4);
       Block.Crc := ReadNumber(4);
       if Cardinal(ReadNumber(4)) <> EggEnd then
-        raise EArchiveProblem.Create('알 수 없는 데이터가 있습니다.');
+        raise EArchiveProblem.Create(Tr('알 수 없는 데이터가 있습니다.'));
       Block.Position := FStream.Position;
       Skip(Block.PackedSize);
       Inc(Sum, Block.Size);
@@ -970,7 +982,7 @@ begin
     if Item.Kind = ikFolder then
       Item.Size := 0
     else if not FSolid and (Sum <> Item.Size) then
-      raise EArchiveProblem.Create('알 수 없는 데이터가 있습니다.');
+      raise EArchiveProblem.Create(Tr('알 수 없는 데이터가 있습니다.'));
     if (Item.Size = 0) and (Item.Blocks = nil) then
       Item.Cipher := pcNone;
   except
@@ -1047,7 +1059,7 @@ begin
     1, 2: AItem.Cipher := pcAes;
     5, 6: AItem.Cipher := pcLea;
   else
-    raise EArchiveProblem.Create('지원하지 않는 암호 알고리즘입니다.');
+    raise EArchiveProblem.Create(Tr('지원하지 않는 암호 알고리즘입니다.'));
   end;
   if AItem.Cipher <> pcZipCrypto then
   begin
@@ -1076,13 +1088,13 @@ begin
   if AItem.Cipher = pcZipCrypto then
   begin
     if Size < 16 then
-      raise EArchiveProblem.Create('알 수 없는 데이터가 있습니다.');
+      raise EArchiveProblem.Create(Tr('알 수 없는 데이터가 있습니다.'));
     AItem.Salt := Copy(Data, 0, 12);
     AItem.Check := Data[15];
     Exit;
   end;
   if Size < SaltSize + 2 then
-    raise EArchiveProblem.Create('알 수 없는 데이터가 있습니다.');
+    raise EArchiveProblem.Create(Tr('알 수 없는 데이터가 있습니다.'));
   AItem.Salt := Copy(Data, 0, SaltSize);
   AItem.Check := PWord(@Data[SaltSize])^;
   if Size >= SaltSize + 2 + CodeSize then

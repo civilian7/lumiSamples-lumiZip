@@ -19,6 +19,7 @@ type
     Footer: TPanel;
   protected
     procedure InitializeNewForm; override;
+    procedure DoCreate; override;
     procedure DoShow; override;
   end;
 
@@ -33,6 +34,8 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
+  LumiZip.FormTexts,
   System.SysUtils,
   System.UITypes,
   Vcl.Dialogs;
@@ -53,15 +56,22 @@ begin
   var Text := '';
   for var Risk := Low(TRisk) to High(TRisk) do
     if Risk in AChosen then
-      Text := Text + #13#10#13#10 + RiskTexts[Risk];
-  Result := MessageDlg('파일이 삭제되거나 바뀔 수 있는 옵션을 선택했습니다.' + Text + #13#10#13#10 +
-    '이대로 저장하시겠습니까?', mtWarning, [mbYes, mbNo], 0) = mrYes;
+      Text := Text + #13#10#13#10 + Tr(RiskTexts[Risk]);
+  Result := MessageDlg(Tr('파일이 삭제되거나 바뀔 수 있는 옵션을 선택했습니다.') + Text + #13#10#13#10 +
+    Tr('이대로 저장하시겠습니까?'), mtWarning, [mbYes, mbNo], 0, mbNo) = mrYes;
 end;
 
 procedure TDialogForm.InitializeNewForm;
 begin
   inherited;
   BorderStyle := bsDialog;
+end;
+
+procedure TDialogForm.DoCreate;
+begin
+  { before OnCreate }
+  TranslateForm(Self);
+  inherited;
 end;
 
 procedure TDialogForm.DoShow;

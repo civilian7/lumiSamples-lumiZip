@@ -17,6 +17,7 @@ uses
   Vcl.RangeControls,
   Vcl.Timers,
   LumiZip.Types,
+  LumiZip.Taskbar,
   LumiZip.DialogForms;
 {$ENDREGION}
 
@@ -28,7 +29,7 @@ type
     KeepOpen: Boolean;
     { nobody is there to answer: no questions, no window that waits }
     Silent: Boolean;
-    { tried before the user is asked }
+    { tried before the user is asked; '': those the user keeps are }
     Password: string;
   end;
 
@@ -60,12 +61,23 @@ type
     { the stage of the job that is shown, and when it began }
     FStage: Integer;
     FStageStart: Int64;
+    { nil: nobody looks }
+    FTaskbar: TTaskbarProgress;
     procedure ShowState;
+    procedure ShowOnTaskbar;
     procedure JobEnded;
     function AskConflict(const AQuestion: TConflictQuestion; out AForAll: Boolean): TConflictAction;
     function AskError(const APath, AReason: string; out AForAll: Boolean): TErrorAction;
+    function AskSpace(const AQuestion: TSpaceQuestion): TSpaceAction;
     function AskPassword(const AArchive: string; ARetry: Boolean; var APassword: string): Boolean;
+  public
+    destructor Destroy; override;
   end;
+
+var
+  { a job that Explorer's menu or a script started: its window does not take the keyboard from what the user does.
+    Questions do, they want an answer }
+  ProgressInBackground: Boolean = False;
 
 { runs AWork and waits for it. A short job shows no window; a job with problems leaves it open to show them }
 function RunJob(const ATitle: string; const AWork: TProc<TJobState>): TJobOutcome; overload;
@@ -76,12 +88,15 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.Math,
   System.SyncObjs,
   Winapi.Windows,
   LumiZip.Preview,
+  LumiZip.Settings,
   ConflictForm,
   ErrorForm,
+  ReclaimForm,
   PasswordForm;
 {$ENDREGION}
 
@@ -135,6 +150,11 @@ begin
         AForAll := True;
         Result := if Options.Silent then eaSkip else WindowToAsk().AskError(APath, AReason, AForAll);
       end;
+    if not Options.Silent then
+      State.OnSpace := function(const AQuestion: TSpaceQuestion): TSpaceAction
+        begin
+          Result := WindowToAsk().AskSpace(AQuestion);
+        end;
     State.OnPassword := function(const AArchive: string; ARetry: Boolean; var APassword: string): Boolean
       begin
         if (Options.Password <> '') and not ARetry then
@@ -144,6 +164,10 @@ begin
         end;
         Result := not Options.Silent and WindowToAsk().AskPassword(AArchive, ARetry, APassword);
       end;
+
+    { a password that was given is meant: no other is tried in its place }
+    if Options.Password = '' then
+      State.KnownPasswords := Settings.KnownPasswords;
 
     var WasCancelled := False;
     Worker := TThread.CreateAnonymousThread(
@@ -173,6 +197,7 @@ begin
     if (Outcome <> WAIT_OBJECT_0) or StaysOpen() then
     begin
       Window := TProgressWindow.Create(nil);
+      Window.ShowActivated := not ProgressInBackground;
       Window.FState := State;
       Window.FOptions := Options;
       Window.FWatch := Watch;
@@ -196,8 +221,34 @@ begin
   end;
 end;
 
+destructor TProgressWindow.Destroy;
+begin
+  FTaskbar.Free;
+  inherited;
+end;
+
+procedure TProgressWindow.ShowOnTaskbar;
+begin
+  if FTaskbar = nil then
+    Exit;
+  var Failed := FEnded and not FCancelled and (FState.ProblemCount > 0);
+  { a window that stays open after its job has nothing to say but problems }
+  if FEnded and not Failed then
+    FTaskbar.Show(tsNone, 0)
+  else if Failed then
+    FTaskbar.Show(tsError, 100)
+  else if FState.Paused then
+    FTaskbar.Show(tsPaused, FState.Percent)
+  else if FState.Measured then
+    FTaskbar.Show(tsNormal, FState.Percent)
+  else
+    FTaskbar.Show(tsBusy, 0);
+end;
+
 procedure TProgressWindow.WindowShow(Sender: TObject);
 begin
+  if not FOptions.Silent then
+    FTaskbar := TTaskbarProgress.Create(Handle);
   ShowState;
 end;
 
@@ -212,30 +263,29 @@ begin
     FStage := FState.Stage;
   end;
   var Percent := if FEnded and not FCancelled then 100 else FState.Percent;
-  Caption := if FState.Measured then Format('%d%% %s - lumiZip', [Percent, FState.Title])
-    else FState.Title + ' - lumiZip';
   TitleLabel.Caption := FState.Title;
   CurrentLabel.Caption := FState.Current;
   Bar.Indeterminate := not FState.Measured and not FEnded;
   Bar.Position := Percent;
+  ShowOnTaskbar;
 
   var Seconds := FShown / 1000;
   var Done := FState.Done;
   var Amounts: TArray<string> := nil;
   if FState.Items > 1 then
-    Amounts := [FormatFloat('#,##0', Min(FState.ItemsDone, FState.Items)) + ' / ' + FormatFloat('#,##0', FState.Items) + '개'];
+    Amounts := [FormatFloat('#,##0', Min(FState.ItemsDone, FState.Items)) + ' / ' + FormatFloat('#,##0', FState.Items) + Tr('개')];
   if FState.Total > 0 then
     Amounts := Amounts + [Format('%s / %s', [SizeText(Done), SizeText(FState.Total)])];
   SizeLabel.Caption := string.Join('    ', Amounts);
-  var Text := Format('경과 시간: %s', [FormatDateTime('nn:ss', Seconds / SecsPerDay)]);
+  var Text := Format(Tr('경과 시간: %s'), [FormatDateTime('nn:ss', Seconds / SecsPerDay)]);
   var StageSeconds := (FShown - FStageStart) / 1000;
   if StageSeconds > 1 then
   begin
     if Done > 0 then
-      Text := Text + Format('    속도: %s/초', [SizeText(Round(Done / StageSeconds))]);
+      Text := Text + Format(Tr('    속도: %s/초'), [SizeText(Round(Done / StageSeconds))]);
     var Fraction := FState.Fraction;
     if not FEnded and (Fraction > 0) and (Fraction < 1) then
-      Text := Text + Format('    남은 시간: %s', [FormatDateTime('nn:ss', StageSeconds * (1 - Fraction) / Fraction / SecsPerDay)]);
+      Text := Text + Format(Tr('    남은 시간: %s'), [FormatDateTime('nn:ss', StageSeconds * (1 - Fraction) / Fraction / SecsPerDay)]);
   end;
   TimeLabel.Caption := Text;
 end;
@@ -264,10 +314,10 @@ begin
     Exit;
   end;
 
-  CurrentLabel.Caption := if HasProblems then Format('문제가 %d개 있습니다.', [FState.ProblemCount])
-    else '작업을 마쳤습니다.';
+  CurrentLabel.Caption := if HasProblems then Format(Tr('문제가 %s개 있습니다.'), [NumberText(FState.ProblemCount)])
+    else Tr('작업을 마쳤습니다.');
   PauseButton.Visible := False;
-  StopButton.Caption := '닫기';
+  StopButton.Caption := Tr('닫기');
   if Lines <> nil then
   begin
     ProblemMemo.Text := string.Join(sLineBreak, Lines);
@@ -279,11 +329,12 @@ end;
 procedure TProgressWindow.PauseClick(Sender: TObject);
 begin
   FState.Paused := not FState.Paused;
-  PauseButton.Caption := if FState.Paused then '계속' else '일시 정지';
+  PauseButton.Caption := if FState.Paused then Tr('계속') else Tr('일시 정지');
   if FState.Paused then
     FWatch.Stop
   else
     FWatch.Start;
+  ShowOnTaskbar;
 end;
 
 procedure TProgressWindow.StopClick(Sender: TObject);
@@ -342,6 +393,18 @@ begin
     end, Fallback);
   AForAll := Answer.ForAll;
   Result := Answer.Action;
+end;
+
+function TProgressWindow.AskSpace(const AQuestion: TSpaceQuestion): TSpaceAction;
+begin
+  var Question := AQuestion;
+  Result := RunOnUiAndWait<TSpaceAction>(
+    function: TSpaceAction
+    begin
+      Result := ReclaimForm.AskSpace(Question);
+      if (Result = saReclaim) and Assigned(Question.Release) then
+        Question.Release();
+    end, saStop);
 end;
 
 function TProgressWindow.AskPassword(const AArchive: string; ARetry: Boolean; var APassword: string): Boolean;

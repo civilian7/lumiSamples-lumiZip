@@ -30,8 +30,8 @@ form AboutWindow: TAboutWindow {
   StudioLink: TLinkLabel {
     Bounds = (110, 98, 190, 24)
     AutoSize = false
-    Caption = "github.com/civilian7/lumiStudio"
-    URL = "https://github.com/civilian7/lumiStudio"
+    Caption = "lumistudio.dev"
+    URL = "https://lumistudio.dev"
     TabOrder = 1
   }
   SourceCaption: TLabel {

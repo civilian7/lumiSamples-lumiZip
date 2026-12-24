@@ -55,6 +55,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.Math;
 {$ENDREGION}
 
@@ -69,7 +70,7 @@ function ReadPart(AInput: TFileStream; var ABuffer; ACount: Integer): Integer;
 begin
   Result := FileRead(AInput.Handle, ABuffer, ACount);
   if Result < 0 then
-    raise EReadProblem.Create('파일을 읽을 수 없습니다. ' + SysErrorMessage(GetLastOSError));
+    raise EReadProblem.Create(Tr('파일을 읽을 수 없습니다. ') + SysErrorMessage(GetLastOSError));
 end;
 
 function ReadFileAt(const APath: string): TReadFile;

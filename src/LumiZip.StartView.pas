@@ -31,7 +31,7 @@ uses
 type
   TStartStyle = (ssPlaces, ssCards, ssFolders);
   TStartPicture = (spNamsan, spLogo, spNone);
-  TStartCommand = (scOpen, scNew, scRepair, scChecksum, scPasswords, scOptions);
+  TStartCommand = (scOpen, scNew, scRepair, scChecksum, scDuplicates, scPasswords, scOptions);
   TStartCommandEvent = procedure(ACommand: TStartCommand) of object;
   TStartFileEvent = procedure(const AFileName: string) of object;
 
@@ -198,6 +198,7 @@ type
     FOnCommand: TStartCommandEvent;
     FOnOpen: TStartFileEvent;
     FOnExtract: TStartFileEvent;
+    procedure ShowTexts;
     procedure SetStyle(AValue: TStartStyle);
     procedure SetPlace(AValue: Integer);
     procedure MakeFolders;
@@ -235,6 +236,8 @@ type
     procedure ShowRecent(const ANames: TArray<string>);
     { behind the place for files. A logo that cannot be read: the program's own picture }
     procedure ShowPicture(APicture: TStartPicture; const ALogoFile: string);
+    { after a change of the language }
+    procedure RenewTexts;
     { looks again at the folders, in a thread }
     procedure Refresh;
     { nothing is read any more: before the archive is opened }
@@ -260,6 +263,8 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
+  System.Lang,
   System.Math,
   System.StrUtils,
   System.DateUtils,
@@ -291,8 +296,8 @@ const
   Gap = 12;
   { a folder with more shows its newest }
   LinesMax = 300;
-  ToolNames: array[scRepair..scOptions] of string = ('압축 파일 복구', '체크섬', '암호 관리자', '환경 설정');
-  ToolIcons: array[scRepair..scOptions] of string = ('rotate-left', 'check-outline', 'key', 'settings');
+  ToolNames: array[scRepair..scOptions] of string = ('압축 파일 복구', '체크섬', '중복 파일 찾기', '암호 관리자', '환경 설정');
+  ToolIcons: array[scRepair..scOptions] of string = ('rotate-left', 'check-outline', 'copy', 'key', 'settings');
   PlaceNames: array[0..3] of string = ('최근 파일', '다운로드', '바탕 화면', '문서');
 
 var
@@ -321,18 +326,18 @@ end;
 function AgeText(AAge: TDateTime): string;
 begin
   Result := if IsToday(AAge) then FormatDateTime('hh:nn', AAge)
-    else if SameDate(AAge, Yesterday) then '어제'
-    else if YearOf(AAge) = YearOf(Now) then FormatDateTime('m"월" d"일"', AAge)
+    else if SameDate(AAge, Yesterday) then Tr('어제')
+    else if YearOf(AAge) = YearOf(Now) then FormatDateTime(Tr('m"월" d"일"'), AAge)
     else FormatDateTime('yyyy-mm-dd', AAge);
 end;
 
 function AgeGroup(AAge: TDateTime): string;
 begin
-  Result := if IsToday(AAge) then '오늘'
-    else if SameDate(AAge, Yesterday) then '어제'
-    else if AAge > Date - 7 then '지난 7일'
-    else if AAge > Date - 30 then '지난 30일'
-    else '이전';
+  Result := if IsToday(AAge) then Tr('오늘')
+    else if SameDate(AAge, Yesterday) then Tr('어제')
+    else if AAge > Date - 7 then Tr('지난 7일')
+    else if AAge > Date - 30 then Tr('지난 30일')
+    else Tr('이전');
 end;
 
 function ArchivesIn(const AFolder: string): TArchiveLines;
@@ -498,12 +503,12 @@ end;
 function TNavItem.FitWidth: Integer;
 begin
   { it has no canvas before it is painted }
-  var Measured := SCMeasureBegin(CurrentPPI);
+  var Measured := MeasureBegin(CurrentPPI);
   try
     Measured.SetFont(Font.Name, 10);
     Result := Measured.TextWidth(FText) + Sc(48);
   finally
-    SCMeasureEnd;
+    MeasureEnd;
   end;
 end;
 
@@ -798,7 +803,7 @@ begin
     spNamsan: DrawBackdrop(Area);
     spLogo: DrawLogo(Area);
   end;
-  D2D.DrawRoundRectOutlineEx(Area, Sc(Rounding) + 2, Theme('accent'), SCDashStroke([4, 3]), 0.8, 1.5);
+  D2D.DrawRoundRectOutlineEx(Area, Sc(Rounding) + 2, Theme('accent'), DashStroke([4, 3]), 0.8, 1.5);
   if FIcon = 0 then
   begin
     var Pixels := Sc(DropIconSize);
@@ -914,18 +919,18 @@ begin
       if Slash = 0 then
         Sizes.AddOrSetValue(Top, Item.Size);
     end;
-    Add('형식', AArchive.FormatName);
-    Add('파일', FormatFloat('#,##0', Files) + '개');
+    Add(Tr('형식'), AArchive.FormatName);
+    Add(Tr('파일'), NumberText(Files) + Tr('개'));
     if Total >= 0 then
-      Add('원본 크기', SizeText(Total));
+      Add(Tr('원본 크기'), SizeText(Total));
     if AArchive.HasEncrypted then
-      Add('암호', '있음');
+      Add(Tr('암호'), Tr('있음'));
     for var Top in Tops do
     begin
       var Size: Int64;
       FTops := FTops + [Top];
       FTopValues := FTopValues + [if Sizes.TryGetValue(Top, Size) then SizeText(Size)
-        else FormatFloat('#,##0', Counts[Top]) + '개'];
+        else NumberText(Counts[Top]) + Tr('개')];
       if Length(FTops) = 50 then
         Break;
     end;
@@ -1017,26 +1022,25 @@ begin
   FDropArea.Parent := Self;
   FSide := TSideGround.Create(Self);
   FSide.Parent := Self;
-  FOpen := NewButton('압축 파일 열기', 'folder-open', ButtonClick);
+  FOpen := NewButton('', 'folder-open', ButtonClick);
   FOpen.Variant := bvPrimary;
-  FNew := NewButton('새로 압축', 'file-new', ButtonClick);
+  FNew := NewButton('', 'file-new', ButtonClick);
   { flat, and without the focus: Ctrl+O and Ctrl+N do the same }
   for var Button in [FOpen, FNew] do
   begin
     Button.Style := 'border: none';
     Button.TabStop := False;
   end;
-  FChange := NewButton('배경 그림 바꾸기', 'image', nil);
+  FChange := NewButton('', 'image', nil);
   FChange.Parent := FDropArea;
   FChange.Display := bdIcon;
   FChange.Variant := bvGhost;
   FChange.Style := 'padding: 0px; border: none';
   FChange.TabStop := False;
-  FChange.Hint := '배경 그림 바꾸기';
   FChange.ShowHint := True;
   for var I := 0 to High(FPlaces) do
   begin
-    FPlaces[I] := NewItem(PlaceNames[I], PlacePress);
+    FPlaces[I] := NewItem('', PlacePress);
     FPlaces[I].Tag := I;
     if I = 0 then
       FPlaces[I].FIconName := 'history'
@@ -1044,13 +1048,11 @@ begin
       FPlaces[I].FImageIndex := DiskIconIndex(FFolders[I]);
   end;
   FToolsLabel := TLabel.Create(Self);
-  FToolsLabel.Caption := '도구';
   FToolsLabel.Style := 'color: token(text.secondary); font-size: 12px';
   FToolsLabel.Parent := FSide;
   FTitle := TLabel.Create(Self);
   FTitle.Parent := Self;
   FSearch := TEdit.Create(Self);
-  FSearch.Placeholder := '찾기';
   FSearch.OnChange := SearchChange;
   FSearch.Parent := Self;
   FBox := TScrollBox.Create(Self);
@@ -1059,11 +1061,54 @@ begin
   FBox.Parent := Self;
   for var Command := scRepair to scOptions do
   begin
-    FTools[Command] := NewItem(ToolNames[Command], ToolPress);
+    FTools[Command] := NewItem('', ToolPress);
     FTools[Command].FIconName := ToolIcons[Command];
     FTools[Command].Tag := Ord(Command);
   end;
   FStyle := ssCards;
+  ShowTexts;
+end;
+
+{ Arrange has those that depend on the style }
+procedure TStartPage.ShowTexts;
+begin
+  FOpen.Caption := Tr('압축 파일 열기');
+  FNew.Caption := Tr('새로 압축');
+  FChange.Caption := Tr('배경 그림 바꾸기');
+  FChange.Hint := FChange.Caption;
+  for var I := 0 to High(FPlaces) do
+  begin
+    FPlaces[I].FText := Tr(PlaceNames[I]);
+    FPlaces[I].Invalidate;
+  end;
+  for var Tool in FTools do
+  begin
+    Tool.FText := Tr(ToolNames[TStartCommand(Tool.Tag)]);
+    Tool.Invalidate;
+  end;
+  FToolsLabel.Caption := Tr('도구');
+  FSearch.Placeholder := Tr('찾기');
+  if FSummary <> nil then
+    FSummary.FExtract.Caption := Tr('압축 풀기');
+end;
+
+procedure TStartPage.RenewTexts;
+const
+  FileColumns: array[0..3] of string = ('name', 'size', 'type', 'modified');
+begin
+  ShowTexts;
+  { the list writes them only when it is made }
+  if FFiles <> nil then
+    for var I := 0 to Min(High(FileColumns), FFiles.Columns.Count - 1) do
+      FFiles.Columns[I].Caption := SLang('shelllistview.col.' + FileColumns[I]);
+  if FSummary <> nil then
+  begin
+    { read again: its lines are written while it is }
+    var Shown := FSummary.FFileName;
+    FSummary.ShowFile('');
+    FSummary.ShowFile(Shown);
+  end;
+  ShowCards;
 end;
 
 destructor TStartPage.Destroy;
@@ -1099,7 +1144,7 @@ begin
   FSummary.TabStop := False;
   FSummary.Parent := Self;
   FSummary.FExtract := TButton.Create(Self);
-  FSummary.FExtract.Caption := '압축 풀기';
+  FSummary.FExtract.Caption := Tr('압축 풀기');
   FSummary.FExtract.IconName := 'export';
   FSummary.FExtract.Display := bdIconText;
   FSummary.FExtract.Variant := bvPrimary;
@@ -1116,8 +1161,8 @@ begin
   if APicture = spLogo then
   begin
     var Bytes: TBytes;
-    if not SCLoadImageSource(ALogoFile, Bytes) or
-      not SCDecodeImageToBuffer(Bytes, FDropArea.FLogoWidth, FDropArea.FLogoHeight, FDropArea.FLogo) or
+    if not LoadImageSource(ALogoFile, Bytes) or
+      not DecodeImageToBuffer(Bytes, FDropArea.FLogoWidth, FDropArea.FLogoHeight, FDropArea.FLogo) or
       (FDropArea.FLogo = nil) then
     begin
       FDropArea.FLogo := nil;
@@ -1258,7 +1303,6 @@ begin
     Card.OnEnter := CardEnter;
     Card.OnKeyDown := CardKeyDown;
     Card.FExtract := TButton.Create(Card);
-    Card.FExtract.Caption := '압축 풀기';
     Card.FExtract.IconName := 'export';
     Card.FExtract.Display := bdIconText;
     { the line keeps the focus, and with it this button }
@@ -1275,6 +1319,7 @@ begin
     var Group := if (FStyle = ssPlaces) and (FPlace > 0) then AgeGroup(Lines[I].Age) else '';
     FCards[I].Parent := if FStyle = ssCards then TWinControl(Self) else TWinControl(FBox);
     FCards[I].FRecent := FPlace = 0;
+    FCards[I].FExtract.Caption := Tr('압축 풀기');
     FCards[I].Show(Lines[I], FStyle <> ssCards, if Group = Before then '' else Group);
     Before := Group;
   end;
@@ -1316,7 +1361,7 @@ begin
     for var Tool in FTools do
     begin
       Tool.Parent := Ground;
-      Tool.FText := ToolNames[TStartCommand(Tool.Tag)];
+      Tool.FText := Tr(ToolNames[TStartCommand(Tool.Tag)]);
     end;
     case FStyle of
       ssPlaces: ArrangePlaces;
@@ -1357,7 +1402,7 @@ begin
   var SearchWidth := EnsureRange((ClientWidth - Sc(SideWidth)) div 3, Sc(120), Sc(224));
   FTitle.Visible := True;
   FTitle.Style := 'font-size: 20px; font-weight: bold';
-  FTitle.Caption := PlaceNames[FPlace];
+  FTitle.Caption := Tr(PlaceNames[FPlace]);
   FTitle.SetBounds(Sc(SideWidth) + Sc(20), Sc(14), Sc(200), Sc(32));
   FSearch.SetBounds(ClientWidth - SearchWidth - Sc(24), Sc(18), SearchWidth, Sc(26));
   ArrangeLines(Rect(Sc(SideWidth) + Sc(12), Sc(58), ClientWidth - Sc(4), ClientHeight));
@@ -1418,7 +1463,7 @@ begin
   if Rows > 0 then
   begin
     FTitle.Style := 'font-size: 15px; font-weight: bold';
-    FTitle.Caption := PlaceNames[0];
+    FTitle.Caption := Tr(PlaceNames[0]);
     { a label has a margin of 4 }
     FTitle.SetBounds(Margin - Sc(4), Top - Sc(LabelHeight) + Sc(4), Sc(200), Sc(24));
     Bottom := Top - Sc(LabelHeight) - Sc(Gap) div 2;
@@ -1441,16 +1486,16 @@ const
   TreeWidth = 220;
 begin
   FOpen.SetBounds(Sc(8), Sc(7), Sc(132), Sc(32));
-  FNew.SetBounds(Sc(146), Sc(7), Sc(108), Sc(32));
+  FNew.SetBounds(Sc(146), Sc(7), Sc(132), Sc(32));
   { the search needs its place: without room the tools are only icons }
   var Right := ClientWidth - Sc(8);
-  var Short := ClientWidth < Sc(1000);
-  var Left := Sc(262);
+  var Short := ClientWidth < Sc(1024);
+  var Left := Sc(286);
   for var Tool in FTools do
   begin
     if Short then
       Tool.FText := '';
-    Tool.Hint := if Short then ToolNames[TStartCommand(Tool.Tag)] else '';
+    Tool.Hint := if Short then Tr(ToolNames[TStartCommand(Tool.Tag)]) else '';
     Tool.ShowHint := Short;
     var Width := if Short then Sc(36) else Tool.FitWidth;
     if Tool = FTools[scOptions] then
@@ -1473,7 +1518,7 @@ begin
   FTree.SetBounds(Sc(4), Sc(BarHeight) + Sc(NavHeight) + Sc(4), Sc(TreeWidth) - Sc(8), Height - Sc(NavHeight) - Sc(4));
   FTitle.Visible := True;
   FTitle.Style := 'font-size: 13px; font-weight: bold';
-  FTitle.Caption := if FPlace = 0 then PlaceNames[0] else FolderText(FFiles.RootFolder);
+  FTitle.Caption := if FPlace = 0 then Tr(PlaceNames[0]) else FolderText(FFiles.RootFolder);
   FTitle.SetBounds(Sc(TreeWidth) + Sc(8), Sc(BarHeight) + Sc(4), Sc(260), Sc(24));
   var Area := Rect(Sc(TreeWidth) + Sc(4), Sc(BarHeight) + Sc(32), ClientWidth - SummaryWidth - Sc(4), ClientHeight);
   FFiles.SetBounds(Area.Left, Area.Top, Area.Width, Area.Height);

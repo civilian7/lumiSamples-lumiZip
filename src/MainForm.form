@@ -15,6 +15,15 @@ form MainWindow: TMainWindow {
 
   TitleBar: TTitleBar {
     OnResize = PlaceTitleTools
+    LanguageButton: TButton {
+      Bounds = (862, 2, 34, 28)
+      TabStop = false
+      Caption = "가A"
+      Hint = "언어"
+      Style = "padding: 0px; border: none"
+      Variant = bvGhost
+      OnClick = LanguageClick
+    }
     StyleButton: TButton {
       Bounds = (900, 2, 34, 28)
       TabStop = false
@@ -24,16 +33,6 @@ form MainWindow: TMainWindow {
       Style = "padding: 0px; border: none"
       Variant = bvGhost
       OnClick = StyleClick
-    }
-    MoreButton: TButton {
-      Bounds = (940, 2, 34, 28)
-      TabStop = false
-      Hint = "메뉴"
-      IconName = "more-horizontal"
-      Display = bdIcon
-      Style = "padding: 0px; border: none"
-      Variant = bvGhost
-      OnClick = MoreClick
     }
   }
   CommandBar: TToolBar {
@@ -111,15 +110,34 @@ form MainWindow: TMainWindow {
     }
   }
   PathBar: TPanel {
-    Bounds = (0, 54, 1116, 34)
+    Bounds = (0, 54, 1116, 36)
     Align = alTop
+    OnResize = PathResize
+    HomeButton: TButton {
+      Bounds = (6, 3, 28, 28)
+      Hint = "맨 위 폴더"
+      IconName = "home"
+      Display = bdIcon
+      Style = "padding: 0px; border: none"
+      Variant = bvGhost
+      OnClick = HomeClick
+    }
     UpButton: TButton {
-      Bounds = (0, 3, 28, 28)
+      Bounds = (36, 3, 28, 28)
+      Hint = "상위 폴더"
       IconName = "arrow-up"
       Display = bdIcon
       Style = "padding: 0px; border: none"
       Variant = bvGhost
       OnClick = GoUpExecute
+    }
+    PathSplit: TDivider {
+      Bounds = (69, 9, 1, 16)
+      Orientation = doVertical
+    }
+    PathLine: TDivider {
+      Bounds = (0, 35, 1116, 1)
+      Align = alBottom
     }
   }
   StatusBar: TStatusBar {
@@ -302,6 +320,9 @@ form MainWindow: TMainWindow {
         Action = ActRename
       }
       {
+        Action = ActItemComment
+      }
+      {
         Action = ActDeleteFiles
       }
       {
@@ -309,6 +330,9 @@ form MainWindow: TMainWindow {
       }
       {
         Action = ActAddFiles
+      }
+      {
+        Action = ActNewFolder
       }
       {
         Action = ActPaste
@@ -360,6 +384,16 @@ form MainWindow: TMainWindow {
   MoreMenu: TPopupMenu {
     Items = [
       {
+        Name = "newVersion"
+        Visible = false
+        OnClick = UpdateExecute
+      }
+      {
+        Name = "newVersionLine"
+        Caption = "-"
+        Visible = false
+      }
+      {
         Action = ActOpen
       }
       {
@@ -384,6 +418,12 @@ form MainWindow: TMainWindow {
         Caption = "-"
       }
       {
+        Action = ActDuplicates
+      }
+      {
+        Caption = "-"
+      }
+      {
         Caption = "압축 파일(&F)"
         Items = [
           {
@@ -396,10 +436,22 @@ form MainWindow: TMainWindow {
             Action = ActChecksum
           }
           {
+            Action = ActCompare
+          }
+          {
+            Action = ActConvert
+          }
+          {
+            Action = ActRecovery
+          }
+          {
             Action = ActRepair
           }
           {
             Caption = "-"
+          }
+          {
+            Action = ActPassword
           }
           {
             Action = ActEditComment
@@ -447,10 +499,16 @@ form MainWindow: TMainWindow {
             Action = ActAddFolder
           }
           {
+            Action = ActNewFolder
+          }
+          {
             Action = ActDeleteFiles
           }
           {
             Action = ActRename
+          }
+          {
+            Action = ActItemComment
           }
           {
             Caption = "-"
@@ -584,6 +642,10 @@ form MainWindow: TMainWindow {
       ShortCut = 16468
       OnExecute = TestExecute
     }
+    ActConvert: TAction {
+      Caption = "다른 형식으로 변환(&V)..."
+      OnExecute = ConvertExecute
+    }
     ActScan: TAction {
       Caption = "악성코드 검사(&M)"
       ShortCut = 16457
@@ -618,6 +680,11 @@ form MainWindow: TMainWindow {
       Caption = "폴더 추가(&F)..."
       OnExecute = AddFolderExecute
     }
+    ActNewFolder: TAction {
+      Caption = "새 폴더(&N)..."
+      ShortCut = 24646
+      OnExecute = NewFolderExecute
+    }
     ActDeleteFiles: TAction {
       Caption = "삭제(&D)"
       ShortCut = 46
@@ -626,6 +693,18 @@ form MainWindow: TMainWindow {
     ActEditComment: TAction {
       Caption = "설명 편집(&C)..."
       OnExecute = EditCommentExecute
+    }
+    ActCompare: TAction {
+      Caption = "폴더와 비교(&F)..."
+      OnExecute = CompareExecute
+    }
+    ActPassword: TAction {
+      Caption = "암호 변경(&H)..."
+      OnExecute = PasswordExecute
+    }
+    ActItemComment: TAction {
+      Caption = "파일 설명 편집(&M)..."
+      OnExecute = ItemCommentExecute
     }
     ActCopy: TAction {
       Caption = "복사(&C)"
@@ -704,9 +783,17 @@ form MainWindow: TMainWindow {
       Caption = "항상 위에 표시(&A)"
       OnExecute = OnTopExecute
     }
+    ActRecovery: TAction {
+      Caption = "복구 파일 만들기(&P)..."
+      OnExecute = RecoveryExecute
+    }
     ActRepair: TAction {
       Caption = "손상된 압축 파일 복구(&R)..."
       OnExecute = RepairExecute
+    }
+    ActDuplicates: TAction {
+      Caption = "중복 파일 찾기(&D)..."
+      OnExecute = DuplicatesExecute
     }
     ActChecksum: TAction {
       Caption = "체크섬(&K)..."

@@ -3,7 +3,7 @@ format 1
 form ExtractWindow: TExtractWindow {
   Caption = "압축 풀 폴더 선택"
   Width = 560
-  Height = 348
+  Height = 376
   BorderStyle = bsDialog
   StartPosition = spScreenCenter
   OnShow = WindowShow
@@ -48,13 +48,18 @@ form ExtractWindow: TExtractWindow {
     Caption = "대상 폴더 하위에 '압축 파일명' 폴더 생성 후 풀기(&E)"
     TabOrder = 4
   }
+  RestoreCheck: TCheckBox {
+    Bounds = (20, 162, 520, 24)
+    Caption = "메일용으로 바꾼 확장자 되돌리기 (.ex_ → .exe)(&M)"
+    TabOrder = 5
+  }
   ConflictLabel: TLabel {
-    Bounds = (16, 172, 210, 20)
+    Bounds = (16, 200, 210, 20)
     Caption = "같은 이름의 파일이 있으면(&W):"
     FocusControl = ConflictCombo
   }
   ConflictCombo: TComboBox {
-    Bounds = (230, 168, 200, 24)
+    Bounds = (230, 196, 200, 24)
     ReadOnly = true
     Items = """
       물어보기
@@ -63,27 +68,27 @@ form ExtractWindow: TExtractWindow {
       이름 변경
       더 새로운 파일만 덮어쓰기
       """
-    TabOrder = 5
+    TabOrder = 6
   }
   AfterTitle: TLabel {
-    Bounds = (16, 208, 300, 20)
+    Bounds = (16, 236, 300, 20)
     Caption = "압축 풀기 성공 후"
     Style = "font-weight: 600"
   }
   OpenCheck: TCheckBox {
-    Bounds = (20, 232, 200, 24)
+    Bounds = (20, 260, 200, 24)
     Caption = "대상 폴더 열기(&O)"
-    TabOrder = 6
-  }
-  DeleteCheck: TCheckBox {
-    Bounds = (230, 232, 310, 24)
-    Caption = "압축 파일 삭제(&R)"
     TabOrder = 7
   }
-  CloseCheck: TCheckBox {
-    Bounds = (20, 260, 300, 24)
-    Caption = "프로그램 종료(&X)"
+  DeleteCheck: TCheckBox {
+    Bounds = (230, 260, 310, 24)
+    Caption = "압축 파일 삭제(&R)"
     TabOrder = 8
+  }
+  CloseCheck: TCheckBox {
+    Bounds = (20, 288, 300, 24)
+    Caption = "프로그램 종료(&X)"
+    TabOrder = 9
   }
   Footer: TPanel {
     Bounds = (0, 0, 560, 52)
@@ -94,7 +99,7 @@ form ExtractWindow: TExtractWindow {
       Caption = "확인"
       Default = true
       Variant = bvPrimary
-      TabOrder = 9
+      TabOrder = 10
       OnClick = OkClick
     }
     CancelButton: TButton {
@@ -103,7 +108,7 @@ form ExtractWindow: TExtractWindow {
       Caption = "취소"
       Cancel = true
       ModalResult = 2
-      TabOrder = 10
+      TabOrder = 11
     }
   }
 }

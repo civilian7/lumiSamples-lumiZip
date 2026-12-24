@@ -89,6 +89,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.ZLib,
   LumiZip.Codec;
 {$ENDREGION}
@@ -280,7 +281,7 @@ end;
 procedure CompressFrame(AContext: Pointer; ABlock: TDeflateBlock; ALevel: Integer);
 begin
   if AContext = nil then
-    raise EArchiveProblem.Create('Zstandard 에는 lumiarc.dll 이 필요합니다.');
+    raise EArchiveProblem.Create(Tr('Zstandard 에는 lumiarc.dll 이 필요합니다.'));
   SetLength(ABlock.Output, ZstdLimit(ABlock.InputSize));
   var Size := CompressZstd(AContext, @ABlock.Output[0], Length(ABlock.Output), PByte(ABlock.Input), ABlock.InputSize,
     ZstdLevel(ALevel));
@@ -308,7 +309,7 @@ begin
     AReader.ReadBuffer(ABlock.Input[0], ABlock.InputSize);
   except
     on Problem: EStreamError do
-      raise EArchiveProblem.Create('파일을 읽을 수 없습니다: ' + ABlock.SourcePath + ' ' + Problem.Message);
+      raise EArchiveProblem.Create(Tr('파일을 읽을 수 없습니다: ') + ABlock.SourcePath + ' ' + Problem.Message);
   end;
 end;
 

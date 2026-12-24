@@ -48,6 +48,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   Vcl.InputDialog,
   PasswordForm;
 {$ENDREGION}
@@ -108,7 +109,7 @@ end;
 
 function TPasswordListWindow.EditEntry(var AEntry: TPasswordEntry): Boolean;
 begin
-  Result := SCInputQuery('암호 관리자', '이름:', AEntry.Caption) and (AEntry.Caption.Trim <> '') and
+  Result := InputQuery(Tr('암호 관리자'), Tr('이름:'), AEntry.Caption) and (AEntry.Caption.Trim <> '') and
     SetPassword(AEntry.Password) and (AEntry.Password <> '');
 end;
 

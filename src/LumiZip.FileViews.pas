@@ -43,6 +43,8 @@ function MenuText(const AText: string): string;
 function FileIconIndex(const AFileName: string; AFolder: Boolean): Integer;
 { of a file on disk: programs and links have their own }
 function DiskIconIndex(const AFileName: string): Integer;
+{ the order of Explorer: 'a2' is before 'a10' }
+function CompareNames(const ALeft, ARight: string): Integer;
 
 implementation
 
@@ -52,6 +54,13 @@ uses
   Winapi.Windows,
   Winapi.ShellAPI;
 {$ENDREGION}
+
+function StrCmpLogicalW(ALeft, ARight: PWideChar): Integer; stdcall; external 'shlwapi.dll';
+
+function CompareNames(const ALeft, ARight: string): Integer;
+begin
+  Result := StrCmpLogicalW(PWideChar(ALeft), PWideChar(ARight));
+end;
 
 const
   SmallIcon = 16;

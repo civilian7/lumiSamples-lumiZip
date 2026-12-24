@@ -11,6 +11,7 @@ interface
 uses
   System.SysUtils,
   System.Generics.Collections,
+  LumiZip.Crypto,
   LumiZip.Deflate,
   LumiZip.Lzma2,
   LumiZip.Types,
@@ -36,6 +37,7 @@ type
     FState: TJobState;
     FOwed: Int64;
     FPartSizes: TList<Int64>;
+    FLocker: TRunLocker;
     FRoom: Integer;
     FBlockSize: Integer;
     FInput: TBytes;
@@ -63,6 +65,8 @@ type
     procedure EndPart;
     { bare LZMA2: the packed size of each finished part; complete after Finish }
     property PartSizes: TList<Int64> read FPartSizes;
+    { bare LZMA2: encrypts what is written, each part as a run; it stays its owner's. PartSizes are those before }
+    property Locker: TRunLocker read FLocker write FLocker;
     { what is left, and the end of the format }
     procedure Finish;
   end;
@@ -211,10 +215,17 @@ procedure TStreamPacker.WriteLzma2(ABlock: TDeflateBlock);
 begin
   if FFrame = nil then
   begin
-    FOutput.Write(ABlock.Output[0], ABlock.OutputSize);
+    if FLocker = nil then
+      FOutput.Write(ABlock.Output[0], ABlock.OutputSize)
+    else
+      WriteBytes(FLocker.Encrypt(ABlock.Output[0], ABlock.OutputSize));
     FPartSizes[FPartSizes.Count - 1] := FPartSizes[FPartSizes.Count - 1] + ABlock.OutputSize;
     if ABlock.Last then
+    begin
       FPartSizes.Add(0);
+      if FLocker <> nil then
+        WriteBytes(FLocker.EndRun);
+    end;
     Exit;
   end;
   FSegment.Add(ABlock.Output);

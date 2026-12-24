@@ -1,7 +1,9 @@
 unit LumiZip.Shell;
 
 { Windows around the program: file types, Explorer's menu, starting files, the virus scanner (AMSI), files on the
-  clipboard. The registry is written only when the user asks for it in the options, and only below HKEY_CURRENT_USER. }
+  clipboard. The registry is written only when the user asks for it in the options, and only below HKEY_CURRENT_USER.
+  In the package for the Microsoft Store the package's manifest makes the menu and the file types: Explorer does not see
+  what a packaged program writes into the registry. }
 
 interface
 
@@ -15,25 +17,29 @@ uses
 type
   { an entry of Explorer's menu, for the options: native\lumizipmenu.cpp makes the menu itself }
   TShellVerb = record
+    { as the menu knows it: its parameters for this program, 'open' for none }
+    Code: string;
     Caption: string;
     Place: string;
   end;
 
 const
-  ShellVerbs: array[0..9] of TShellVerb = (
-    (Caption: '여기에 풀기'; Place: '압축 파일'),
-    (Caption: '알아서 풀기'; Place: '압축 파일'),
-    (Caption: '파일명\ 에 풀기'; Place: '압축 파일'),
-    (Caption: 'lumiZip으로 압축 풀기...'; Place: '압축 파일'),
-    (Caption: 'lumiZip으로 열기'; Place: '압축 파일'),
-    (Caption: '파일명.zip으로 압축하기'; Place: '파일, 폴더'),
-    (Caption: '파일명.7z로 압축하기'; Place: '파일, 폴더'),
-    (Caption: '각각 파일명/폴더명으로 압축하기'; Place: '여러 파일, 폴더'),
-    (Caption: 'lumiZip으로 압축하기...'; Place: '파일, 폴더'),
-    (Caption: '체크섬 정보...'; Place: '모두'));
-
   { a command of its own on folders, and on the empty space in one }
+  StoreCode = 's';
   StoreCaption = 'lumiZip 폴더 보관';
+
+  ShellVerbs: array[0..10] of TShellVerb = (
+    (Code: 'bx -target:here'; Caption: '여기에 풀기'; Place: '압축 파일'),
+    (Code: 'bx -target:auto'; Caption: '알아서 풀기'; Place: '압축 파일'),
+    (Code: 'bx -target:name'; Caption: '파일명\ 에 풀기'; Place: '압축 파일'),
+    (Code: 'x -target:dlg'; Caption: 'lumiZip으로 압축 풀기...'; Place: '압축 파일'),
+    (Code: 'open'; Caption: 'lumiZip으로 열기'; Place: '압축 파일'),
+    (Code: 'c -fmt:zip'; Caption: '파일명.zip으로 압축하기'; Place: '파일, 폴더'),
+    (Code: 'c -fmt:7z'; Caption: '파일명.7z로 압축하기'; Place: '파일, 폴더'),
+    (Code: 'bc -fmt:zip'; Caption: '각각 파일명/폴더명으로 압축하기'; Place: '여러 파일, 폴더'),
+    (Code: 'cd'; Caption: 'lumiZip으로 압축하기...'; Place: '파일, 폴더'),
+    (Code: 'h'; Caption: '체크섬 정보...'; Place: '모두'),
+    (Code: StoreCode; Caption: StoreCaption; Place: '폴더'));
 
 function FileTypeName(const AFileName: string; AFolder: Boolean): string;
 { of the platform's icons }
@@ -44,6 +50,13 @@ procedure OpenInBrowser(const APage: string);
 procedure ShowInFolder(const AFileName: string);
 function IsNetworkPath(const AFileName: string): Boolean;
 
+{ this program runs from the package for the Microsoft Store (store\build.ps1) }
+function IsPackaged: Boolean;
+{ for that script, as JSON: what the manifest and the menu's library have to know of the program }
+procedure WritePackageInfo(const AFileName: string);
+{ Windows' page where the user chooses the program for each file type }
+procedure OpenDefaultPrograms;
+
 { the archives this program may be the one to open: not programs, nor parts of split archives }
 function AssociableExtensions: TArray<string>;
 function IsAssociated(const AExtension: string): Boolean;
@@ -52,6 +65,10 @@ function IsInExplorerMenu: Boolean;
 procedure SetExplorerMenu(AOn: Boolean);
 { after an update: the menu this copy of the program made earlier becomes the one it makes now }
 procedure RenewExplorerMenu;
+{ as in Settings.Language, MenuHidden and MenuCascade: the menu's library cannot read those. Before SetExplorerMenu }
+procedure SetMenuOptions(const ALanguage, AHidden: string; ACascade: Boolean);
+{ AHidden is as in Settings.MenuHidden }
+function IsVerbHidden(const AHidden, ACode: string): Boolean;
 { for the installer, which knows nothing of what is written: 'menu', 'files' }
 procedure RegisterProgram(const AParts: TArray<string>);
 { takes out what belongs to this copy of the program }
@@ -86,6 +103,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.StrUtils,
   System.SyncObjs,
   System.IOUtils,
@@ -110,8 +128,35 @@ const
   StorePlaces: array[0..1] of string = ('Directory\shell\lumiZipStore', 'Directory\Background\shell\lumiZipStore');
   ClassesRoot = 'Software\Classes\';
 
+  { read by the menu's library. In a package it is a part of the registry of its own }
+  PackageKey = 'Software\lumiZip';
+  { only in a package }
+  PackageMenuValue = 'ExplorerMenu';
+  LanguageValue = 'Language';
+  HiddenValue = 'MenuHidden';
+  CascadeValue = 'MenuCascade';
+
 var
   GTypeNames: TDictionary<string, string>;
+
+function GetCurrentPackageFullName(var ALength: UINT32; AName: PChar): LONG; stdcall; external 'kernel32.dll';
+function GetCurrentApplicationUserModelId(var ALength: UINT32; AId: PChar): LONG; stdcall; external 'kernel32.dll';
+
+function IsPackaged: Boolean;
+begin
+  var Size: UINT32 := 0;
+  Result := GetCurrentPackageFullName(Size, nil) = ERROR_INSUFFICIENT_BUFFER;
+end;
+
+procedure OpenDefaultPrograms;
+begin
+  var Id: array[0..255] of Char;
+  var Size: UINT32 := Length(Id);
+  var Page := 'ms-settings:defaultapps';
+  if GetCurrentApplicationUserModelId(Size, Id) = ERROR_SUCCESS then
+    Page := Page + '?registeredAUMID=' + string(PChar(@Id[0])).Replace('!', '%21');
+  OpenWithShell(Page);
+end;
 
 function FileTypeName(const AFileName: string; AFolder: Boolean): string;
 var
@@ -148,7 +193,7 @@ end;
 procedure OpenWithShell(const AFileName: string; const AParameters: string);
 begin
   if ShellExecute(0, nil, PChar(AFileName), PChar(AParameters), PChar(ExtractFileDir(AFileName)), SW_SHOWNORMAL) <= 32 then
-    raise EArchiveProblem.Create('파일을 열 수 없습니다.'#13#10 + ExtractFileName(AFileName));
+    raise EArchiveProblem.Create(Tr('파일을 열 수 없습니다.') + #13#10 + ExtractFileName(AFileName));
 end;
 
 procedure OpenInBrowser(const APage: string);
@@ -177,15 +222,30 @@ end;
 function SpecOf(const AExtension: string): TFileAssocSpec;
 begin
   Result := TFileAssocSpec.Make(AExtension, 'Lumi.lumiZip' + AExtension,
-    Copy(AExtension, 2, MaxInt).ToUpper + ' 압축 파일');
+    Copy(AExtension, 2, MaxInt).ToUpper + Tr(' 압축 파일'));
 end;
 
 function AssociableExtensions: TArray<string>;
 begin
   Result := nil;
   for var Extension in ArchiveExtensions do
-    if not MatchText(Extension, ['.exe', '.001', '.z01', '.jar', '.apk', '.xpi']) then
+    if not MatchText(Extension, ['.exe', '.001', '.z01', '.jar', '.apk', '.xpi', '.vhd', '.vhdx', '.img', '.msi']) then
       Result := Result + [Extension];
+end;
+
+{ of the menu: these are used for what they are, not unpacked }
+function MenuExtensions: string;
+begin
+  Result := '';
+  for var Extension in ArchiveExtensions do
+    if not MatchText(Extension, ['.exe', '.jar', '.apk', '.xpi', '.msi']) then
+      Result := Result + Extension + ';';
+end;
+
+procedure WritePackageInfo(const AFileName: string);
+begin
+  TFile.WriteAllText(AFileName, Format('{"menu": "%s", "files": ["%s"]}',
+    [MenuExtensions, string.Join('", "', AssociableExtensions)]));
 end;
 
 function IsAssociated(const AExtension: string): Boolean;
@@ -195,12 +255,19 @@ end;
 
 procedure Associate(const AExtension: string; AOn: Boolean);
 begin
-  if AOn = IsAssociated(AExtension) then
+  if IsPackaged or (AOn = IsAssociated(AExtension)) then
     Exit;
   if AOn then
     TFileAssoc.Register(SpecOf(AExtension))
   else
     TFileAssoc.Unregister(SpecOf(AExtension));
+end;
+
+{ an older version may have taken them: Windows is to ask again what opens them }
+procedure ReleaseDropped;
+begin
+  for var Extension in DroppedExtensions do
+    Associate(Extension, False);
 end;
 
 { the keys Explorer looks in: one for each kind of archive, and files and folders }
@@ -209,6 +276,8 @@ function OldMenuPlaces: TArray<string>;
 begin
   Result := ['*\shell\' + MenuKey, 'Directory\shell\' + MenuKey];
   for var Extension in ArchiveExtensions do
+    Result := Result + ['SystemFileAssociations\' + Extension + '\shell\' + MenuKey];
+  for var Extension in DroppedExtensions do
     Result := Result + ['SystemFileAssociations\' + Extension + '\shell\' + MenuKey];
 end;
 
@@ -229,7 +298,7 @@ function InstalledLibrary: string;
 begin
   var Source := TPath.Combine(ExtractFilePath(ParamStr(0)), MenuLibrary);
   if not FileExists(Source) then
-    raise EArchiveProblem.Create('파일이 없습니다: ' + Source);
+    raise EArchiveProblem.Create(Tr('파일이 없습니다: ') + Source);
   var Base := TPath.Combine(GetEnvironmentVariable('LOCALAPPDATA'), 'lumiZip\menu');
   var Folder := TPath.Combine(Base, Copy(THashSHA2.GetHashStringFromFile(Source), 1, 12));
   Result := TPath.Combine(Folder, MenuLibrary);
@@ -255,19 +324,81 @@ end;
 
 function IsInExplorerMenu: Boolean;
 begin
+  if IsPackaged then
+  begin
+    var Registry := TRegistry.Create(KEY_READ);
+    try
+      Registry.RootKey := HKEY_CURRENT_USER;
+      Exit(not Registry.OpenKeyReadOnly(PackageKey) or (Registry.ReadString(PackageMenuValue) <> '0'));
+    finally
+      Registry.Free;
+    end;
+  end;
   Result := SameText(TextAt('CLSID\' + MenuClass, 'Program'), ParamStr(0));
+end;
+
+function IsVerbHidden(const AHidden, ACode: string): Boolean;
+begin
+  Result := AHidden.Contains(';' + ACode + ';');
+end;
+
+function MenuOption(const AName: string): string;
+begin
+  var Registry := TRegistry.Create(KEY_READ);
+  try
+    Registry.RootKey := HKEY_CURRENT_USER;
+    Result := if Registry.OpenKeyReadOnly(PackageKey) then Registry.ReadString(AName) else '';
+  finally
+    Registry.Free;
+  end;
+end;
+
+{ which of StorePlaces are wanted: under "lumiZip" the library makes the one on folders }
+function IsStoreWanted(APlace: Integer): Boolean;
+begin
+  Result := not IsVerbHidden(MenuOption(HiddenValue), StoreCode) and
+    ((APlace > 0) or (MenuOption(CascadeValue) <> '1'));
+end;
+
+procedure SetMenuOptions(const ALanguage, AHidden: string; ACascade: Boolean);
+begin
+  if (MenuOption(LanguageValue) = ALanguage) and (MenuOption(HiddenValue) = AHidden) and
+    ((MenuOption(CascadeValue) = '1') = ACascade) then
+    Exit;
+  var Registry := TRegistry.Create(KEY_ALL_ACCESS);
+  try
+    Registry.RootKey := HKEY_CURRENT_USER;
+    if not Registry.OpenKey(PackageKey, True) then
+      raise EArchiveProblem.Create(Tr('레지스트리에 쓸 수 없습니다: ') + PackageKey);
+    var Names: TArray<string> := [LanguageValue, HiddenValue, CascadeValue];
+    var Values: TArray<string> := [ALanguage, AHidden, if ACascade then '1' else ''];
+    for var I := 0 to High(Values) do
+      if Values[I] <> '' then
+        Registry.WriteString(Names[I], Values[I])
+      else if Registry.ValueExists(Names[I]) then
+        Registry.DeleteValue(Names[I]);
+  finally
+    Registry.Free;
+  end;
 end;
 
 procedure RenewExplorerMenu;
 begin
+  if IsPackaged then
+    Exit;
   var Renew := if IsInExplorerMenu then
-      not SameText(TextAt('CLSID\' + MenuClass + '\InprocServer32', ''), InstalledLibrary)
+      not SameText(TextAt('CLSID\' + MenuClass + '\InprocServer32', ''), InstalledLibrary) or
+        (TextAt('CLSID\' + MenuClass, 'Archives') <> MenuExtensions) or
+        { it was written in another language, or with other entries }
+        (TextAt(StorePlaces[0], 'MUIVerb') <> (if IsStoreWanted(0) then Tr(StoreCaption) else '')) or
+        (TextAt(StorePlaces[1], 'MUIVerb') <> (if IsStoreWanted(1) then Tr(StoreCaption) else ''))
     else
       { the last one that was written }
       (TextAt(OldMenuPlaces[0], 'MUIVerb') <> '') and
         ContainsText(TextAt(StorePlaces[High(StorePlaces)] + '\command', ''), '"' + ParamStr(0) + '"');
   if Renew then
     SetExplorerMenu(True);
+  ReleaseDropped;
 end;
 
 procedure SetExplorerMenu(AOn: Boolean);
@@ -275,12 +406,25 @@ procedure SetExplorerMenu(AOn: Boolean);
   procedure WriteText(ARegistry: TRegistry; const AKey, AName, AValue: string);
   begin
     if not ARegistry.OpenKey(ClassesRoot + AKey, True) then
-      raise EArchiveProblem.Create('레지스트리에 쓸 수 없습니다: ' + AKey);
+      raise EArchiveProblem.Create(Tr('레지스트리에 쓸 수 없습니다: ') + AKey);
     ARegistry.WriteString(AName, AValue);
     ARegistry.CloseKey;
   end;
 
 begin
+  if IsPackaged then
+  begin
+    var Own := TRegistry.Create(KEY_ALL_ACCESS);
+    try
+      Own.RootKey := HKEY_CURRENT_USER;
+      if not Own.OpenKey(PackageKey, True) then
+        raise EArchiveProblem.Create(Tr('레지스트리에 쓸 수 없습니다: ') + PackageKey);
+      Own.WriteString(PackageMenuValue, if AOn then '1' else '0');
+    finally
+      Own.Free;
+    end;
+    Exit;
+  end;
   var LibraryFile := if AOn then InstalledLibrary else '';
   var Registry := TRegistry.Create(KEY_ALL_ACCESS);
   try
@@ -291,27 +435,23 @@ begin
         Registry.DeleteKey(ClassesRoot + Place);
     if AOn then
     begin
-      var Extensions := '';
-      for var Extension in ArchiveExtensions do
-        { these are used for what they are, not unpacked }
-        if not MatchText(Extension, ['.exe', '.jar', '.apk', '.xpi']) then
-          Extensions := Extensions + Extension + ';';
       var ClassPlace := 'CLSID\' + MenuClass;
       WriteText(Registry, ClassPlace, '', 'lumiZip');
       WriteText(Registry, ClassPlace, 'Program', ParamStr(0));
-      WriteText(Registry, ClassPlace, 'Archives', Extensions);
+      WriteText(Registry, ClassPlace, 'Archives', MenuExtensions);
       WriteText(Registry, ClassPlace + '\InprocServer32', '', LibraryFile);
       WriteText(Registry, ClassPlace + '\InprocServer32', 'ThreadingModel', 'Apartment');
       for var Place in HandlerPlaces do
         WriteText(Registry, Place, '', MenuClass);
     end;
-    for var Place in StorePlaces do
+    for var I := 0 to High(StorePlaces) do
     begin
+      var Place := StorePlaces[I];
       if Registry.KeyExists(ClassesRoot + Place) then
         Registry.DeleteKey(ClassesRoot + Place);
-      if not AOn then
+      if not AOn or not IsStoreWanted(I) then
         Continue;
-      WriteText(Registry, Place, 'MUIVerb', StoreCaption);
+      WriteText(Registry, Place, 'MUIVerb', Tr(StoreCaption));
       WriteText(Registry, Place, 'Icon', '"' + ParamStr(0) + '",0');
       WriteText(Registry, Place + '\command', '', '"' + ParamStr(0) + '" s -gather "%V"');
     end;
@@ -334,9 +474,14 @@ end;
 procedure UnregisterProgram;
 begin
   if IsInExplorerMenu then
+  begin
     SetExplorerMenu(False);
+    { the settings of the program keep them }
+    SetMenuOptions('', '', False);
+  end;
   for var Extension in AssociableExtensions do
     Associate(Extension, False);
+  ReleaseDropped;
 end;
 
 function GatherSelection(const ACommand: string; const APaths: TArray<string>): TArray<string>;
@@ -451,7 +596,7 @@ begin
   inherited Create;
   FFound := TStringList.Create;
   if Failed(AmsiInitialize('lumiZip', FContext)) then
-    raise EArchiveProblem.Create('Windows 의 악성코드 검사 기능(AMSI)을 쓸 수 없습니다.');
+    raise EArchiveProblem.Create(Tr('Windows 의 악성코드 검사 기능(AMSI)을 쓸 수 없습니다.'));
 end;
 
 destructor TScanSink.Destroy;

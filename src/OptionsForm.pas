@@ -24,6 +24,9 @@ type
   published
     PageList: TListBox;
     GeneralPage: TPanel;
+    LanguageTitle: TLabel;
+    LanguageLabel: TLabel;
+    LanguageCombo: TComboBox;
     OnTopCheck: TCheckBox;
     FullPathCheck: TCheckBox;
     RecentCheck: TCheckBox;
@@ -39,8 +42,10 @@ type
     AssociationList: TListView;
     AllButton: TButton;
     NoneButton: TButton;
+    DefaultsButton: TButton;
     ExplorerPage: TPanel;
     ExplorerCheck: TCheckBox;
+    CascadeCheck: TCheckBox;
     VerbList: TListView;
     StoreLabel: TLabel;
     StoreEdit: TEdit;
@@ -94,9 +99,11 @@ type
     procedure LogoClick(Sender: TObject);
     procedure AllClick(Sender: TObject);
     procedure NoneClick(Sender: TObject);
+    procedure DefaultsClick(Sender: TObject);
     procedure PasswordsClick(Sender: TObject);
     procedure TempClick(Sender: TObject);
     procedure StoreClick(Sender: TObject);
+    procedure ExplorerClick(Sender: TObject);
     procedure ExcludeSelect(Sender: TObject);
     procedure ExcludeAddClick(Sender: TObject);
     procedure ExcludeGitClick(Sender: TObject);
@@ -123,6 +130,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.Math,
   System.StrUtils,
   System.UITypes,
@@ -135,6 +143,10 @@ uses
   LumiZip.StartView,
   PasswordListForm;
 {$ENDREGION}
+
+const
+  { of LanguageCombo }
+  Languages: TArray<string> = ['', 'ko', 'en'];
 
 {$R *.form}
 
@@ -157,6 +169,7 @@ end;
 procedure TOptionsWindow.WindowShow(Sender: TObject);
 begin
   PageList.SelectedIndex := 0;
+  LanguageCombo.ItemIndex := Max(0, IndexText(Settings.Language, Languages));
   OnTopCheck.Checked := Settings.AlwaysOnTop;
   FullPathCheck.Checked := Settings.FullPathInTitle;
   RecentCheck.Checked := Settings.KeepRecent;
@@ -172,13 +185,35 @@ begin
     Item.SubItems.Add(FileTypeName('file' + Extension, False));
     Item.Checked := IsAssociated(Extension);
   end;
+  if IsPackaged then
+  begin
+    { the Store updates the program, and only Windows' own page changes what opens a file }
+    UpdateCheck.Enabled := False;
+    UpdateCheck.Checked := False;
+    UpdateCheck.Caption := Tr('업데이트 자동 확인 (Microsoft Store가 업데이트합니다)');
+    AssociationList.ShowCheckBoxes := False;
+    AllButton.Visible := False;
+    NoneButton.Visible := False;
+    DefaultsButton.Visible := True;
+  end;
 
   FExplorerMenu := IsInExplorerMenu;
   ExplorerCheck.Checked := FExplorerMenu;
   VerbList.HeaderSort := False;
   for var Verb in ShellVerbs do
-    VerbList.AddItem(Verb.Caption).SubItems.Add(Verb.Place);
-  VerbList.AddItem(StoreCaption).SubItems.Add('폴더');
+  begin
+    var Item := VerbList.AddItem(Tr(Verb.Caption));
+    Item.SubItems.Add(Tr(Verb.Place));
+    Item.Checked := not IsVerbHidden(Settings.MenuHidden, Verb.Code);
+  end;
+  CascadeCheck.Checked := Settings.MenuCascade;
+  if IsPackaged then
+  begin
+    { the menu of Windows 11 always has them so }
+    CascadeCheck.Visible := False;
+    VerbList.SetBounds(VerbList.Left, CascadeCheck.Top, VerbList.Width, VerbList.Top + VerbList.Height - CascadeCheck.Top);
+  end;
+  ExplorerClick(nil);
   StoreEdit.Text := Settings.StoreFolder;
 
   ConflictCombo.ItemIndex := EnsureRange(Settings.ConflictAction, 0, ConflictCombo.Items.Count - 1);
@@ -235,7 +270,7 @@ begin
     ExcludeList.ClearItems;
     for var Mask in FExcludes do
       ExcludeList.AddItem(Mask.TrimRight(['/'])).SubItems.Add(
-        if Mask.EndsWith('/') then '폴더' else '파일과 폴더');
+        if Mask.EndsWith('/') then Tr('폴더') else Tr('파일과 폴더'));
   finally
     ExcludeList.EndUpdate;
   end;
@@ -289,7 +324,7 @@ procedure TOptionsWindow.LogoClick(Sender: TObject);
 begin
   var Dialog := TOpenDialog.Create(nil);
   try
-    Dialog.Filter := LogoFilter;
+    Dialog.Filter := Tr(LogoFilter);
     if not Dialog.Execute then
       Exit;
     LogoEdit.Text := Dialog.FileName;
@@ -312,8 +347,8 @@ begin
   begin
     PageList.SelectedIndex := 0;
     PageSelect(nil, 0);
-    MessageDlg(if Name = '' then '로고로 쓸 그림 파일을 고르세요.'
-      else LogoUnreadable + Name, mtWarning, [mbOK], 0);
+    MessageDlg(if Name = '' then Tr('로고로 쓸 그림 파일을 고르세요.')
+      else Tr(LogoUnreadable) + Name, mtWarning, [mbOK], 0);
   end;
 end;
 
@@ -327,6 +362,11 @@ begin
   AssociationList.CheckAll(False);
 end;
 
+procedure TOptionsWindow.DefaultsClick(Sender: TObject);
+begin
+  OpenDefaultPrograms;
+end;
+
 procedure TOptionsWindow.PasswordsClick(Sender: TObject);
 begin
   ManagePasswords;
@@ -334,14 +374,20 @@ end;
 
 procedure TOptionsWindow.TempClick(Sender: TObject);
 begin
-  if SCSelectDir('임시 폴더', TempEdit.Text, var Folder) then
+  if SelectDir(Tr('임시 폴더'), TempEdit.Text, var Folder) then
     TempEdit.Text := Folder;
 end;
 
 procedure TOptionsWindow.StoreClick(Sender: TObject);
 begin
-  if SCSelectDir('폴더 보관 위치', StoreEdit.Text, var Folder) then
+  if SelectDir(Tr('폴더 보관 위치'), StoreEdit.Text, var Folder) then
     StoreEdit.Text := Folder;
+end;
+
+procedure TOptionsWindow.ExplorerClick(Sender: TObject);
+begin
+  CascadeCheck.Enabled := ExplorerCheck.Checked;
+  VerbList.Enabled := ExplorerCheck.Checked;
 end;
 
 procedure TOptionsWindow.OkClick(Sender: TObject);
@@ -362,7 +408,8 @@ begin
   Settings.AlwaysOnTop := OnTopCheck.Checked;
   Settings.FullPathInTitle := FullPathCheck.Checked;
   Settings.KeepRecent := RecentCheck.Checked;
-  Settings.CheckUpdates := UpdateCheck.Checked;
+  if not IsPackaged then
+    Settings.CheckUpdates := UpdateCheck.Checked;
   Settings.StartPicture := PictureCombo.ItemIndex;
   if FClearRecent or not RecentCheck.Checked then
     Settings.RecentFiles := '';
@@ -387,12 +434,23 @@ begin
   Settings.UseRecycleBin := RecycleCheck.Checked;
   Settings.TempFolder := TempEdit.Text;
   Settings.StoreFolder := StoreEdit.Text;
+  { the main window changes to it (ApplySettings), and the menu with it }
+  Settings.Language := Languages[LanguageCombo.ItemIndex];
+  var Hidden := ';';
+  for var I := 0 to High(ShellVerbs) do
+    if not VerbList.Items[I].Checked then
+      Hidden := Hidden + ShellVerbs[I].Code + ';';
+  Settings.MenuHidden := if Hidden = ';' then '' else Hidden;
+  Settings.MenuCascade := CascadeCheck.Checked;
   SaveSettings;
 
   for var Item in AssociationList.Items do
     Associate(Item.Caption, Item.Checked);
+  SetMenuOptions(Settings.Language, Settings.MenuHidden, Settings.MenuCascade);
   if ExplorerCheck.Checked <> FExplorerMenu then
-    SetExplorerMenu(ExplorerCheck.Checked);
+    SetExplorerMenu(ExplorerCheck.Checked)
+  else
+    RenewExplorerMenu;
   ModalResult := 1;
 end;
 

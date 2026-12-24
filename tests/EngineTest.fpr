@@ -14,7 +14,10 @@ uses
   LumiZip.Types,
   LumiZip.Zip,
   LumiZip.Update,
-  LumiZip.Engine;
+  LumiZip.Engine,
+  LumiZip.Files,
+  LumiZip.Sinks,
+  LumiZip.Sources;
 {$ENDREGION}
 
 function Option(const AName, ADefault: string): string;
@@ -87,6 +90,17 @@ begin
       ' touched ', Counts.Touched, ' same ', Counts.Same);
     Exit;
   end;
+  if Command = 'copy' then
+  begin
+    CopyWhole(Given[0], Given[1], AState);
+    Exit;
+  end;
+  if Command = 'sums' then
+  begin
+    for var Sum in Checksums(Given[0], AState, Copy(Given, 1, MaxInt)) do
+      WriteLn(Sum.Name, ' ', Sum.Value);
+    Exit;
+  end;
   if Command = 'repair' then
   begin
     WriteLn('saved ', RepairZip(Given[0], Given[1], AState));
@@ -123,7 +137,7 @@ begin
     end
     else if Command = 'modify' then
     begin
-      var Changes := Default(TZipChanges);
+      var Changes := Default(TArchiveChanges);
       Changes.Rename := TDictionary<TArchiveItem, string>.Create;
       try
         if Option('delete', '') <> '' then

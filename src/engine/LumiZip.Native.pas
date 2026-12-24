@@ -14,6 +14,7 @@ uses
   LumiZip.Volumes,
   LumiZip.Decoders,
   LumiZip.Locked,
+  LumiZip.LockedParts,
   LumiZip.Zip;
 {$ENDREGION}
 
@@ -31,6 +32,8 @@ type
     FMissingNames: Boolean;
     { 7z and RAR with a password, else nil }
     FLocked: TLockedArchive;
+    { a .7z in one part }
+    FCanModify: Boolean;
     function IsTop(const AEntry): Boolean;
     function ReadList(ABridge: TObject; AState: TJobState): Integer;
     function ItemName(const AEntry; AIndex: Integer): string;
@@ -40,12 +43,14 @@ type
     function TryPassword(const APassword: string): Boolean;
   protected
     function GetFormatName: string; override;
+    function GetCanModify: Boolean; override;
   public
     { reads the list of files: for a compressed tar that means reading all of it, so AState can stop it.
       APassword: needed here only when the names are encrypted too; AState is asked for it when it does not fit }
     constructor Create(const AFileName: string; ACodePage: Integer; AState: TJobState; const APassword: string = '');
     destructor Destroy; override;
     function PasswordFits(const APassword: string): Boolean; override;
+    function PasswordIsSure: Boolean; override;
     procedure Extract(const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState); override;
     { the items of a ZIP whose compression method only the library knows, by their paths }
     class procedure ExtractPaths(const AFileName: string; const AItems: TArchiveItems; ASink: TExtractSink;
@@ -54,7 +59,7 @@ type
 
 { writes an archive; the raw format takes one file }
 procedure WriteNative(AOutput: TVolumeWriter; AFormat: TNativeFormat; AFilter: TNativeFilter; ALevel, AThreads: Integer;
-  const ASources: TSourceEntries; AState: TJobState);
+  const APassword: string; const ASources: TSourceEntries; AState: TJobState);
 
 function NativeAvailable: Boolean;
 
@@ -62,6 +67,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.Math,
   System.DateUtils,
   System.StrUtils,
@@ -139,7 +145,7 @@ end;
 procedure NeedNative;
 begin
   if not NativeAvailable then
-    raise EArchiveProblem.Create('이 형식에는 lumiarc.dll 이 필요합니다. native\build.ps1 로 만들어 주세요.');
+    raise EArchiveProblem.Create(Tr('이 형식에는 lumiarc.dll 이 필요합니다. native\build.ps1 로 만들어 주세요.'));
 end;
 
 type
@@ -188,16 +194,16 @@ end;
 procedure TBridge.Fail(const AWhat: string);
 begin
   if Cancelled then
-    raise EJobCancelled.Create('사용자가 작업을 중지했습니다.');
+    raise EJobCancelled.Create(Tr('사용자가 작업을 중지했습니다.'));
   if Failure <> '' then
     raise EArchiveProblem.Create(Failure);
   var Text := string(LaError(Handle));
   if ContainsText(Text, 'encrypt') or ContainsText(Text, 'passphrase') then
-    raise EArchiveProblem.Create('암호가 걸린 파일입니다. 이 형식의 암호는 지원하지 않습니다.');
+    raise EArchiveProblem.Create(Tr('암호가 걸린 파일입니다. 이 형식의 암호는 지원하지 않습니다.'));
   { those behind it in the same group fail with other words }
   Unsupported := Unsupported or ContainsText(Text, 'support');
   if Unsupported then
-    raise EArchiveProblem.Create('지원하지 않는 압축 방식입니다.' + (if Text <> '' then ' (' + Text + ')' else ''));
+    raise EArchiveProblem.Create(Tr('지원하지 않는 압축 방식입니다.') + (if Text <> '' then ' (' + Text + ')' else ''));
   raise EArchiveProblem.Create(AWhat + (if Text <> '' then ' (' + Text + ')' else ''));
 end;
 
@@ -317,6 +323,23 @@ begin
     Result := Format('%d', [AIndex + 1]);
 end;
 
+function TNativeArchive.GetCanModify: Boolean;
+begin
+  Result := FCanModify;
+end;
+
+function IsWholeSevenZip(const AFileName: string): Boolean;
+begin
+  var Source := TVolumeReader.Create(AFileName);
+  try
+    var Start := ReadAt(Source, 0, SizeOf(SevenZipMark));
+    Result := HasLzma2 and (Source.PartCount = 1) and not SameText(ExtractFileExt(AFileName), '.001') and
+      (Length(Start) = SizeOf(SevenZipMark)) and CompareMem(@Start[0], @SevenZipMark[0], SizeOf(SevenZipMark));
+  finally
+    Source.Free;
+  end;
+end;
+
 { the folder that everything is in: ISO images and some tar files list it as '.' }
 function TNativeArchive.IsTop(const AEntry): Boolean;
 begin
@@ -388,7 +411,7 @@ begin
     FRaw := Attempt = Length(Pages);
     if FRaw and (FLocked <> nil) then
       Break;
-    if FRaw and not MatchText(ExtractFileExt(AFileName), ['.gz', '.bz2', '.xz', '.zst', '.lzma', '.lz', '.z']) then
+    if FRaw and not MatchText(ExtractFileExt(AFileName), ['.gz', '.bz2', '.xz', '.zst']) then
       Break;
     FNamePage := if FRaw then 0 else Pages[Attempt];
     FItems.Clear;
@@ -399,7 +422,7 @@ begin
       AState.Start(Bridge.InputSize);
       Bridge.CountInput := True;
       var Status := ReadList(Bridge, AState);
-      if (Status < 0) and (FLocked <> nil) and FLocked.ListIsWhole and not Bridge.Cancelled then
+      if (Status < 0) and (FLocked <> nil) and FLocked.ListIsWhole and FLocked.HasLocked and not Bridge.Cancelled then
       begin
         { where a symbolic link leads is in its data: with one the list needs the password too }
         FreeAndNil(Bridge);
@@ -411,7 +434,7 @@ begin
         Bridge.CountInput := True;
         Status := ReadList(Bridge, AState);
         if (Status < 0) and not Bridge.Cancelled then
-          raise EPasswordProblem.Create('암호가 틀렸거나 파일이 손상되었습니다.');
+          raise EPasswordProblem.Create(Tr('암호가 틀렸거나 파일이 손상되었습니다.'));
       end;
       if FLocked <> nil then
         while FLocked.Entries.Count < FItems.Count do
@@ -436,9 +459,11 @@ begin
       if Status < 0 then
       begin
         var Text := string(LaError(Bridge.Handle));
-        AState.AddProblem((if ContainsText(Text, 'support') then '지원하지 않는 압축 방식이라' else '파일이 손상되어') +
-          ' 목록의 일부만 읽었습니다: ' + Text);
-      end;
+        AState.AddProblem((if ContainsText(Text, 'support') then Tr('지원하지 않는 압축 방식이라 목록의 일부만 읽었습니다: ')
+          else Tr('파일이 손상되어 목록의 일부만 읽었습니다: ')) + Text);
+      end
+      else
+        FCanModify := IsWholeSevenZip(AFileName);
       Exit;
     finally
       Bridge.Free;
@@ -446,7 +471,7 @@ begin
   end;
   raise EArchiveProblem.Create(
     if Failure <> '' then Failure
-    else '이 파일(' + ExtractFileName(AFileName) + ')은 압축 파일이 아니거나 지원하지 않는 포맷입니다.');
+    else Tr('이 파일(%s)은 압축 파일이 아니거나 지원하지 않는 포맷입니다.', [ExtractFileName(AFileName)]));
 end;
 
 destructor TNativeArchive.Destroy;
@@ -463,10 +488,10 @@ begin
   AState.Current := AItem.Path;
   { the files of a RAR may have different passwords }
   if (ALocked <> nil) and (ALocked.Entries[AIndex].Run <> nil) and (ALocked.Check(APassword, AIndex) = pcWrong) then
-    raise EPasswordProblem.Create('암호가 틀렸습니다.');
+    raise EPasswordProblem.Create(Tr('암호가 틀렸습니다.'));
   if AItem.Kind = ikLink then
   begin
-    AState.AddProblem(AItem.Path + ': 링크는 풀지 않습니다.');
+    AState.AddProblem(AItem.Path + Tr(': 링크는 풀지 않습니다.'));
     Exit;
   end;
   var Target := ASink.Open(AItem);
@@ -478,8 +503,8 @@ begin
   end;
   var Complete := False;
   var Damage := if (ALocked <> nil) and (ALocked.Entries[AIndex].Run <> nil) and
-    (ALocked.Check(APassword, AIndex) <> pcRight) then '암호가 틀렸거나 데이터가 손상되었습니다.'
-    else '데이터가 손상되었습니다.';
+    (ALocked.Check(APassword, AIndex) <> pcRight) then Tr('암호가 틀렸거나 데이터가 손상되었습니다.')
+    else Tr('데이터가 손상되었습니다.');
   var HasSum := (ALocked <> nil) and ALocked.Entries[AIndex].HasSum;
   var Sum: Cardinal := 0;
   try
@@ -636,6 +661,11 @@ begin
   end;
 end;
 
+function TNativeArchive.PasswordIsSure: Boolean;
+begin
+  Result := (FLocked = nil) or FLocked.HeadersLocked or (FItems.Count > 0);
+end;
+
 procedure TNativeArchive.Extract(const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState);
 begin
   if FLocked <> nil then
@@ -675,7 +705,7 @@ begin
     begin
       var Status := LaNext(Bridge.Handle, Entry);
       if Status < 0 then
-        Bridge.Fail('파일이 손상되었습니다.');
+        Bridge.Fail(Tr('파일이 손상되었습니다.'));
       if (Status = 0) or (Index >= FItems.Count) then
         Break;
       if IsTop(Entry) then
@@ -697,7 +727,7 @@ begin
       Inc(Index);
     end;
     if Unchecked then
-      AState.AddNote('검사값(BLAKE2)이 암호화되어 있어 푼 내용이 손상되지 않았는지 확인하지 못했습니다.');
+      AState.AddNote(Tr('검사값(BLAKE2)이 암호화되어 있어 푼 내용이 손상되지 않았는지 확인하지 못했습니다.'));
   finally
     Bridge.Free;
   end;
@@ -735,7 +765,7 @@ begin
       AState.ItemDone;
     end;
     for var Item in Wanted.Values do
-      AState.AddProblem(Item.Path + ': 지원하지 않는 압축 방식입니다(' + Item.Method + ').');
+      AState.AddProblem(Item.Path + Tr(': 지원하지 않는 압축 방식입니다(') + Item.Method + ').');
   finally
     Bridge.Free;
     Wanted.Free;
@@ -743,15 +773,17 @@ begin
 end;
 
 procedure WriteNative(AOutput: TVolumeWriter; AFormat: TNativeFormat; AFilter: TNativeFilter; ALevel, AThreads: Integer;
-  const ASources: TSourceEntries; AState: TJobState);
+  const APassword: string; const ASources: TSourceEntries; AState: TJobState);
 begin
   NeedNative;
   { the library packs on one core; an older lumiarc.dll leaves it no choice for LZMA }
   if (AFormat = nf7z) and HasLzma2 then
   begin
-    WriteSevenZip(AOutput, ALevel, AThreads, ASources, AState);
+    WriteSevenZip(AOutput, ALevel, AThreads, APassword, ASources, AState);
     Exit;
   end;
+  if APassword <> '' then
+    raise EArchiveProblem.Create(Tr('lumiarc.dll이 이전 버전이라 암호를 걸 수 없습니다.'));
   var Buffer: TBytes;
   SetLength(Buffer, BufferSize);
   var Files := TReadAhead.Create(FilePaths(ASources));
@@ -795,19 +827,19 @@ begin
         var Left: Int64 := if Input <> nil then Input.Size else Length(Content.Data);
         var Stamp: Int64 := if Source.Modified > 0 then DateTimeToUnix(Source.Modified, False) else NoTime;
         if LaBegin(Bridge.Handle, PChar(Source.ItemPath), Left, Stamp, Ord(Source.Folder)) < 0 then
-          Bridge.Fail('압축하지 못했습니다.');
+          Bridge.Fail(Tr('압축하지 못했습니다.'));
         while Left > 0 do
         begin
           var Part := if Input = nil then Content.Data else Buffer;
           var Count := if Input = nil then Length(Part) else Input.Read(Part[0], Min(Left, Length(Part)));
           if Count <= 0 then
-            raise EArchiveProblem.Create('압축하는 동안 파일이 작아졌습니다: ' + Source.FullPath);
+            raise EArchiveProblem.Create(Tr('압축하는 동안 파일이 작아졌습니다: ') + Source.FullPath);
           var Place := 0;
           while Place < Count do
           begin
             var Taken := LaWrite(Bridge.Handle, @Part[Place], Count - Place);
             if Taken <= 0 then
-              Bridge.Fail('압축하지 못했습니다.');
+              Bridge.Fail(Tr('압축하지 못했습니다.'));
             Inc(Place, Taken);
           end;
           Dec(Left, Count);
@@ -822,10 +854,10 @@ begin
       end;
     end;
     { an ISO image is only put together now, from a copy of everything }
-    AState.Current := '압축 파일을 마무리하고 있습니다.';
+    AState.Current := Tr('압축 파일을 마무리하고 있습니다.');
     Bridge.CountOutput := True;
     if LaFinish(Bridge.Handle) < 0 then
-      Bridge.Fail('압축 파일을 끝맺지 못했습니다.');
+      Bridge.Fail(Tr('압축 파일을 끝맺지 못했습니다.'));
     if Bridge.Packer <> nil then
       Bridge.Packer.Finish;
   finally

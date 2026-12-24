@@ -8,11 +8,14 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils;
+  System.SysUtils,
+  System.Generics.Collections;
 {$ENDREGION}
 
 const
   AesStrength256 = 3;
+  { of BCrypt, for THash }
+  AlgorithmSha256 = THandle($41);
 
 type
   TItemCipher = class abstract
@@ -77,6 +80,46 @@ type
     destructor Destroy; override;
     { whole blocks; AVector: the 16 encrypted bytes in front of them }
     procedure Decrypt(const AVector: TBytes; AData: PByte; ACount: Integer);
+    { AVector becomes the last encrypted block: what follows goes on from there }
+    procedure Encrypt(var AVector: TBytes; AData: PByte; ACount: Integer);
+  end;
+
+  { encrypts one run of data after another for a .7z, as 7-Zip does it: each has a vector of its own, and its last
+    block is filled up with zeros }
+  TRunLocker = class
+  private
+    FKey: TCbcKey;
+    FVectors: TList<TBytes>;
+    FVector: TBytes;
+    { what does not fill a block yet }
+    FRest: TBytes;
+    procedure NextRun;
+  public
+    const
+      { the password is hashed 2^19 times }
+      Power = 19;
+      BlockSize = 16;
+  public
+    constructor Create(const APassword: string);
+    destructor Destroy; override;
+    { the blocks that are full now }
+    function Encrypt(const AData; ACount: Integer): TBytes;
+    { what is left of this run; the next one begins }
+    function EndRun: TBytes;
+    class function PaddedSize(ASize: Int64): Int64; static;
+    { of each run that has begun }
+    property Vectors: TList<TBytes> read FVectors;
+  end;
+
+  THash = class
+  private
+    FHandle: THandle;
+  public
+    constructor Create(AAlgorithm: THandle; const AKey: TBytes);
+    destructor Destroy; override;
+    procedure Add(AData: PByte; ACount: Integer);
+    { of what was added; more can follow }
+    function Value(ASize: Integer): TBytes;
   end;
 
   { what a password gives. Vector: RAR 3 and 4 only; HashKey and Check: RAR 5 only }
@@ -99,6 +142,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   LumiZip.Types;
 {$ENDREGION}
 
@@ -109,7 +153,6 @@ const
   AlgorithmHmacSha1 = THandle($A1);
   AlgorithmAesCbc = THandle($1A1);
   AlgorithmSha1 = THandle($31);
-  AlgorithmSha256 = THandle($41);
   AlgorithmHmacSha256 = THandle($B1);
   UseSystemRandom = 2;
   PadBlocks = 4096;
@@ -143,7 +186,7 @@ function BCryptDestroyHash(AHash: THandle): Integer; stdcall; external bcrypt;
 procedure CheckStatus(AStatus: Integer);
 begin
   if AStatus < 0 then
-    raise EArchiveProblem.CreateFmt('Windows 암호화 기능 오류 (0x%.8x)', [Cardinal(AStatus)]);
+    raise EArchiveProblem.CreateFmt(Tr('Windows 암호화 기능 오류 (0x%.8x)'), [Cardinal(AStatus)]);
 end;
 
 { TZipAes }
@@ -163,11 +206,11 @@ constructor TZipAes.Create(const APassword, ASalt: TBytes; AStrength: Integer);
 begin
   inherited Create;
   if (AStrength < 1) or (AStrength > 3) then
-    raise EArchiveProblem.Create('지원하지 않는 암호 알고리즘입니다.');
+    raise EArchiveProblem.Create(Tr('지원하지 않는 암호 알고리즘입니다.'));
 
   var Password := APassword;
   if Password = nil then
-    raise EPasswordProblem.Create('암호가 필요합니다.');
+    raise EPasswordProblem.Create(Tr('암호가 필요합니다.'));
   var KeySize := 8 + 8 * AStrength;
   var Keys: TBytes;
   SetLength(Keys, KeySize * 2 + 2);
@@ -291,7 +334,7 @@ var
   Words: array[0..7] of Cardinal;
 begin
   if (ASize <> 16) and (ASize <> 32) then
-    raise EArchiveProblem.Create('지원하지 않는 암호 알고리즘입니다.');
+    raise EArchiveProblem.Create(Tr('지원하지 않는 암호 알고리즘입니다.'));
   Move(AKey^, Words, ASize);
   var WordCount := ASize div 4;
   FRoundCount := 16 + ASize div 2;
@@ -420,19 +463,82 @@ begin
   CheckStatus(BCryptDecrypt(FKey, AData, ACount, nil, @Vector[0], BlockSize, AData, ACount, Written, 0));
 end;
 
-{ passwords }
+procedure TCbcKey.Encrypt(var AVector: TBytes; AData: PByte; ACount: Integer);
+begin
+  if ACount = 0 then
+    Exit;
+  var Vector := Copy(AVector);
+  var Written: Cardinal := 0;
+  CheckStatus(BCryptEncrypt(FKey, AData, ACount, nil, @Vector[0], BlockSize, AData, ACount, Written, 0));
+  Move(AData[ACount - BlockSize], AVector[0], BlockSize);
+end;
 
-type
-  THash = class
-  private
-    FHandle: THandle;
-  public
-    constructor Create(AAlgorithm: THandle; const AKey: TBytes);
-    destructor Destroy; override;
-    procedure Add(AData: PByte; ACount: Integer);
-    { of what was added; more can follow }
-    function Value(ASize: Integer): TBytes;
+{ TRunLocker }
+
+constructor TRunLocker.Create(const APassword: string);
+begin
+  inherited Create;
+  FVectors := TList<TBytes>.Create;
+  FKey := TCbcKey.Create(SevenZipKeys(APassword, nil, Power).Key);
+  NextRun;
+end;
+
+destructor TRunLocker.Destroy;
+begin
+  FKey.Free;
+  FVectors.Free;
+  inherited;
+end;
+
+procedure TRunLocker.NextRun;
+begin
+  { as long as a block }
+  FVector := TZipAes.RandomSalt(AesStrength256);
+  FVectors.Add(Copy(FVector));
+end;
+
+function TRunLocker.Encrypt(const AData; ACount: Integer): TBytes;
+begin
+  Result := nil;
+  var Kept := Length(FRest);
+  var Whole := (Kept + ACount) and not (BlockSize - 1);
+  if Whole = 0 then
+  begin
+    SetLength(FRest, Kept + ACount);
+    if ACount > 0 then
+      Move(AData, FRest[Kept], ACount);
+    Exit;
   end;
+  SetLength(Result, Whole);
+  if Kept > 0 then
+    Move(FRest[0], Result[0], Kept);
+  Move(AData, Result[Kept], Whole - Kept);
+  var Left := Kept + ACount - Whole;
+  FRest := nil;
+  SetLength(FRest, Left);
+  if Left > 0 then
+    Move(PByte(@AData)[ACount - Left], FRest[0], Left);
+  FKey.Encrypt(FVector, @Result[0], Whole);
+end;
+
+function TRunLocker.EndRun: TBytes;
+begin
+  Result := FRest;
+  FRest := nil;
+  if Result <> nil then
+  begin
+    SetLength(Result, BlockSize);
+    FKey.Encrypt(FVector, @Result[0], BlockSize);
+  end;
+  NextRun;
+end;
+
+class function TRunLocker.PaddedSize(ASize: Int64): Int64;
+begin
+  Result := (ASize + BlockSize - 1) and not Int64(BlockSize - 1);
+end;
+
+{ passwords }
 
 constructor THash.Create(AAlgorithm: THandle; const AKey: TBytes);
 begin
@@ -511,7 +617,7 @@ begin
     Exit;
   end;
   if APower > HighestPower then
-    raise EArchiveProblem.Create('지원하지 않는 암호 알고리즘입니다.');
+    raise EArchiveProblem.Create(Tr('지원하지 않는 암호 알고리즘입니다.'));
   var Hash := THash.Create(AlgorithmSha256, nil);
   try
     AddRounds(Hash, Text, 8, 0, 1 shl APower);
@@ -530,7 +636,7 @@ const
 begin
   Result := Default(TPasswordKeys);
   if Length(APassword) > LongestPassword then
-    raise EArchiveProblem.CreateFmt('RAR 4 형식에서 %d자를 넘는 암호는 지원하지 않습니다.', [LongestPassword]);
+    raise EArchiveProblem.CreateFmt(Tr('RAR 4 형식에서 %d자를 넘는 암호는 지원하지 않습니다.'), [LongestPassword]);
   var Text := TEncoding.Unicode.GetBytes(APassword) + ASalt;
   SetLength(Result.Vector, VectorSize);
   var Hash := THash.Create(AlgorithmSha1, nil);
@@ -568,7 +674,7 @@ var
 begin
   Result := Default(TPasswordKeys);
   if APower > HighestPower then
-    raise EArchiveProblem.Create('지원하지 않는 암호 알고리즘입니다.');
+    raise EArchiveProblem.Create(Tr('지원하지 않는 암호 알고리즘입니다.'));
   Password := TEncoding.UTF8.GetBytes(APassword);
   Result.Key := Derive(1 shl APower);
   Result.HashKey := Derive(1 shl APower + 16);

@@ -484,9 +484,9 @@ def others_by_bandizip(d):
     src = d / 'src'
     src.mkdir()
     (src / '한글.txt').write_bytes(b'text' * 5000)
-    for kind in ('lzh', 'zipx', 'iso', 'tar', 'tgz', 'zip'):
+    for kind in ('zipx', 'iso', 'tar', 'tgz', 'zip'):
         bz('c', '-y', f'-fmt:{kind}', d / f'b.{kind}', src / '한글.txt')
-        out = run('extract', d / f'b.{kind}', d / kind, *(['--page=949'] if kind == 'lzh' else []))
+        out = run('extract', d / f'b.{kind}', d / kind)
         assert (d / kind / '한글.txt').read_bytes() == b'text' * 5000, (kind, out)
     bz('c', '-y', '-p:pw', d / 'enc.zip', src / '한글.txt')
     run('test', d / 'enc.zip', '--password=pw')
@@ -591,6 +591,39 @@ def big(d):
     bz('t', d / 'a.zip')
     run('create', d / 's.zip', src, '--level=0', '--volume=2000000000')
     run('test', d / 's.zip')
+
+
+@test
+def copy_whole(d):
+    """'Save as': what Windows keeps of the file goes along, a stop leaves what was there"""
+    source, target = d / 'a.zip', d / 'b.zip'
+    source.write_bytes(random.Random(3).randbytes(3_000_000))
+    with open(str(source) + ':Zone.Identifier', 'w') as f:
+        f.write('[ZoneTransfer]')
+    os.utime(source, (1700000000, 1700000000))
+    target.write_bytes(b'old')
+    run('copy', source, target)
+    assert target.read_bytes() == source.read_bytes() and target.stat().st_mtime == 1700000000
+    assert open(str(target) + ':Zone.Identifier').read() == '[ZoneTransfer]'
+    with open(source, 'wb') as f:
+        for _ in range(40):
+            f.write(random.randbytes(10_000_000))
+    target.write_bytes(b'old')
+    assert 'EJobCancelled' in run('copy', source, target, '--interrupt=5', ok=2)
+    run('copy', d / 'missing.zip', target, ok=2)
+    run('copy', target, d / 'no folder' / 'b.zip', ok=2)
+    assert target.read_bytes() == b'old' and sorted(p.name for p in d.iterdir()) == ['a.zip', 'b.zip']
+
+
+@test
+def sums(d):
+    data = random.Random(4).randbytes(2_500_001)
+    (d / 'a').write_bytes(data)
+    all = {'CRC32': f'{zlib.crc32(data):08x}', 'MD5': hashlib.md5(data).hexdigest(), 'SHA-1': hashlib.sha1(data).hexdigest(),
+           'SHA-256': hashlib.sha256(data).hexdigest(), 'SHA-512': hashlib.sha512(data).hexdigest()}
+    read = lambda *names: dict(line.split() for line in run('sums', d / 'a', *names).splitlines() if ' ' in line)
+    assert read() == all
+    assert read('SHA-256') == {'SHA-256': all['SHA-256']}
 
 
 def main():

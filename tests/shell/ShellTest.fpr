@@ -1,7 +1,7 @@
 program ShellTest;
 
-{ What is written into the registry for Explorer. HKEY_CURRENT_USER is a file of its own here (the first parameter):
-  the user's registry is not touched. }
+{ What is written into the registry for Explorer. HKEY_CURRENT_USER is a file of its own here (the first parameter),
+  LOCALAPPDATA a folder (the second): what the user has is not touched. }
 
 {$APPTYPE CONSOLE}
 
@@ -72,6 +72,10 @@ begin
     Halt(2);
   end;
 
+  { nor the library an installed copy has there }
+  if (ParamStr(2) = '') or not SetEnvironmentVariable('LOCALAPPDATA', PChar(ParamStr(2))) then
+    Halt(2);
+
   Check(not IsInExplorerMenu, 'empty at first');
   WriteOther('.7z', 'Other.Program');
   WriteOther('*\shell\other', 'other');
@@ -112,6 +116,19 @@ begin
   Check(IsInExplorerMenu, 'renewed');
   Check(ValueOf('*\shell\lumiZip', 'MUIVerb') = '-', 'the old menu is gone');
   Check(ValueOf('SystemFileAssociations\.zip\shell\lumiZip\shell\02here', '') = '-', 'and that of archives');
+  { the options }
+  SetMenuOptions('', ';h;', True);
+  RenewExplorerMenu;
+  Check(ValueOf(Stores[0], 'MUIVerb') = '-', 'under lumiZip there is no entry of its own on folders');
+  Check(ValueOf(Stores[1], 'MUIVerb') <> '-', 'but on the empty space');
+  SetMenuOptions('', ';s;', False);
+  RenewExplorerMenu;
+  for var Store in Stores do
+    Check(ValueOf(Store, 'MUIVerb') = '-', Store + ' was left out');
+  SetMenuOptions('', '', False);
+  RenewExplorerMenu;
+  for var Store in Stores do
+    Check(ValueOf(Store, 'MUIVerb') <> '-', Store + ' is there again');
   WriteNamed(MenuClass + '\InprocServer32', '', 'C:\gone\lumizipmenu.dll');
   RenewExplorerMenu;
   Check(FileExists(ValueOf(MenuClass + '\InprocServer32', '')), 'the library of this version');

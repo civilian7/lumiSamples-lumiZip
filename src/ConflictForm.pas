@@ -37,6 +37,11 @@ function AskConflict(const AQuestion: TConflictQuestion; out AForAll: Boolean): 
 
 implementation
 
+{$REGION 'uses'}
+uses
+  LumiZip.Lang;
+{$ENDREGION}
+
 {$R *.form}
 
 const
@@ -47,7 +52,7 @@ const
 
 function InfoText(ASize: Int64; AModified: TDateTime): string;
 begin
-  Result := if ASize >= 0 then Format('%s (%.0n 바이트)', [SizeText(ASize), ASize * 1.0]) else '';
+  Result := if ASize >= 0 then Format(Tr('%s (%.0n 바이트)'), [SizeText(ASize), ASize * 1.0]) else '';
   if AModified > 0 then
     Result := Result + '    ' + FormatDateTime('yyyy-mm-dd hh:nn:ss', AModified);
 end;
@@ -59,7 +64,7 @@ begin
     Window.ExistingPath.Caption := AQuestion.ExistingPath;
     Window.ExistingInfo.Caption := InfoText(AQuestion.ExistingSize, AQuestion.ExistingModified);
     if AQuestion.Adding then
-      Window.NewTitle.Caption := '추가할 파일';
+      Window.NewTitle.Caption := Tr('추가할 파일');
     Window.NewPath.Caption := AQuestion.ItemPath;
     Window.NewInfo.Caption := InfoText(AQuestion.ItemSize, AQuestion.ItemModified);
     Window.RenameButton.Hint := ExtractFileName(AQuestion.RenamedTo);

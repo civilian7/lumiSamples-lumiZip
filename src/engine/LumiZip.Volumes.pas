@@ -93,10 +93,15 @@ type
     property Created: TStringList read FCreated;
   end;
 
+{ the finished ATemporary in the place of the archive it was made from; it is deleted when that does not go }
+{ ACheck, if there is one, gets ATemporary first; when it raises, the original stays }
+procedure ReplaceArchive(const ATemporary, AOriginal: string; const ACheck: TProc<string> = nil);
+
 implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.Generics.Collections,
   Winapi.Windows,
   LumiZip.Types,
@@ -219,14 +224,14 @@ begin
     while (First.Previous <> 0) and (Steps <= Others.Count) do
     begin
       if not Others.TryGetValue(First.Previous, First) then
-        raise EArchiveProblem.Create('분할 압축 파일의 일부가 없습니다.');
+        raise EArchiveProblem.Create(Tr('분할 압축 파일의 일부가 없습니다.'));
       Inc(Steps);
     end;
     Result := [First.Name];
     while (First.Next <> 0) and (Length(Result) <= Others.Count) do
     begin
       if not Others.TryGetValue(First.Next, First) then
-        raise EArchiveProblem.Create('분할 압축 파일의 일부가 없습니다.');
+        raise EArchiveProblem.Create(Tr('분할 압축 파일의 일부가 없습니다.'));
       Result := Result + [First.Name];
     end;
   finally
@@ -395,7 +400,7 @@ begin
   var Handle := CreateFile(PChar(LongPath(FNames[APart])), GENERIC_READ, FILE_SHARE_READ or FILE_SHARE_DELETE, nil,
     OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
   if Handle = INVALID_HANDLE_VALUE then
-    raise EArchiveProblem.Create('파일을 열 수 없습니다: ' + FNames[APart] + ' ' + SysErrorMessage(GetLastError));
+    raise EArchiveProblem.Create(Tr('파일을 열 수 없습니다: ') + FNames[APart] + ' ' + SysErrorMessage(GetLastError));
   FFile := THandleStream.Create(Handle);
   FPart := APart;
 end;
@@ -413,7 +418,7 @@ end;
 function TVolumeReader.PartStart(APart: Integer): Int64;
 begin
   if (APart < 0) or (APart > High(FStarts)) then
-    raise EArchiveProblem.Create('분할 압축 파일의 일부가 없습니다.');
+    raise EArchiveProblem.Create(Tr('분할 압축 파일의 일부가 없습니다.'));
   Result := FStarts[APart];
 end;
 
@@ -458,6 +463,23 @@ end;
 
 { TVolumeWriter }
 
+procedure ReplaceArchive(const ATemporary, AOriginal: string; const ACheck: TProc<string>);
+begin
+  if Assigned(ACheck) then
+    try
+      ACheck(ATemporary);
+    except
+      System.SysUtils.DeleteFile(LongPath(ATemporary));
+      raise;
+    end;
+  if MoveFileEx(PChar(LongPath(ATemporary)), PChar(LongPath(AOriginal)),
+    MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then
+    Exit;
+  var Reason := SysErrorMessage(GetLastError);
+  System.SysUtils.DeleteFile(LongPath(ATemporary));
+  raise EArchiveProblem.Create(Tr('압축 파일을 바꿀 수 없습니다. ') + Reason);
+end;
+
 constructor TVolumeWriter.Create(const AFileName: string; APartSize: Int64; AStyle: TVolumeStyle);
 begin
   inherited Create;
@@ -478,7 +500,7 @@ begin
   FKept := ASize;
   FFile := TFileStream.Create(LongPath(AFileName), fmOpenReadWrite or fmShareDenyWrite);
   if FFile.Size <> ASize then
-    raise EArchiveProblem.Create('다른 프로그램이 파일을 바꾸었습니다: ' + AFileName);
+    raise EArchiveProblem.Create(Tr('다른 프로그램이 파일을 바꾸었습니다: ') + AFileName);
   FFile.Position := ASize;
 end;
 
@@ -599,7 +621,7 @@ begin
       DeleteFile(FFileName);
     var Last := FCreated[FCreated.Count - 1];
     if not RenameFile(Last, FFileName) then
-      raise EArchiveProblem.Create('파일을 만들 수 없습니다: ' + FFileName);
+      raise EArchiveProblem.Create(Tr('파일을 만들 수 없습니다: ') + FFileName);
     FCreated[FCreated.Count - 1] := FFileName;
   end;
 end;

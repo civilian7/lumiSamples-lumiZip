@@ -18,6 +18,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.SysUtils,
   System.Types,
   System.UITypes,
@@ -70,7 +71,7 @@ type
 
 function TStyleBox.AutomationName: string;
 begin
-  Result := StartStyleNames[FStyle];
+  Result := Tr(StartStyleNames[FStyle]);
 end;
 
 procedure TStyleBox.Click;
@@ -111,7 +112,7 @@ begin
       begin
         var Drop := Rect(AArea.Left + Sc(7), AArea.Top + Sc(7), AArea.Right - Sc(7), AArea.Top + Sc(38));
         D2D.FillRoundRect(Drop, Sc(3), Theme('bg.secondary'));
-        D2D.DrawRoundRectOutlineEx(Drop, Sc(3), Accent, SCDashStroke([3, 2]), 1, 1);
+        D2D.DrawRoundRectOutlineEx(Drop, Sc(3), Accent, DashStroke([3, 2]), 1, 1);
         Bar(38, 19, 24, 7, Accent);
         for var I := 0 to 2 do
           Bar(7 + I * 30, 44, 26, 15, Line);
@@ -148,7 +149,7 @@ begin
     D2D.DrawRoundRectOutline(Area, Sc(6), Theme('border.emphasis'));
   DrawPicture(Rect(Sc(Edge), Sc(Edge), ClientWidth - Sc(Edge), Sc(Edge + PictureHeight)));
   D2D.SetFont(Font.Name, 9, FChosen);
-  D2D.DrawTextRect(Rect(0, Sc(Edge + PictureHeight), ClientWidth, ClientHeight - Sc(2)), StartStyleNames[FStyle],
+  D2D.DrawTextRect(Rect(0, Sc(Edge + PictureHeight), ClientWidth, ClientHeight - Sc(2)), Tr(StartStyleNames[FStyle]),
     taCenter, Theme('text'), 1, 0);
 end;
 

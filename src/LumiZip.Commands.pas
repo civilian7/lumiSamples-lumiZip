@@ -1,7 +1,8 @@
 unit LumiZip.Commands;
 
 { The command line. Without a command the first file is opened in the main window.
-  x bx t bt c cd bc a u s d rn l h; the switches are those of Bandizip's command line. h shows checksums. }
+  x bx t bt c cd cv bc a u s d rn l h rc rp dup; the switches are those of Bandizip's command line. h shows checksums, rc
+  makes recovery files, rp repairs, dup lists files with the same contents. }
 
 interface
 
@@ -13,26 +14,34 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.SysUtils,
   System.Classes,
   System.StrUtils,
+  System.Math,
   System.IOUtils,
   System.Generics.Collections,
   Winapi.Windows,
   LumiZip.Types,
   LumiZip.Zip,
   LumiZip.Engine,
+  LumiZip.Sources,
   LumiZip.Settings,
   LumiZip.Shell,
   LumiZip.Operations,
+  LumiZip.Duplicates,
+  LumiZip.Compare,
   ProgressForm,
   CompressForm,
+  ConvertForm,
   ExtractForm,
-  ChecksumForm;
+  ChecksumForm,
+  RecoveryForm;
 {$ENDREGION}
 
 const
-  Commands: array[0..13] of string = ('x', 'bx', 't', 'bt', 'c', 'cd', 'bc', 'a', 'u', 's', 'd', 'rn', 'l', 'h');
+  Commands: array[0..21] of string = ('x', 'bx', 't', 'bt', 'c', 'cd', 'cv', 'bc', 'a', 'u', 's', 'd', 'rn', 'md', 'cm', 'pw', 'l', 'h',
+    'rc', 'rp', 'dup', 'df');
   { of stored folders: with many small files a lower one is not faster }
   StoreLevel = 5;
 
@@ -61,7 +70,12 @@ begin
       if Colon = 0 then
         Switches.Values[Copy(Text, 2).ToLower] := '1'
       else
+      begin
         Switches.Values[Copy(Text, 2, Colon - 2).ToLower] := Copy(Text, Colon + 1);
+        { Values forgets a name without a value: here it means that the comment or the password goes }
+        if MatchText(Text, ['-cmt:', '-np:']) then
+          Switches.Add(Copy(Text, 2, Colon - 2).ToLower + '=');
+      end;
     end
     else
       Paths := Paths + [Text];
@@ -99,8 +113,13 @@ begin
   if Factor > 1 then
     SetLength(Text, Length(Text) - 1);
   if not TryStrToInt64(Text, Result) or (Result <= 0) then
-    raise EArchiveProblem.Create('분할 크기를 알 수 없습니다: ' + AText);
+    raise EArchiveProblem.Create(Tr('분할 크기를 알 수 없습니다: ') + AText);
   Result := Result * Factor;
+end;
+
+function CommentOf(const ALine: TCommandLine): string;
+begin
+  Result := if ALine.Has('cmtfile') then TFile.ReadAllText(ALine.Value('cmtfile')) else ALine.Value('cmt');
 end;
 
 function JobOf(const ALine: TCommandLine): TJobOptions;
@@ -118,13 +137,41 @@ begin
     Result.Masks := ALine.Value('ex').Split([';']);
   if ALine.Has('gitignore') then
     Result.GitIgnore := True;
+  Result.MailNames := ALine.Has('mail');
   if ALine.Has('links') then
     case ALine.Value('links').ToLower of
       'skip': Result.Links := lrSkip;
       'follow': Result.Links := lrFollow;
     else
-      raise EArchiveProblem.Create('-links:skip 또는 -links:follow');
+      raise EArchiveProblem.Create(Tr('-links:skip 또는 -links:follow'));
     end;
+end;
+
+{ a profile of the compress window: its values are taken for the switches that are not there. It never deletes }
+procedure ApplyProfile(var ALine: TCommandLine);
+begin
+  if not MatchText(ALine.Command, ['c', 'bc']) then
+    raise EArchiveProblem.Create(Tr('-profile은 c와 bc에서만 쓸 수 있습니다.'));
+  var Place := Settings.ProfileIndex(ALine.Value('profile'));
+  if Place < 0 then
+    raise EArchiveProblem.Create(Tr('없는 프로필입니다: ') + ALine.Value('profile'));
+  var Profile := Settings.ProfileList[Place];
+  var Kind := TArchiveKind(Min(Max(Profile.Format, 0), Ord(High(TArchiveKind))));
+  { the name of the archive says more }
+  if not ALine.Has('fmt') and ((ALine.Command = 'bc') or (ALine.Paths <> nil) and (ExtractFileExt(ALine.Paths[0]) = '')) then
+    ALine.Switches.Values['fmt'] := if Kind = akZipZstd then 'zstdzip' else Copy(KindInfo(Kind).Extension, 2);
+  if not ALine.Has('l') then
+    ALine.Switches.Values['l'] := IntToStr(Profile.Level);
+  if not ALine.Has('v') and (Kind <> akExe) and (VolumeOfText(Profile.Volume) > 0) then
+    ALine.Switches.Values['v'] := IntToStr(VolumeOfText(Profile.Volume));
+  if not ALine.Has('ex') and (Profile.Excludes <> '') then
+    ALine.Switches.Values['ex'] := Profile.Excludes;
+  if Profile.MailNames then
+    ALine.Switches.Values['mail'] := '1';
+  if not ALine.Has('rr') and (Profile.Recovery > 0) then
+    ALine.Switches.Values['rr'] := IntToStr(Profile.Recovery);
+  if Profile.TestAfter then
+    ALine.Switches.Values['test'] := '1';
 end;
 
 procedure SetOutcome(AOutcome: TJobOutcome);
@@ -140,53 +187,71 @@ begin
   for var Kind := Low(TArchiveKind) to High(TArchiveKind) do
     if SameText('.' + AName, KindInfo(Kind).Extension) then
       Exit(Kind);
-  raise EArchiveProblem.Create('알 수 없는 압축 형식입니다: ' + AName);
+  raise EArchiveProblem.Create(Tr('알 수 없는 압축 형식입니다: ') + AName);
 end;
 
 procedure RunExtract(const ALine: TCommandLine; const AArchives, AItems: TArray<string>);
 begin
-  for var Name in AArchives do
+  var Names := AArchives;
+  if Length(Names) > 1 then
+    Names := ArchivesAmong(Names);
+  if Names = nil then
+    raise EArchiveProblem.Create(Tr('풀 압축 파일이 없습니다.'));
+  var Request := TExtractRequest.Standard(Names[0]);
+  { each beside itself }
+  if Length(Names) > 1 then
+    Request.Folder := '';
+  for var Item in AItems do
+    Request.Paths := Request.Paths + [NormalizeItemPath(Item)];
+  Request.CodePage := StrToIntDef(ALine.Value('cp'), 0);
+  Request.Password := ALine.Value('p');
+  if ALine.Has('o') then
+    Request.Folder := ExpandFileName(ALine.Value('o'));
+  if ALine.Has('aoa') then
+    Request.Conflict := caOverwrite
+  else if ALine.Has('aos') then
+    Request.Conflict := caSkip
+  else if ALine.Has('aou') then
+    Request.Conflict := caRename
+  else if ALine.Has('aon') then
+    Request.Conflict := caNewer
+  else if ALine.Has('y') then
+    Request.Conflict := caOverwrite;
+  Request.RestoreNames := ALine.Has('mail');
+  Request.Reclaim := ALine.Has('free');
+  if ALine.Has('same') then
+    Request.SkipSame := not SameText(ALine.Value('same'), 'keep');
+  var Target := ALine.Value('target');
+  if SameText(Target, 'dlg') then
   begin
-    var Request := TExtractRequest.Standard(Name);
-    Request.Paths := nil;
-    for var Item in AItems do
-      Request.Paths := Request.Paths + [NormalizeItemPath(Item)];
-    Request.CodePage := StrToIntDef(ALine.Value('cp'), 0);
-    Request.Password := ALine.Value('p');
-    if ALine.Has('o') then
-      Request.Folder := ExpandFileName(ALine.Value('o'));
-    if ALine.Has('aoa') then
-      Request.Conflict := caOverwrite
-    else if ALine.Has('aos') then
-      Request.Conflict := caSkip
-    else if ALine.Has('aou') then
-      Request.Conflict := caRename
-    else if ALine.Has('aon') then
-      Request.Conflict := caNewer
-    else if ALine.Has('y') then
-      Request.Conflict := caOverwrite;
-    if ALine.Has('same') then
-      Request.SkipSame := not SameText(ALine.Value('same'), 'keep');
-    var Target := ALine.Value('target');
-    if SameText(Target, 'dlg') then
-    begin
-      ExtractWithDialog(Request);
-      Continue;
-    end;
-    Request.Target := if SameText(Target, 'auto') then etSmart else if SameText(Target, 'name') then etNameFolder
-      else etFolder;
-    var Outcome := ExtractArchive(Request, JobOf(ALine), var Folder);
-    SetOutcome(Outcome);
-    if (Outcome = joDone) and ALine.IsFromExplorer and not ALine.Has('y') and Settings.ExtractOpenFolder then
-      OpenWithShell(Folder);
+    ExtractWithDialog(Names, Request);
+    Exit;
   end;
+  Request.Target := if SameText(Target, 'auto') then etSmart else if SameText(Target, 'name') then etNameFolder
+    else etFolder;
+  var Folder := '';
+  var Outcome := if Length(Names) > 1 then ExtractArchives(Names, Request, JobOf(ALine), Folder)
+    else ExtractArchive(Request, JobOf(ALine), Folder);
+  SetOutcome(Outcome);
+  if (Outcome = joDone) and (Folder <> '') and ALine.IsFromExplorer and not ALine.Has('y') and Settings.ExtractOpenFolder then
+    OpenWithShell(Folder);
 end;
 
 function LevelOf(const ALine: TCommandLine; ADefault: Integer): Integer;
 begin
   Result := StrToIntDef(ALine.Value('l'), ADefault);
   if (Result < 0) or (Result > 9) then
-    raise EArchiveProblem.Create('압축 수준은 0에서 9까지입니다.');
+    raise EArchiveProblem.Create(Tr('압축 수준은 0에서 9까지입니다.'));
+end;
+
+{ the percentage of -rr; ADefault without it }
+function RecoveryOf(const ALine: TCommandLine; ADefault: Integer): Integer;
+begin
+  if not ALine.Has('rr') then
+    Exit(ADefault);
+  Result := StrToIntDef(ALine.Value('rr').TrimRight(['%']), 0);
+  if (Result < 1) or (Result > 100) then
+    raise EArchiveProblem.Create(Tr('복구 비율은 1에서 100까지입니다.'));
 end;
 
 function CreateOne(const ALine: TCommandLine; const AArchive: string; const APaths: TArray<string>): TJobOutcome;
@@ -202,8 +267,10 @@ begin
   Options.Level := LevelOf(ALine, Options.Level);
   Options.Password := ALine.Value('p');
   Options.VolumeSize := VolumeBytes(ALine.Value('v'));
+  Options.TestAfter := ALine.Has('test');
+  Options.Recovery := RecoveryOf(ALine, 0);
   Options.Threads := StrToIntDef(ALine.Value('t'), Options.Threads);
-  Options.Comment := if ALine.Has('cmtfile') then TFile.ReadAllText(ALine.Value('cmtfile')) else ALine.Value('cmt');
+  Options.Comment := CommentOf(ALine);
   if not ALine.Has('y') and not ConfirmReplacing(Options) then
     Exit(joCancelled);
   var Paths := APaths;
@@ -211,11 +278,40 @@ begin
   var Root := NormalizeItemPath(ALine.Value('root'));
   var KeepRoot := not SameText(ALine.Value('storeroot'), 'no');
   var Recurse := not ALine.Has('r-');
-  Result := RunJob(ExtractFileName(Options.FileName) + ' 압축',
+  Result := RunJob(Tr('%s 압축', [ExtractFileName(Options.FileName)]),
     procedure(AState: TJobState)
     begin
       CreateArchive(Options, CollectSources(Paths, Root, Filter, KeepRoot, Recurse, AState), AState);
     end, JobOf(ALine), var Problems);
+end;
+
+procedure RunConvert(const ALine: TCommandLine; const AArchives: TArray<string>);
+begin
+  var Request := TConvertRequest.Standard(AArchives);
+  Request.Folder := ALine.Value('o');
+  if not ALine.Has('fmt') then
+  begin
+    if not ChooseConversion(Request) then
+    begin
+      SetOutcome(joCancelled);
+      Exit;
+    end;
+  end
+  else
+  begin
+    Request.Kind := KindOfName(ALine.Value('fmt'));
+    var Known := False;
+    for var Kind in ConvertKinds do
+      Known := Known or (Kind = Request.Kind);
+    if not Known then
+      raise EArchiveProblem.Create(Tr('이 형식으로는 변환할 수 없습니다: ') + ALine.Value('fmt'));
+    Request.DeleteArchives := ALine.Has('del');
+  end;
+  Request.Level := LevelOf(ALine, Request.Level);
+  Request.NewPassword := ALine.Value('np');
+  if (Request.NewPassword <> '') and not KindInfo(Request.Kind).Password then
+    raise EArchiveProblem.Create(Tr('암호는 ZIP, 7Z 형식에서만 쓸 수 있습니다.'));
+  SetOutcome(ConvertArchives(Request, JobOf(ALine), var Made));
 end;
 
 procedure RunStore(const ALine: TCommandLine; const AFolders: TArray<string>);
@@ -249,18 +345,38 @@ begin
     JobOf(ALine)));
 end;
 
-procedure RunEdit(const ALine: TCommandLine; const AArchive: string; AAdding: Boolean; const AEdit: TZipEdit);
+procedure RunEdit(const ALine: TCommandLine; const AArchive: string; AAdding: Boolean; const AEdit: TArchiveEdit);
 begin
   var Options := TZipOptions.Standard;
   Options.Level := StrToIntDef(ALine.Value('l'), Settings.Level);
   Options.Password := ALine.Value('p');
   Options.Utf8Names := Settings.Utf8Names;
   Options.StoreCompressed := Settings.StoreCompressed;
-  SetOutcome(EditZip(ExpandFileName(AArchive), ALine.Value('p'), StrToIntDef(ALine.Value('cp'), 0), AAdding, Options,
+  SetOutcome(EditArchive(ExpandFileName(AArchive), ALine.Value('p'), StrToIntDef(ALine.Value('cp'), 0), AAdding, Options,
     AEdit, JobOf(ALine)));
 end;
 
 { to the console the program was started from, or to where its output was sent }
+procedure WriteText(const AText: string);
+begin
+  var Output := GetStdHandle(STD_OUTPUT_HANDLE);
+  if (Output = 0) or (GetFileType(Output) = FILE_TYPE_UNKNOWN) then
+  begin
+    AttachConsole(ATTACH_PARENT_PROCESS);
+    Output := GetStdHandle(STD_OUTPUT_HANDLE);
+  end;
+  var Written: DWORD;
+  var Mode: DWORD;
+  if GetConsoleMode(Output, Mode) then
+    WriteConsole(Output, PChar(AText), Length(AText), Written, nil)
+  else
+  begin
+    var Bytes := TEncoding.UTF8.GetBytes(AText);
+    if Bytes <> nil then
+      WriteFile(Output, Bytes[0], Length(Bytes), Written, nil);
+  end;
+end;
+
 procedure RunList(const ALine: TCommandLine; const AArchive: string);
 begin
   var Text := '';
@@ -283,22 +399,67 @@ begin
       end;
     end, JobOf(ALine), var Problems);
   SetOutcome(Outcome);
-  var Output := GetStdHandle(STD_OUTPUT_HANDLE);
-  if (Output = 0) or (GetFileType(Output) = FILE_TYPE_UNKNOWN) then
-  begin
-    AttachConsole(ATTACH_PARENT_PROCESS);
-    Output := GetStdHandle(STD_OUTPUT_HANDLE);
+  WriteText(Text);
+end;
+
+{ each group, and an empty line after it }
+procedure RunDuplicates(const ALine: TCommandLine; const AFolders: TArray<string>);
+begin
+  var Folders := AFolders;
+  var Smallest := VolumeBytes(ALine.Value('min'));
+  var Text := '';
+  SetOutcome(RunJob(Tr('중복 파일 찾기'),
+    procedure(AState: TJobState)
+    begin
+      var Builder := TStringBuilder.Create;
+      try
+        for var Group in FindDuplicates(Folders, Smallest, AState) do
+        begin
+          for var Entry in Group do
+            Builder.AppendLine(Format('%14s %s', [IntToStr(Entry.Size), Entry.Path]));
+          Builder.AppendLine;
+        end;
+        Text := Builder.ToString;
+      finally
+        Builder.Free;
+      end;
+    end, JobOf(ALine), var Problems));
+  WriteText(Text);
+end;
+
+{ a mark and a path in each line: '*' different, '-' only in the archive, '+' only in the folder, '?' not compared }
+procedure RunCompare(const ALine: TCommandLine; const APaths: TArray<string>);
+const
+  Marks: array[TDifference] of string = ('*', '-', '+', '?', '=');
+begin
+  if Length(APaths) <> 2 then
+    raise EArchiveProblem.Create(Tr('df <압축 파일> <폴더>'));
+  var Name := ExpandFileName(APaths[0]);
+  var Folder := APaths[1];
+  var Page := StrToIntDef(ALine.Value('cp'), 0);
+  var Password := ALine.Value('p');
+  var Files: TArray<TComparedFile> := nil;
+  SetOutcome(RunJob(Tr('폴더와 비교'),
+    procedure(AState: TJobState)
+    begin
+      var Archive := OpenArchive(Name, Page, AState, Password);
+      try
+        Files := CompareWithFolder(Archive, Folder, AState);
+      finally
+        Archive.Free;
+      end;
+    end, JobOf(ALine), var Problems));
+  var Text := TStringBuilder.Create;
+  try
+    for var Entry in Files do
+      if Entry.Difference <> dfSame then
+        Text.AppendLine(Marks[Entry.Difference] + ' ' + Entry.Path);
+    WriteText(Text.ToString);
+  finally
+    Text.Free;
   end;
-  var Written: DWORD;
-  var Mode: DWORD;
-  if GetConsoleMode(Output, Mode) then
-    WriteConsole(Output, PChar(Text), Length(Text), Written, nil)
-  else
-  begin
-    var Bytes := TEncoding.UTF8.GetBytes(Text);
-    if Bytes <> nil then
-      WriteFile(Output, Bytes[0], Length(Bytes), Written, nil);
-  end;
+  if (ExitCode = 0) and (CountOf(Files, dfSame) < Length(Files)) then
+    ExitCode := 1;
 end;
 
 procedure Execute(const ALine: TCommandLine);
@@ -319,9 +480,14 @@ begin
     if SameText(ExtractFileExt(ListFile), '.tmp') then
       System.SysUtils.DeleteFile(ListFile);
   end;
-  if (Paths = nil) and (ALine.Command <> 'cd') then
-    raise EArchiveProblem.Create('파일 이름이 없습니다.');
+  if (Paths = nil) and (ALine.Command <> 'cd') and (ALine.Command <> 'cv') then
+    raise EArchiveProblem.Create(Tr('파일 이름이 없습니다.'));
   var Rest := Copy(Paths, 1, Length(Paths));
+  if ALine.Has('profile') then
+  begin
+    var Line := ALine;
+    ApplyProfile(Line);
+  end;
 
   case ALine.Command of
     'x':
@@ -330,6 +496,16 @@ begin
       else
         RunExtract(ALine, [Paths[0]], Rest);
     'h': ShowChecksums(Paths);
+    'rc': SetOutcome(MakeRecovery(Paths, RecoveryOf(ALine, StandardRecovery), JobOf(ALine)));
+    'rp':
+      begin
+        var Repaired := if Rest = nil then RepairedNameOf(ExpandFileName(Paths[0])) else Rest[0];
+        if FileExists(Repaired) and not ALine.Has('y') then
+          raise EArchiveProblem.Create(Tr('같은 이름의 파일이 이미 있습니다: ') + Repaired);
+        var Job := JobOf(ALine);
+        Job.KeepOpen := not Job.Silent;
+        SetOutcome(RepairArchive(Paths[0], Repaired, Job, var Text));
+      end;
     'bx': RunExtract(ALine, Paths, nil);
     't', 'bt':
       begin
@@ -338,6 +514,7 @@ begin
         SetOutcome(TestArchives(Paths, Job));
       end;
     'cd': CompressFiles(Paths);
+    'cv': RunConvert(ALine, Paths);
     'c':
       if ALine.IsFromExplorer then
         SetOutcome(CreateOne(ALine, SuggestedArchiveName(Paths, KindOfName(ALine.Value('fmt', 'zip'))), Paths))
@@ -345,7 +522,12 @@ begin
         SetOutcome(CreateOne(ALine, Paths[0], Rest));
     'bc':
       for var Path in ChosenPaths(Paths, FilterOf(ALine)) do
-        SetOutcome(CreateOne(ALine, SuggestedArchiveName([Path], KindOfName(ALine.Value('fmt', 'zip'))), [Path]));
+      begin
+        var Outcome := CreateOne(ALine, SuggestedArchiveName([Path], KindOfName(ALine.Value('fmt', 'zip'))), [Path]);
+        SetOutcome(Outcome);
+        if Outcome = joCancelled then
+          Break;
+      end;
     's': RunStore(ALine, Paths);
     'u': RunUpdate(ALine, Paths[0], Rest);
     'a':
@@ -358,7 +540,7 @@ begin
         var KeepRoot := not SameText(ALine.Value('storeroot'), 'no');
         var Recurse := not ALine.Has('r-');
         RunEdit(ALine, Paths[0], True,
-          procedure(AArchive: TZipArchive; var AChanges: TZipChanges; AState: TJobState)
+          procedure(AArchive: TArchive; var AChanges: TArchiveChanges; AState: TJobState)
           begin
             AChanges.Add := CollectSources(Rest, Root, Filter, KeepRoot, Recurse, AState);
           end);
@@ -368,31 +550,79 @@ begin
         for var I := 0 to High(Rest) do
           Rest[I] := NormalizeItemPath(Rest[I]);
         RunEdit(ALine, Paths[0], False,
-          procedure(AArchive: TZipArchive; var AChanges: TZipChanges; AState: TJobState)
+          procedure(AArchive: TArchive; var AChanges: TArchiveChanges; AState: TJobState)
           begin
             AChanges.Delete := ItemsUnder(AArchive, Rest);
             if AChanges.Delete = nil then
-              raise EArchiveProblem.Create('압축 파일에 없는 파일입니다: ' + string.Join(', ', Rest));
+              raise EArchiveProblem.Create(Tr('압축 파일에 없는 파일입니다: ') + string.Join(', ', Rest));
           end);
       end;
     'rn':
       begin
         if Length(Rest) <> 2 then
-          raise EArchiveProblem.Create('rn <압축 파일> <이전 이름> <새 이름>');
+          raise EArchiveProblem.Create(Tr('rn <압축 파일> <이전 이름> <새 이름>'));
         var OldPath := NormalizeItemPath(Rest[0]);
         var NewPath := NormalizeItemPath(Rest[1]);
         RunEdit(ALine, Paths[0], False,
-          procedure(AArchive: TZipArchive; var AChanges: TZipChanges; AState: TJobState)
+          procedure(AArchive: TArchive; var AChanges: TArchiveChanges; AState: TJobState)
           begin
             if not SameText(OldPath, NewPath) and (ItemsUnder(AArchive, [NewPath]) <> nil) then
-              raise EArchiveProblem.Create('같은 이름의 파일이 이미 있습니다: ' + NewPath);
+              raise EArchiveProblem.Create(Tr('같은 이름의 파일이 이미 있습니다: ') + NewPath);
             for var Item in ItemsUnder(AArchive, [OldPath]) do
               AChanges.Rename.Add(Item, NewPath + Copy(Item.Path, Length(OldPath) + 1));
             if AChanges.Rename.Count = 0 then
-              raise EArchiveProblem.Create('압축 파일에 없는 파일입니다: ' + OldPath);
+              raise EArchiveProblem.Create(Tr('압축 파일에 없는 파일입니다: ') + OldPath);
+          end);
+      end;
+    'md':
+      begin
+        for var I := 0 to High(Rest) do
+          Rest[I] := NormalizeItemPath(Rest[I]).TrimRight(['/']);
+        RunEdit(ALine, Paths[0], False,
+          procedure(AArchive: TArchive; var AChanges: TArchiveChanges; AState: TJobState)
+          begin
+            if Rest = nil then
+              raise EArchiveProblem.Create(Tr('md <압축 파일> <새 폴더>'));
+            for var Path in Rest do
+            begin
+              if ItemsUnder(AArchive, [Path]) <> nil then
+                raise EArchiveProblem.Create(Tr('같은 이름의 파일이 이미 있습니다: ') + Path);
+              AChanges.Add := AChanges.Add + [NewFolderEntry(Path)];
+            end;
+          end);
+      end;
+    'cm':
+      begin
+        if not ALine.Has('cmt') and not ALine.Has('cmtfile') then
+          raise EArchiveProblem.Create(Tr('cm <압축 파일> [항목 ...] -cmt:<설명>'));
+        var Text := CommentOf(ALine);
+        for var I := 0 to High(Rest) do
+          Rest[I] := NormalizeItemPath(Rest[I]).TrimRight(['/']);
+        RunEdit(ALine, Paths[0], False,
+          procedure(AArchive: TArchive; var AChanges: TArchiveChanges; AState: TJobState)
+          begin
+            AChanges.SetComment := Rest = nil;
+            AChanges.Comment := Text;
+            for var Path in Rest do
+              SetItemComment(AArchive, Path, Text, AChanges);
+          end);
+      end;
+    'pw':
+      begin
+        { without a word nobody's password is taken off }
+        if (Rest <> nil) or not ALine.Has('np') then
+          raise EArchiveProblem.Create(Tr('pw <압축 파일> -np:<새 암호> [-p:<지금 암호>]'));
+        var NewPassword := ALine.Value('np');
+        RunEdit(ALine, Paths[0], False,
+          procedure(AArchive: TArchive; var AChanges: TArchiveChanges; AState: TJobState)
+          begin
+            AChanges.SetPassword := True;
+            AChanges.NewPassword := NewPassword;
           end);
       end;
     'l': RunList(ALine, Paths[0]);
+    'dup': RunDuplicates(ALine, Paths);
+    'df': RunCompare(ALine, Paths);
   end;
 end;
 
@@ -402,12 +632,19 @@ begin
   { the installer's (launcher\installer.iss) }
   if StartsStr('--register=', ParamStr(1)) then
   begin
+    SetMenuOptions(Settings.Language, Settings.MenuHidden, Settings.MenuCascade);
     RegisterProgram(Copy(ParamStr(1), Length('--register=') + 1).Split([',']));
     Exit(True);
   end;
   if ParamStr(1) = '--unregister' then
   begin
     UnregisterProgram;
+    Exit(True);
+  end;
+  { store\build.ps1's }
+  if StartsStr('--package-info=', ParamStr(1)) then
+  begin
+    WritePackageInfo(Copy(ParamStr(1), Length('--package-info=') + 1));
     Exit(True);
   end;
   { the build's form check (lumi build starts the program with --formcheck): the first form answers it }
@@ -431,6 +668,7 @@ begin
         AOpen := Line.Paths[0];
       Exit;
     end;
+    ProgressInBackground := Line.IsFromExplorer or Line.Has('y');
     try
       Execute(Line);
     except

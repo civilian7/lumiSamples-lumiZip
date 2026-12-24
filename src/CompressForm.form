@@ -104,6 +104,16 @@ form CompressWindow: TCompressWindow {
     Bounds = (120, 404, 180, 24)
     TabOrder = 8
   }
+  RecoveryLabel: TLabel {
+    Bounds = (316, 408, 96, 20)
+    Caption = "복구 파일(&R):"
+    FocusControl = RecoveryCombo
+  }
+  RecoveryCombo: TComboBox {
+    Bounds = (412, 404, 160, 24)
+    ReadOnly = true
+    TabOrder = 9
+  }
   LevelLabel: TLabel {
     Bounds = (16, 336, 100, 20)
     Caption = "압축 수준(&L):"
@@ -112,7 +122,12 @@ form CompressWindow: TCompressWindow {
   LevelCombo: TComboBox {
     Bounds = (120, 332, 180, 24)
     ReadOnly = true
-    TabOrder = 9
+    TabOrder = 10
+  }
+  MailCheck: TCheckBox {
+    Bounds = (314, 332, 386, 24)
+    Caption = "실행 파일 확장자를 메일용으로 바꾸기 (.exe → .ex_)(&I)"
+    TabOrder = 11
   }
   ExcludeLabel: TLabel {
     Bounds = (16, 444, 100, 20)
@@ -123,34 +138,70 @@ form CompressWindow: TCompressWindow {
     Bounds = (120, 440, 452, 24)
     Placeholder = "*.tmp;.git"
     OnExit = ExcludeExit
-    TabOrder = 10
-  }
-  TestCheck: TCheckBox {
-    Bounds = (20, 474, 150, 24)
-    Caption = "압축 후 테스트(&T)"
-    TabOrder = 11
-  }
-  DeleteCheck: TCheckBox {
-    Bounds = (180, 474, 200, 24)
-    Caption = "압축 후 원본 파일 삭제(&E)"
     TabOrder = 12
   }
-  EachCheck: TCheckBox {
-    Bounds = (390, 474, 310, 24)
-    Caption = "각각 파일명/폴더명으로 압축하기(&S)"
+  CommentLabel: TLabel {
+    Bounds = (16, 478, 100, 20)
+    Caption = "설명(&C):"
+    FocusControl = CommentMemo
+  }
+  CommentMemo: TMemo {
+    Bounds = (120, 474, 452, 56)
+    Placeholder = "압축 파일에 남길 메모 (ZIP, EXE)"
+    ScrollBars = ssVertical
     TabOrder = 13
+  }
+  CommentButton: TButton {
+    Bounds = (584, 474, 116, 28)
+    Caption = "불러오기..."
+    TabOrder = 14
+    OnClick = CommentClick
+  }
+  TestCheck: TCheckBox {
+    Bounds = (20, 538, 150, 24)
+    Caption = "압축 후 테스트(&T)"
+    TabOrder = 15
+  }
+  DeleteCheck: TCheckBox {
+    Bounds = (180, 538, 200, 24)
+    Caption = "압축 후 원본 파일 삭제(&E)"
+    TabOrder = 16
+  }
+  EachCheck: TCheckBox {
+    Bounds = (390, 538, 310, 24)
+    Caption = "각각 파일명/폴더명으로 압축하기(&S)"
+    TabOrder = 17
     OnClick = EachClick
   }
   Footer: TPanel {
     Bounds = (0, 0, 720, 52)
     Align = alBottom
+    ProfileCombo: TComboBox {
+      Bounds = (16, 13, 180, 24)
+      ReadOnly = true
+      Placeholder = "프로필 선택"
+      TabOrder = 20
+      OnChange = ProfileChange
+    }
+    SaveProfileButton: TButton {
+      Bounds = (204, 10, 116, 30)
+      Caption = "프로필 저장..."
+      TabOrder = 21
+      OnClick = SaveProfileClick
+    }
+    DeleteProfileButton: TButton {
+      Bounds = (328, 10, 60, 30)
+      Caption = "삭제"
+      TabOrder = 22
+      OnClick = DeleteProfileClick
+    }
     StartButton: TButton {
       Bounds = (460, 10, 116, 30)
       Anchors = [akTop, akRight]
       Caption = "압축 시작"
       Default = true
       Variant = bvPrimary
-      TabOrder = 14
+      TabOrder = 18
       OnClick = StartClick
     }
     CancelButton: TButton {
@@ -159,7 +210,7 @@ form CompressWindow: TCompressWindow {
       Caption = "취소"
       Cancel = true
       ModalResult = 2
-      TabOrder = 15
+      TabOrder = 19
     }
   }
 }

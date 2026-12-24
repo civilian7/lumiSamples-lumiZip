@@ -11,12 +11,15 @@ uses
   Vcl.Forms,
   Vcl.Labels,
   Vcl.Edit,
+  Vcl.Memo,
   Vcl.ComboBox,
   Vcl.ListView,
   Vcl.CheckControls,
   Vcl.Panel,
   Vcl.Buttons,
   LumiZip.Engine,
+  LumiZip.Files,
+  LumiZip.Sources,
   LumiZip.FileViews,
   LumiZip.DialogForms;
 {$ENDREGION}
@@ -39,13 +42,22 @@ type
     AdvancedButton: TButton;
     VolumeLabel: TLabel;
     VolumeCombo: TComboBox;
+    RecoveryLabel: TLabel;
+    RecoveryCombo: TComboBox;
     LevelLabel: TLabel;
     LevelCombo: TComboBox;
+    MailCheck: TCheckBox;
     ExcludeLabel: TLabel;
     ExcludeEdit: TEdit;
+    CommentLabel: TLabel;
+    CommentMemo: TMemo;
+    CommentButton: TButton;
     TestCheck: TCheckBox;
     DeleteCheck: TCheckBox;
     EachCheck: TCheckBox;
+    ProfileCombo: TComboBox;
+    SaveProfileButton: TButton;
+    DeleteProfileButton: TButton;
     StartButton: TButton;
     CancelButton: TButton;
     procedure WindowShow(Sender: TObject);
@@ -59,21 +71,31 @@ type
     procedure PasswordClick(Sender: TObject);
     procedure EachClick(Sender: TObject);
     procedure ExcludeExit(Sender: TObject);
+    procedure CommentClick(Sender: TObject);
     procedure AdvancedClick(Sender: TObject);
     procedure StartClick(Sender: TObject);
+    procedure ProfileChange(Sender: TObject);
+    procedure SaveProfileClick(Sender: TObject);
+    procedure DeleteProfileClick(Sender: TObject);
   private
     FPaths: TArray<string>;
     FPassword: string;
     { the name is still the one made from the files: it follows them }
     FSuggestedName: string;
+    { which count of the sizes is wanted: an older one stops }
+    FCounting: Integer;
     FCreated: string;
     procedure AddPaths(const APaths: TArray<string>);
     procedure ShowFiles;
     procedure ShowTotal;
     procedure SuggestName;
     procedure ShowAdvanced;
+    procedure ShowProfiles(const AChosen: string);
+    procedure ShowLevel(ALevel: Integer);
     function Kind: TArchiveKind;
     function VolumeSize: Int64;
+    { what is left out, and which names the files get }
+    function Filter: TSourceFilter;
   end;
 
 { the archive that was made; '' when cancelled }
@@ -82,6 +104,9 @@ function CompressFiles(const APaths: TArray<string>): string;
 { False: there are files with these names, and they are to stay }
 function ConfirmReplacing(const AOptions: TCreateOptions): Boolean;
 
+{ '10MB', '25MB (Gmail)', '분할하지 않음' or nothing: 0; raises when it is not a size }
+function VolumeOfText(const AText: string): Int64;
+
 { from Settings: threads, names, what is stored }
 function StandardOptions(const AFileName: string): TCreateOptions;
 
@@ -89,10 +114,12 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.Math,
   System.StrUtils,
   System.IOUtils,
   System.UITypes,
+  Vcl.InputDialog,
   Vcl.Dialogs,
   Vcl.SelectDirectory,
   LumiZip.Types,
@@ -100,6 +127,8 @@ uses
   LumiZip.Shell,
   LumiZip.Operations,
   PasswordForm,
+  CommentForm,
+  RecoveryForm,
   ProgressForm;
 {$ENDREGION}
 
@@ -157,8 +186,8 @@ begin
     Exit(True);
   var Names := Existing[0];
   if Length(Existing) > 1 then
-    Names := Names + Format(' 외 %d개', [Length(Existing) - 1]);
-  Result := MessageDlg('이미 있는 파일입니다. 덮어쓰겠습니까?'#13#10 + Names, mtConfirmation, [mbYes, mbNo], 0) = mrYes;
+    Names := Names + Format(Tr(' 외 %s개'), [NumberText(Length(Existing) - 1)]);
+  Result := MessageDlg(Tr('이미 있는 파일입니다. 덮어쓰겠습니까?') + #13#10 + Names, mtConfirmation, [mbYes, mbNo], 0, mbNo) = mrYes;
 end;
 
 function CompressFiles(const APaths: TArray<string>): string;
@@ -196,27 +225,126 @@ begin
   Result := Round(Number * IntPower(1024, Factor));
 end;
 
+function VolumeOfText(const AText: string): Int64;
+begin
+  for var Volume in Volumes do
+    if MatchText(AText, [Volume.Caption, Tr(Volume.Caption)]) then
+      Exit(Volume.Size);
+  if AText.Trim = '' then
+    Exit(0);
+  Result := ParseSize(AText);
+  if Result < 0 then
+    raise EArchiveProblem.Create(Tr('분할 크기를 알 수 없습니다: ') + AText);
+end;
+
 procedure TCompressWindow.WindowShow(Sender: TObject);
 begin
   List.HeaderSort := False;
   for var ArchiveKind := Low(TArchiveKind) to High(TArchiveKind) do
     FormatCombo.Items.Add(KindInfo(ArchiveKind).Caption);
   for var Volume in Volumes do
-    VolumeCombo.Items.Add(Volume.Caption);
+    VolumeCombo.Items.Add(Tr(Volume.Caption));
   for var Choice in Levels do
-    LevelCombo.Items.Add(Choice.Caption);
+    LevelCombo.Items.Add(Tr(Choice.Caption));
   FormatCombo.ItemIndex := EnsureRange(Settings.Format, 0, Ord(High(TArchiveKind)));
   VolumeCombo.ItemIndex := 0;
-  LevelCombo.ItemIndex := 2;
-  for var I := 0 to High(Levels) do
-    if Levels[I].Level = Settings.Level then
-      LevelCombo.ItemIndex := I;
+  FillRecoveryChoices(RecoveryCombo, True);
+  ShowLevel(Settings.Level);
   ExcludeEdit.Text := Settings.Excludes;
   TestCheck.Checked := Settings.TestAfter;
   DeleteCheck.Checked := Settings.DeleteSources;
+  MailCheck.Checked := Settings.MailNames;
   FormatChange(nil);
+  ShowProfiles('');
   ShowFiles;
   ShowAdvanced;
+end;
+
+procedure TCompressWindow.ShowLevel(ALevel: Integer);
+begin
+  LevelCombo.ItemIndex := 2;
+  for var I := 0 to High(Levels) do
+    if Levels[I].Level = ALevel then
+      LevelCombo.ItemIndex := I;
+end;
+
+{ AChosen: '' for none }
+procedure TCompressWindow.ShowProfiles(const AChosen: string);
+begin
+  ProfileCombo.Items.Clear;
+  for var Profile in Settings.ProfileList do
+    ProfileCombo.Items.Add(Profile.Name);
+  ProfileCombo.ItemIndex := Settings.ProfileIndex(AChosen);
+  ProfileCombo.Enabled := ProfileCombo.Items.Count > 0;
+  DeleteProfileButton.Enabled := ProfileCombo.ItemIndex >= 0;
+end;
+
+procedure TCompressWindow.ProfileChange(Sender: TObject);
+begin
+  DeleteProfileButton.Enabled := ProfileCombo.ItemIndex >= 0;
+  if ProfileCombo.ItemIndex < 0 then
+    Exit;
+  var Profile := Settings.ProfileList[ProfileCombo.ItemIndex];
+  FormatCombo.ItemIndex := EnsureRange(Profile.Format, 0, Ord(High(TArchiveKind)));
+  ShowLevel(Profile.Level);
+  VolumeCombo.Text := if Profile.Volume = '' then Tr(Volumes[0].Caption) else Profile.Volume;
+  ExcludeEdit.Text := Profile.Excludes;
+  ShowRecoveryChoice(RecoveryCombo, Profile.Recovery);
+  MailCheck.Checked := Profile.MailNames;
+  TestCheck.Checked := Profile.TestAfter;
+  DeleteCheck.Checked := Profile.DeleteSources;
+  EachCheck.Checked := Profile.Each;
+  EachClick(nil);
+  FormatChange(nil);
+  ShowTotal;
+  { what it switched on is not to stay out of sight }
+  if not Settings.ShowAdvanced and (Profile.DeleteSources or Profile.Each or (VolumeSize > 0) or (Profile.Recovery > 0)) then
+    AdvancedClick(nil);
+end;
+
+procedure TCompressWindow.SaveProfileClick(Sender: TObject);
+begin
+  { a size that is none is told now, not when the profile is used }
+  VolumeOfText(VolumeCombo.Text);
+  var Name := if ProfileCombo.ItemIndex >= 0 then ProfileCombo.Text else '';
+  if not InputQuery(Tr('프로필 저장'), Tr('이름:'), Name) or (Name.Trim = '') then
+    Exit;
+  Name := Name.Trim;
+  var Profile := Default(TCompressProfile);
+  Profile.Name := Name;
+  Profile.Format := Ord(Kind);
+  Profile.Level := Levels[LevelCombo.ItemIndex].Level;
+  { '' for a whole one, which is said differently in each language }
+  Profile.Volume := if VolumeOfText(VolumeCombo.Text) = 0 then '' else VolumeCombo.Text;
+  Profile.Excludes := ExcludeEdit.Text;
+  Profile.Recovery := RecoveryChoice(RecoveryCombo);
+  Profile.MailNames := MailCheck.Checked;
+  Profile.TestAfter := TestCheck.Checked;
+  Profile.DeleteSources := DeleteCheck.Checked;
+  Profile.Each := EachCheck.Checked;
+  var List := Settings.ProfileList;
+  var Place := Settings.ProfileIndex(Name);
+  if Place < 0 then
+    List := List + [Profile]
+  else if MessageDlg(Tr('같은 이름의 프로필이 있습니다. 지금 설정으로 바꾸시겠습니까?') + #13#10 + Name, mtConfirmation, [mbYes, mbNo], 0, mbNo) = mrYes then
+    List[Place] := Profile
+  else
+    Exit;
+  Settings.ProfileList := List;
+  SaveSettings;
+  ShowProfiles(Name);
+end;
+
+procedure TCompressWindow.DeleteProfileClick(Sender: TObject);
+begin
+  var Place := ProfileCombo.ItemIndex;
+  if (Place < 0) or (MessageDlg(Tr('프로필을 삭제하시겠습니까?') + #13#10 + ProfileCombo.Text, mtConfirmation, [mbYes, mbNo], 0, mbNo) <> mrYes) then
+    Exit;
+  var List := Settings.ProfileList;
+  Delete(List, Place, 1);
+  Settings.ProfileList := List;
+  SaveSettings;
+  ShowProfiles('');
 end;
 
 procedure TCompressWindow.AdvancedClick(Sender: TObject);
@@ -231,12 +359,17 @@ begin
   AdvancedButton.IconName := if Shown then 'chevron-up' else 'chevron-down';
   VolumeLabel.Visible := Shown;
   VolumeCombo.Visible := Shown;
+  RecoveryLabel.Visible := Shown;
+  RecoveryCombo.Visible := Shown;
   ExcludeLabel.Visible := Shown;
   ExcludeEdit.Visible := Shown;
+  CommentLabel.Visible := Shown;
+  CommentMemo.Visible := Shown;
+  CommentButton.Visible := Shown;
   TestCheck.Visible := Shown;
   DeleteCheck.Visible := Shown;
   EachCheck.Visible := Shown;
-  ClientHeight := AdvancedButton.Top + AdvancedButton.Height + (if Shown then 118 else 12) + Footer.Height;
+  ClientHeight := AdvancedButton.Top + AdvancedButton.Height + (if Shown then 182 else 12) + Footer.Height;
 end;
 
 procedure TCompressWindow.WindowDropFiles(Sender: TObject; const AFiles: TArray<string>; X, Y: Single);
@@ -251,17 +384,13 @@ end;
 
 function TCompressWindow.VolumeSize: Int64;
 begin
-  Result := 0;
-  if not VolumeCombo.Enabled then
-    Exit;
-  for var Volume in Volumes do
-    if Volume.Caption = VolumeCombo.Text then
-      Exit(Volume.Size);
-  if VolumeCombo.Text.Trim = '' then
-    Exit;
-  Result := ParseSize(VolumeCombo.Text);
-  if Result < 0 then
-    raise EArchiveProblem.Create('분할 크기를 알 수 없습니다: ' + VolumeCombo.Text);
+  Result := if VolumeCombo.Enabled then VolumeOfText(VolumeCombo.Text) else 0;
+end;
+
+function TCompressWindow.Filter: TSourceFilter;
+begin
+  Result := ChosenFilter(ExcludeEdit.Text);
+  Result.MailNames := MailCheck.Enabled and MailCheck.Checked;
 end;
 
 procedure TCompressWindow.AddPaths(const APaths: TArray<string>);
@@ -284,6 +413,7 @@ end;
 procedure TCompressWindow.ShowFiles;
 begin
   List.BeginUpdate;
+  List.Items.BeginUpdate;
   try
     List.ClearItems;
     for var Given in FPaths do
@@ -296,6 +426,7 @@ begin
       Item.SubItems.Add(ExtractFileDir(ExcludeTrailingPathDelimiter(Path)));
     end;
   finally
+    List.Items.EndUpdate;
     List.EndUpdate;
   end;
   SuggestName;
@@ -308,25 +439,37 @@ procedure TCompressWindow.ShowTotal;
 begin
   { a folder may hold very many files: their sizes are added up behind the window }
   var Paths := FPaths;
-  TotalLabel.Caption := '압축할 파일 크기: ...';
+  TotalLabel.Caption := Tr('압축할 파일 크기: ...');
   var Total: Int64 := 0;
   var LeftOut := 0;
   var Filter := ChosenFilter(ExcludeEdit.Text);
+  Inc(FCounting);
+  var Counting := FCounting;
   RunInBackground(
     procedure(AToken: ICancellationToken)
     begin
-      Total := TotalSize(CollectSources(Paths, '', Filter, True, True, LeftOut));
+      var State := TJobState.Create;
+      try
+        State.Stopped := function: Boolean
+          begin
+            Result := AToken.IsCancelled or (Counting <> FCounting);
+          end;
+        Total := TotalSize(CollectSources(Paths, '', Filter, True, True, LeftOut, State));
+      finally
+        State.Free;
+      end;
     end,
     procedure
     begin
       { the list has changed meanwhile: another count is on its way }
-      if (Paths = FPaths) and (string.Join(';', Filter.Masks) = ExcludeEdit.Text) then
-        TotalLabel.Caption := '압축할 파일 크기: ' + SizeText(Total) +
-          (if LeftOut > 0 then Format(' (제외 %d개)', [LeftOut]) else '');
+      if (Counting = FCounting) and (Paths = FPaths) and (string.Join(';', Filter.Masks) = ExcludeEdit.Text) then
+        TotalLabel.Caption := Tr('압축할 파일 크기: ') + SizeText(Total) +
+          (if LeftOut > 0 then Format(Tr(' (제외 %s개)'), [NumberText(LeftOut)]) else '');
     end,
     procedure(AProblem: Exception)
     begin
-      TotalLabel.Caption := AProblem.Message;
+      if not (AProblem is EJobCancelled) then
+        TotalLabel.Caption := AProblem.Message;
     end);
 end;
 
@@ -357,7 +500,7 @@ end;
 
 procedure TCompressWindow.AddFolderClick(Sender: TObject);
 begin
-  if SCSelectDir('폴더 추가', '', var Folder) then
+  if SelectDir(Tr('폴더 추가'), '', var Folder) then
     AddPaths([Folder]);
 end;
 
@@ -375,7 +518,7 @@ begin
   var Dialog := TSaveDialog.Create(nil);
   try
     var Info := KindInfo(Kind);
-    Dialog.Filter := Format('%s (*%s)|*%s|모든 파일 (*.*)|*.*', [Info.Caption, Info.Extension, Info.Extension]);
+    Dialog.Filter := Format(Tr('%s (*%s)|*%s|모든 파일 (*.*)|*.*'), [Info.Caption, Info.Extension, Info.Extension]);
     Dialog.DefaultExt := Copy(Info.Extension, 2, MaxInt);
     Dialog.FileName := NameEdit.Text;
     { asked when the work starts }
@@ -392,7 +535,11 @@ begin
   var Info := KindInfo(Kind);
   PasswordButton.Enabled := Info.Password;
   LevelCombo.Enabled := Info.Level;
+  CommentMemo.Enabled := Info.Comment;
+  CommentButton.Enabled := Info.Comment;
   VolumeCombo.Enabled := Kind <> akExe;
+  { a program itself; and a .gz has the name outside }
+  MailCheck.Enabled := (Kind <> akExe) and not Info.Single;
   PasswordState.Caption := if Info.Password and (FPassword <> '') then 'AES-256' else '';
   if (NameEdit.Text = '') or (NameEdit.Text = FSuggestedName) then
     SuggestName
@@ -402,13 +549,20 @@ end;
 
 procedure TCompressWindow.PasswordClick(Sender: TObject);
 begin
-  if SetPassword(FPassword) then
+  if SetPassword(FPassword, Kind = ak7z) then
     FormatChange(nil);
 end;
 
 procedure TCompressWindow.ExcludeExit(Sender: TObject);
 begin
   ShowTotal;
+end;
+
+procedure TCompressWindow.CommentClick(Sender: TObject);
+begin
+  var Text := '';
+  if LoadComment(Text) then
+    CommentMemo.Text := Text;
 end;
 
 procedure TCompressWindow.EachClick(Sender: TObject);
@@ -420,7 +574,7 @@ end;
 procedure TCompressWindow.StartClick(Sender: TObject);
 begin
   if DeleteCheck.Checked and Settings.UseRecycleBin and not CanRecycle(FPaths) and
-    (MessageDlg('휴지통이 없는 위치입니다. 압축한 뒤 원본 파일을 완전히 삭제하시겠습니까?', mtWarning, [mbYes, mbNo], 0) <> mrYes) then
+    (MessageDlg(Tr('휴지통이 없는 위치입니다. 압축한 뒤 원본 파일을 완전히 삭제하시겠습니까?'), mtWarning, [mbYes, mbNo], 0, mbNo) <> mrYes) then
     Exit;
   if DeleteCheck.Checked and not Settings.DeleteSources and not ConfirmRisks([rkDeleteSources]) then
     Exit;
@@ -429,6 +583,7 @@ begin
   Settings.TestAfter := TestCheck.Checked;
   Settings.DeleteSources := DeleteCheck.Checked;
   Settings.Excludes := ExcludeEdit.Text;
+  Settings.MailNames := MailCheck.Checked;
   SaveSettings;
 
   var Groups: TArray<TArray<string>> := nil;
@@ -451,11 +606,15 @@ begin
     Options.VolumeSize := VolumeSize;
     Options.TestAfter := TestCheck.Checked;
     Options.DeleteSources := DeleteCheck.Checked;
+    Options.Recovery := RecoveryChoice(RecoveryCombo);
     if KindInfo(Kind).Password then
       Options.Password := FPassword;
+    if KindInfo(Kind).Comment then
+      { the text of a memo ends with a line break }
+      Options.Comment := CommentMemo.Text.TrimRight;
     if not ConfirmReplacing(Options) then
       Exit;
-    var Outcome := MakeArchive(Options, Group, ChosenFilter(ExcludeEdit.Text), Default(TJobOptions));
+    var Outcome := MakeArchive(Options, Group, Filter, Default(TJobOptions));
     if Outcome = joCancelled then
       Exit;
     var Made := if FileExists(FileName) then FileName else FileName + '.001';

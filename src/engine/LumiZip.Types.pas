@@ -14,6 +14,10 @@ uses
   System.Generics.Collections;
 {$ENDREGION}
 
+const
+  { what is written has this at the end of its name until it is whole }
+  TemporaryExtension = '.lumizip.tmp';
+
 type
   EArchiveProblem = class(Exception);
   { the password is missing or wrong }
@@ -52,6 +56,15 @@ type
   TConflictAction = (caAsk, caSkip, caOverwrite, caRename, caNewer);
   { when the disk refuses something that may go well the next time: a file in use, a full disk }
   TErrorAction = (eaRetry, eaSkip, eaStop);
+  { saReclaim: the archive's own space is given back meanwhile, and the archive is gone at the end }
+  TSpaceAction = (saPlain, saReclaim, saStop);
+  TSpaceQuestion = record
+    Need, Free: Int64;
+    { why saReclaim is no answer; '': it is }
+    Reason: string;
+    { called when the answer is saReclaim, in the thread of the windows: nothing may have the archive open }
+    Release: TProc;
+  end;
 
   TConflictQuestion = record
     ExistingPath: string;
@@ -68,6 +81,7 @@ type
   { the answers; AForAll: the same for every later question of the job }
   TConflictEvent = reference to function(const AQuestion: TConflictQuestion; out AForAll: Boolean): TConflictAction;
   { AForAll: later errors are skipped too }
+  TSpaceEvent = reference to function(const AQuestion: TSpaceQuestion): TSpaceAction;
   TErrorEvent = reference to function(const APath, AReason: string; out AForAll: Boolean): TErrorAction;
   { False: the user gave none, the job stops. ARetry: the last one was wrong }
   TPasswordEvent = reference to function(const AArchive: string; ARetry: Boolean; var APassword: string): Boolean;
@@ -79,6 +93,7 @@ type
     FResume: TEvent;
     FCancelled: Boolean;
     FPaused: Boolean;
+    FStopped: TFunc<Boolean>;
     FDone: Int64;
     FTotal: Int64;
     FItems: Integer;
@@ -87,12 +102,15 @@ type
     FTailDone: Int64;
     FStage: Integer;
     FTitle: string;
+    FSubject: string;
     FCurrent: string;
     FProblems: TStringList;
     FNotes: TStringList;
     FOnConflict: TConflictEvent;
     FOnError: TErrorEvent;
+    FOnSpace: TSpaceEvent;
     FOnPassword: TPasswordEvent;
+    FKnownPasswords: TArray<string>;
     function GetCurrent: string;
     procedure SetCurrent(const AValue: string);
     function GetTitle: string;
@@ -115,6 +133,8 @@ type
     procedure AddNote(const AText: string);
     { the window's side }
     procedure Cancel;
+    { asked at every Check, for a job that somebody else may end }
+    property Stopped: TFunc<Boolean> read FStopped write FStopped;
     function Problems: TArray<string>;
     { to be read when the job has ended }
     function Notes: TArray<string>;
@@ -135,9 +155,15 @@ type
     property Stage: Integer read FStage;
     property Title: string read GetTitle write SetTitle;
     property Current: string read GetCurrent write SetCurrent;
+    { of several archives the one that problems and notes are about: their texts begin with it }
+    property Subject: string read FSubject write FSubject;
     property OnConflict: TConflictEvent read FOnConflict write FOnConflict;
     property OnError: TErrorEvent read FOnError write FOnError;
+    { nil: nobody can be asked }
+    property OnSpace: TSpaceEvent read FOnSpace write FOnSpace;
     property OnPassword: TPasswordEvent read FOnPassword write FOnPassword;
+    { tried before OnPassword asks }
+    property KnownPasswords: TArray<string> read FKnownPasswords write FKnownPasswords;
   end;
 
   { where extracted data goes. Called from several threads at once, each item by one }
@@ -160,6 +186,7 @@ type
     FHasEncrypted: Boolean;
     function GetFormatName: string; virtual; abstract;
     function GetCanModify: Boolean; virtual;
+    function GetCanComment: Boolean; virtual;
     procedure SetCodePage(AValue: Integer); virtual;
   public
     constructor Create(const AFileName: string);
@@ -168,6 +195,8 @@ type
     procedure Extract(const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState); virtual; abstract;
     { does the password open this archive (True too when it cannot be told without extracting) }
     function PasswordFits(const APassword: string): Boolean; virtual;
+    { False: PasswordFits may take a wrong one here. The user is asked, no password is tried without a word }
+    function PasswordIsSure: Boolean; virtual;
     { a password that fits, asking AState until there is one; no question when nothing is encrypted }
     procedure NeedPassword(AState: TJobState; const AItems: TArchiveItems);
     function PackedTotal: Int64;
@@ -180,11 +209,17 @@ type
     { the code page of names that do not say theirs; 0: found out from the names }
     property CodePage: Integer read FCodePage write SetCodePage;
     property CanModify: Boolean read GetCanModify;
+    { the format has a place for a text about the archive, and it can be written }
+    property CanComment: Boolean read GetCanComment;
     property HasEncrypted: Boolean read FHasEncrypted;
   end;
 
 { '1.23MB' as Explorer rounds it }
 function SizeText(ABytes: Int64): string;
+{ '1.23MB (1,289,748바이트)' }
+function FullSizeText(ABytes: Int64): string;
+{ '1,234' }
+function NumberText(ANumber: Int64): string;
 { an absolute path Windows takes beyond 260 characters }
 function LongPath(const APath: string): string;
 { archive paths: '\' to '/', no './' in front, no '/' at the end }
@@ -196,9 +231,22 @@ implementation
 
 {$REGION 'uses'}
 uses
+  LumiZip.Lang,
   System.Math,
   Win32.Globalization;
 {$ENDREGION}
+
+function NumberText(ANumber: Int64): string;
+begin
+  Result := FormatFloat('#,##0', ANumber);
+end;
+
+function FullSizeText(ABytes: Int64): string;
+begin
+  Result := SizeText(ABytes);
+  if ABytes >= 1024 then
+    Result := Result + ' (' + NumberText(ABytes) + Tr('바이트)');
+end;
 
 function SizeText(ABytes: Int64): string;
 const
@@ -207,7 +255,7 @@ begin
   if ABytes < 0 then
     Exit('');
   if ABytes < 1024 then
-    Exit(IntToStr(ABytes) + 'B');
+    Exit(NumberText(ABytes) + 'B');
 
   var Value: Double := ABytes;
   var Step := 0;
@@ -217,7 +265,7 @@ begin
     Inc(Step);
   end;
   var Digits := if Value >= 100 then 0 else if Value >= 10 then 1 else 2;
-  Result := FormatFloat(if Digits = 0 then '0' else if Digits = 1 then '0.0' else '0.00', Value) + Units[Step];
+  Result := FormatFloat(if Digits = 0 then '#,##0' else if Digits = 1 then '0.0' else '0.00', Value) + Units[Step];
 end;
 
 function LongPath(const APath: string): string;
@@ -314,10 +362,12 @@ end;
 
 procedure TJobState.Check;
 begin
+  if Assigned(FStopped) and FStopped() then
+    Cancel;
   if FPaused and not FCancelled then
     FResume.WaitFor(INFINITE);
   if FCancelled then
-    raise EJobCancelled.Create('사용자가 작업을 중지했습니다.');
+    raise EJobCancelled.Create(Tr('사용자가 작업을 중지했습니다.'));
 end;
 
 procedure TJobState.Advance(ABytes: Int64);
@@ -352,7 +402,7 @@ procedure TJobState.AddProblem(const AText: string);
 begin
   FLock.Enter;
   try
-    FProblems.Add(AText);
+    FProblems.Add((if FSubject = '' then '' else FSubject + ': ') + AText);
   finally
     FLock.Leave;
   end;
@@ -362,7 +412,7 @@ procedure TJobState.AddNote(const AText: string);
 begin
   FLock.Enter;
   try
-    FNotes.Add(AText);
+    FNotes.Add((if FSubject = '' then '' else FSubject + ': ') + AText);
   finally
     FLock.Leave;
   end;
@@ -490,6 +540,11 @@ begin
   inherited;
 end;
 
+function TArchive.GetCanComment: Boolean;
+begin
+  Result := False;
+end;
+
 function TArchive.GetCanModify: Boolean;
 begin
   Result := False;
@@ -501,6 +556,11 @@ begin
 end;
 
 function TArchive.PasswordFits(const APassword: string): Boolean;
+begin
+  Result := True;
+end;
+
+function TArchive.PasswordIsSure: Boolean;
 begin
   Result := True;
 end;
@@ -520,14 +580,28 @@ begin
 
   var Given := FPassword;
   var Retry := Given <> '';
-  while (Given = '') or not PasswordFits(Given) do
+  if Retry and PasswordFits(Given) then
+    Exit;
+  if (AState.KnownPasswords <> nil) and PasswordIsSure then
   begin
-    if not Assigned(AState.OnPassword) then
-      raise EPasswordProblem.Create(if Retry then '암호가 틀렸습니다.' else '암호가 필요합니다.');
-    if not AState.OnPassword(FFileName, Retry, Given) then
-      raise EJobCancelled.Create('암호를 입력하지 않아 작업을 중지했습니다.');
-    Retry := True;
+    AState.Current := Tr('저장한 암호를 확인하고 있습니다.');
+    for var Known in AState.KnownPasswords do
+    begin
+      AState.Check;
+      if PasswordFits(Known) then
+      begin
+        FPassword := Known;
+        Exit;
+      end;
+    end;
   end;
+  repeat
+    if not Assigned(AState.OnPassword) then
+      raise EPasswordProblem.Create(if Retry then Tr('암호가 틀렸습니다.') else Tr('암호가 필요합니다.'));
+    if not AState.OnPassword(FFileName, Retry, Given) then
+      raise EJobCancelled.Create(Tr('암호를 입력하지 않아 작업을 중지했습니다.'));
+    Retry := True;
+  until (Given <> '') and PasswordFits(Given);
   FPassword := Given;
 end;
 
