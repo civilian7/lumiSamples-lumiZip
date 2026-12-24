@@ -1,0 +1,116 @@
+format 1
+
+form DuplicatesWindow: TDuplicatesWindow {
+  Caption = "중복 파일 찾기"
+  Width = 860
+  Height = 560
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+  OnShow = WindowShow
+  OnDropFiles = WindowDropFiles
+
+  FolderLabel: TLabel {
+    Bounds = (16, 26, 84, 20)
+    Caption = "찾을 폴더(&F):"
+    FocusControl = FolderEdit
+  }
+  FolderEdit: TEdit {
+    Bounds = (104, 22, 608, 24)
+    TabOrder = 0
+    OnChange = FolderChange
+  }
+  AddFolderButton: TButton {
+    Bounds = (724, 20, 116, 28)
+    Caption = "폴더 추가(&A)..."
+    TabOrder = 1
+    OnClick = AddFolderClick
+  }
+  SizeLabel: TLabel {
+    Bounds = (16, 62, 84, 20)
+    Caption = "파일 크기(&Z):"
+    FocusControl = SizeCombo
+  }
+  SizeCombo: TComboBox {
+    Bounds = (104, 58, 160, 24)
+    ReadOnly = true
+    TabOrder = 2
+  }
+  FindButton: TButton {
+    Bounds = (724, 56, 116, 28)
+    Caption = "찾기(&S)"
+    Default = true
+    Variant = bvPrimary
+    TabOrder = 3
+    OnClick = FindClick
+  }
+  List: TListView {
+    Bounds = (20, 98, 820, 360)
+    Columns = [
+      {
+        Caption = "이름"
+        Width = 240
+      }
+      {
+        Caption = "파일 크기"
+        Width = 90
+        Alignment = taRightJustify
+      }
+      {
+        Caption = "수정한 날짜"
+        Width = 130
+      }
+      {
+        Caption = "경로"
+        Width = 340
+      }
+      {
+        Caption = "묶음"
+        Width = 0
+      }
+    ]
+    TabOrder = 4
+    OnSelect = ListSelect
+    OnMouseUp = ListMouseUp
+    OnKeyUp = ListKeyUp
+    OnItemDblClick = ListDblClick
+  }
+  RuleLabel: TLabel {
+    Bounds = (16, 476, 84, 20)
+    Caption = "남길 파일(&K):"
+    FocusControl = RuleCombo
+  }
+  RuleCombo: TComboBox {
+    Bounds = (104, 472, 220, 24)
+    ReadOnly = true
+    TabOrder = 5
+    OnChange = RuleChange
+  }
+  SummaryLabel: TLabel {
+    Bounds = (340, 476, 500, 20)
+  }
+  Footer: TPanel {
+    Bounds = (0, 0, 860, 52)
+    Align = alBottom
+    ShowButton: TButton {
+      Bounds = (16, 10, 140, 30)
+      Caption = "폴더에서 보기(&O)"
+      TabOrder = 6
+      OnClick = ShowClick
+    }
+    DeleteButton: TButton {
+      Bounds = (580, 10, 136, 30)
+      Anchors = [akTop, akRight]
+      Caption = "선택한 파일 삭제"
+      TabOrder = 7
+      OnClick = DeleteClick
+    }
+    CloseButton: TButton {
+      Bounds = (724, 10, 116, 30)
+      Anchors = [akTop, akRight]
+      Caption = "닫기"
+      Cancel = true
+      ModalResult = 2
+      TabOrder = 8
+    }
+  }
+}
