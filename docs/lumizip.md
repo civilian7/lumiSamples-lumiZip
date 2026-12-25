@@ -280,9 +280,34 @@ LumiZip cd [파일 ...]                        압축 창을 연다
 | `-min:크기` | `dup`에서 이보다 작은 파일을 뺀다(`-min:1m`) |
 | `-sync` | `s`와 `u`에서 디스크에 없는 파일을 ZIP에서도 뺀다 |
 | `-cmt:설명` `-cmtfile:파일` `-date` `-cp:코드페이지` | |
-| `-y` | 묻지 않는다. 문제가 있으면 종료 코드로만 알린다 |
+| `-y` | 묻지 않는다. 문제가 있으면 종료 코드로 알리고, 이유를 표준 오류에 한 줄씩 적는다 |
+| `-json` | 결과를 JSON 객체 하나로 표준 출력에 적는다. 글로 된 목록과 표준 오류의 이유는 내지 않는다. 묻는 창까지 막으려면 `-y`와 함께 쓴다 |
 
 종료 코드는 성공 0, 문제 1, 취소 2다.
+
+### 프로그램이 읽는 결과(`-json`)
+
+스크립트나 AI 에이전트가 결과를 읽도록 만든 것이다(`LumiZip.Commands`의 `AddJson`). 모든 명령에 쓸 수 있고, 출력은 UTF-8이다.
+
+```
+> LumiZip l 백업.zip -y -json
+{"command":"l","exitCode":0,"problems":[],"archive":"D:\\백업.zip","format":"ZIP","encrypted":false,
+ "canModify":true,"comment":"","items":[{"path":"문서/보고서.txt","kind":"file","size":3000,"packedSize":41,
+ "modified":"2026-12-25T23:16:51","encrypted":false,"method":"Deflate","crc":"E1ADF3A1"}]}
+```
+
+| 이름 | 뜻 |
+|---|---|
+| `command` `exitCode` | 실행한 명령과 종료 코드 |
+| `problems` | 잘못된 것을 적은 글의 배열. 창에 나오던 글과 같고 화면 언어를 따른다. `df`와 `scan`은 다른 파일이나 찾은 것이 있으면 `problems`가 비어도 종료 코드가 1이다 |
+| `l` | `archive`, `format`, `encrypted`, `canModify`, `comment`, `items`. 항목의 `kind`는 `file`, `folder`, `link`. `modified`는 PC의 시각이다. 모르는 값은 `null`이다 |
+| `x` | `folder`: 푼 곳 |
+| `c` | `archive`: 만든 파일. `-date`나 확장자를 붙인 뒤의 이름이다 |
+| `df` | `same`: 같은 파일 수. `differences`: `path`와 `difference`(`different`, `onlyInArchive`, `onlyInFolder`, `notCompared`) |
+| `scan` | `findings`: `line`, `what`, `path` |
+| `dup` | `groups`: 내용이 같은 파일끼리 묶은 배열. 파일마다 `size`, `path` |
+
+그 밖의 명령은 앞의 세 이름만 낸다. `LumiZip.exe`는 창 프로그램이라 `cmd`는 끝나기를 기다리지 않는다. 결과를 받으려면 출력을 파이프나 파일로 돌리거나 `start /wait`로 부른다. PowerShell과 `subprocess`는 그대로 기다린다.
 
 ## 시험
 

@@ -78,6 +78,8 @@ var
   { a job that Explorer's menu or a script started: its window does not take the keyboard from what the user does.
     Questions do, they want an answer }
   ProgressInBackground: Boolean = False;
+  { told the problems of every job that had some: a script has no window to read them in }
+  OnJobProblems: TProc<TArray<string>> = nil;
 
 { runs AWork and waits for it. A short job shows no window; a job with problems leaves it open to show them }
 function RunJob(const ATitle: string; const AWork: TProc<TJobState>): TJobOutcome; overload;
@@ -210,6 +212,8 @@ begin
     Worker.WaitFor;
 
     AProblems := State.Problems;
+    if (AProblems <> nil) and Assigned(OnJobProblems) then
+      OnJobProblems(AProblems);
     Result := if WasCancelled then joCancelled else if AProblems <> nil then joProblems else joDone;
   finally
     WindowMade.SetEvent;

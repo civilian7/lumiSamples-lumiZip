@@ -700,6 +700,52 @@ def folder_compared(d):
 
 
 @test
+def answers_for_a_program(d):
+    """-json: one object on the standard output; -y without it: what went wrong, on the standard error"""
+    s = source(d)
+
+    def answer(*args, ok=0):
+        got = json.loads(run(*args, '-json', ok=ok))
+        assert got['command'] == args[0] and got['exitCode'] == (ok or 0), got
+        return got
+
+    made = answer('c', d / 'a', s, '-ex:*.tmp')
+    assert Path(made['archive']) == d / 'a.zip' and made['problems'] == []
+    listed = answer('l', d / 'a.zip')
+    assert listed['format'] == 'ZIP' and listed['encrypted'] is False and listed['canModify'] is True
+    items = {i['path']: i for i in listed['items']}
+    assert sorted(items) == ['자료', '자료/하나.txt', '자료/하위', '자료/하위/둘.txt'], sorted(items)
+    one = items['자료/하나.txt']
+    assert (one['kind'], one['size'], one['crc']) == ('file', 3000, f'{zlib.crc32(b"one" * 1000):08X}'), one
+    assert one['packedSize'] < 3000 and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d', one['modified']), one
+    assert items['자료/하위']['kind'] == 'folder'
+    assert answer('t', d / 'a.zip')['problems'] == []
+    assert Path(answer('x', d / 'a.zip', f'-o:{d / "out"}')['folder']) == d / 'out'
+    # what a line of text would break
+    (s / 'skip.tmp').unlink()
+    (s / "따옴 '표'.txt").write_bytes(b'1')
+    (s / '하나.txt').write_bytes(b'ONE' * 1000)
+    compared = answer('df', d / 'a.zip', s, ok=1)
+    assert compared['problems'] == [] and compared['same'] == 1, compared
+    assert sorted((x['difference'], x['path']) for x in compared['differences']) == [
+        ('different', '하나.txt'), ('onlyInFolder', "따옴 '표'.txt")], compared
+    assert answer('scan', s)['findings'] == []
+    shutil.copy(s / '하위' / '둘.txt', s / '셋.txt')
+    groups = answer('dup', s)['groups']
+    assert [sorted(Path(x['path']).name for x in g) for g in groups] == [['둘.txt', '셋.txt']], groups
+    # the reason, where a window would have said it
+    assert answer('t', d / 'none.zip', ok=1)['problems'], 'no reason'
+    assert answer('rn', d / 'a.zip', 'x', ok=1)['problems'], 'no reason'
+    run('c', d / 'locked.zip', s, '-p:pw')
+    assert answer('t', d / 'locked.zip', '-p:no', ok=1)['problems'], 'no reason'
+    for args in (['l', d / 'none.zip'], ['t', d / 'locked.zip', '-p:no'], ['x', d / 'none.zip']):
+        r = subprocess.run([str(EXE), *map(str, args), '-y'], capture_output=True, timeout=40)
+        assert r.returncode == 1 and r.stdout == b'' and r.stderr.decode('utf-8').strip(), (args, r)
+    r = subprocess.run([str(EXE), 't', str(d / 'a.zip'), '-y'], capture_output=True, timeout=40)
+    assert r.returncode == 0 and r.stderr == b'', r
+
+
+@test
 def language_texts(d):
     """every text of the program is in the English table, with the same places for values; no key twice in a menu"""
     import texts

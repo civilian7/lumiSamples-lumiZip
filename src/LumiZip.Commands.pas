@@ -1,7 +1,7 @@
 unit LumiZip.Commands;
 
 { The command line. Without a command the first file is opened in the main window.
-  x bx t bt c cd cv bc a u s d rn l h rc rp dup scan; the switches are those of Bandizip's command line. h shows checksums,
+  x bx t bt c cd cv bc a u s d rn l h rc rp dup scan; the switches are those of Bandizip's command line, and -json. h shows checksums,
   rc makes recovery files, rp repairs, dup lists files with the same contents, scan those with keys or passwords in them. }
 
 interface
@@ -183,6 +183,91 @@ begin
     ExitCode := if AOutcome = joCancelled then 2 else 1;
 end;
 
+var
+  { -json: the answer to the command is one JSON object on the standard output, for a program that reads it }
+  AsJson: Boolean = False;
+  { what the command adds to that object: ',"name":value' each }
+  JsonMembers: string = '';
+  { what went wrong in the jobs of this command line }
+  Reported: TArray<string> = nil;
+
+{ to the console the program was started from, or to where its output was sent }
+procedure WriteText(const AText: string; AHandle: DWORD = STD_OUTPUT_HANDLE);
+begin
+  var Output := GetStdHandle(AHandle);
+  if (Output = 0) or (GetFileType(Output) = FILE_TYPE_UNKNOWN) then
+  begin
+    AttachConsole(ATTACH_PARENT_PROCESS);
+    Output := GetStdHandle(AHandle);
+  end;
+  var Written: DWORD;
+  var Mode: DWORD;
+  if GetConsoleMode(Output, Mode) then
+    WriteConsole(Output, PChar(AText), Length(AText), Written, nil)
+  else
+  begin
+    var Bytes := TEncoding.UTF8.GetBytes(AText);
+    if Bytes <> nil then
+      WriteFile(Output, Bytes[0], Length(Bytes), Written, nil);
+  end;
+end;
+
+function JsonText(const AText: string): string;
+begin
+  var Builder := TStringBuilder.Create;
+  try
+    Builder.Append('"');
+    for var Letter in AText do
+      if Letter = '"' then
+        Builder.Append('\"')
+      else if Letter = '\' then
+        Builder.Append('\\')
+      else if Letter < ' ' then
+        Builder.Append('\u' + IntToHex(Ord(Letter), 4))
+      else
+        Builder.Append(Letter);
+    Builder.Append('"');
+    Result := Builder.ToString;
+  finally
+    Builder.Free;
+  end;
+end;
+
+function JsonBool(AValue: Boolean): string;
+begin
+  Result := if AValue then 'true' else 'false';
+end;
+
+{ -1: not known }
+function JsonSize(AValue: Int64): string;
+begin
+  Result := if AValue < 0 then 'null' else IntToStr(AValue);
+end;
+
+{ of values that are JSON already }
+function JsonList(const AValues: TArray<string>): string;
+begin
+  Result := '[' + string.Join(',', AValues) + ']';
+end;
+
+procedure AddJson(const AName, AValue: string);
+begin
+  if AsJson then
+    JsonMembers := JsonMembers + ',' + JsonText(AName) + ':' + AValue;
+end;
+
+function JsonItem(AItem: TArchiveItem): string;
+const
+  Kinds: array[TItemKind] of string = ('file', 'folder', 'link');
+begin
+  Result := '{"path":' + JsonText(AItem.Path) + ',"kind":"' + Kinds[AItem.Kind] + '","size":' + JsonSize(AItem.Size) +
+    ',"packedSize":' + JsonSize(AItem.PackedSize) +
+    ',"modified":' + (if AItem.Modified > 0 then JsonText(FormatDateTime('yyyy-mm-dd', AItem.Modified) + 'T' +
+      FormatDateTime('hh:nn:ss', AItem.Modified)) else 'null') +
+    ',"encrypted":' + JsonBool(AItem.Encrypted) + ',"method":' + JsonText(AItem.Method) +
+    ',"crc":' + (if AItem.HasCrc then JsonText(IntToHex(AItem.Crc, 8)) else 'null') + '}';
+end;
+
 function KindOfName(const AName: string): TArchiveKind;
 begin
   if SameText(AName, 'zstdzip') then
@@ -236,6 +321,8 @@ begin
   var Outcome := if Length(Names) > 1 then ExtractArchives(Names, Request, JobOf(ALine), Folder)
     else ExtractArchive(Request, JobOf(ALine), Folder);
   SetOutcome(Outcome);
+  if Folder <> '' then
+    AddJson('folder', JsonText(Folder));
   if (Outcome = joDone) and (Folder <> '') and ALine.IsFromExplorer and not ALine.Has('y') and Settings.ExtractOpenFolder then
     OpenWithShell(Folder);
 end;
@@ -281,6 +368,7 @@ begin
   var Root := NormalizeItemPath(ALine.Value('root'));
   var KeepRoot := not SameText(ALine.Value('storeroot'), 'no');
   var Recurse := not ALine.Has('r-');
+  AddJson('archive', JsonText(Options.FileName));
   Result := RunJob(Tr('%s 압축', [ExtractFileName(Options.FileName)]),
     procedure(AState: TJobState)
     begin
@@ -360,32 +448,13 @@ begin
     AEdit, JobOf(ALine)));
 end;
 
-{ to the console the program was started from, or to where its output was sent }
-procedure WriteText(const AText: string);
-begin
-  var Output := GetStdHandle(STD_OUTPUT_HANDLE);
-  if (Output = 0) or (GetFileType(Output) = FILE_TYPE_UNKNOWN) then
-  begin
-    AttachConsole(ATTACH_PARENT_PROCESS);
-    Output := GetStdHandle(STD_OUTPUT_HANDLE);
-  end;
-  var Written: DWORD;
-  var Mode: DWORD;
-  if GetConsoleMode(Output, Mode) then
-    WriteConsole(Output, PChar(AText), Length(AText), Written, nil)
-  else
-  begin
-    var Bytes := TEncoding.UTF8.GetBytes(AText);
-    if Bytes <> nil then
-      WriteFile(Output, Bytes[0], Length(Bytes), Written, nil);
-  end;
-end;
-
 procedure RunList(const ALine: TCommandLine; const AArchive: string);
 begin
   var Text := '';
   var Name := AArchive;
   var Page := StrToIntDef(ALine.Value('cp'), 0);
+  var Items: TArray<string> := nil;
+  var About := '';
   var Outcome := RunJob(ExtractFileName(Name),
     procedure(AState: TJobState)
     begin
@@ -397,13 +466,28 @@ begin
             if Item.Modified > 0 then FormatDateTime('yyyy-mm-dd hh:nn:ss', Item.Modified) else '',
             if Item.Kind = ikFolder then '<DIR>' else IntToStr(Item.Size), Item.Path]));
         Text := Builder.ToString;
+        if AsJson then
+        begin
+          SetLength(Items, Archive.Items.Count);
+          for var I := 0 to Archive.Items.Count - 1 do
+            Items[I] := JsonItem(Archive.Items[I]);
+          About := JsonText(Archive.FormatName) + ',"encrypted":' + JsonBool(Archive.HasEncrypted) + ',"canModify":' +
+            JsonBool(Archive.CanModify) + ',"comment":' + JsonText(Archive.Comment);
+        end;
       finally
         Builder.Free;
         Archive.Free;
       end;
     end, JobOf(ALine), var Problems);
   SetOutcome(Outcome);
-  WriteText(Text);
+  if not AsJson then
+    WriteText(Text)
+  else if About <> '' then
+  begin
+    AddJson('archive', JsonText(ExpandFileName(Name)));
+    AddJson('format', About);
+    AddJson('items', JsonList(Items));
+  end;
 end;
 
 { each group, and an empty line after it }
@@ -412,6 +496,7 @@ begin
   var Folders := AFolders;
   var Smallest := VolumeBytes(ALine.Value('min'));
   var Text := '';
+  var Groups: TArray<string> := nil;
   SetOutcome(RunJob(Tr('중복 파일 찾기'),
     procedure(AState: TJobState)
     begin
@@ -419,16 +504,23 @@ begin
       try
         for var Group in FindDuplicates(Folders, Smallest, AState) do
         begin
+          var Entries: TArray<string> := nil;
           for var Entry in Group do
+          begin
             Builder.AppendLine(Format('%14s %s', [IntToStr(Entry.Size), Entry.Path]));
+            Entries := Entries + ['{"size":' + IntToStr(Entry.Size) + ',"path":' + JsonText(Entry.Path) + '}'];
+          end;
           Builder.AppendLine;
+          Groups := Groups + [JsonList(Entries)];
         end;
         Text := Builder.ToString;
       finally
         Builder.Free;
       end;
     end, JobOf(ALine), var Problems));
-  WriteText(Text);
+  if not AsJson then
+    WriteText(Text);
+  AddJson('groups', JsonList(Groups));
 end;
 
 { what would go into an archive of APaths, with the switches of c. In each line the line in the file (0: its name says
@@ -446,9 +538,16 @@ begin
     end, JobOf(ALine), var Problems));
   var Text := TStringBuilder.Create;
   try
+    var Found: TArray<string> := nil;
     for var Finding in Findings do
+    begin
       Text.AppendLine(Format('%d'#9'%s'#9'%s', [Finding.Line, Tr(Finding.What), Finding.Path]));
-    WriteText(Text.ToString);
+      Found := Found + ['{"line":' + IntToStr(Finding.Line) + ',"what":' + JsonText(Tr(Finding.What)) + ',"path":' +
+        JsonText(Finding.Path) + '}'];
+    end;
+    if not AsJson then
+      WriteText(Text.ToString);
+    AddJson('findings', JsonList(Found));
   finally
     Text.Free;
   end;
@@ -460,6 +559,7 @@ end;
 procedure RunCompare(const ALine: TCommandLine; const APaths: TArray<string>);
 const
   Marks: array[TDifference] of string = ('*', '-', '+', '?', '=');
+  Names: array[TDifference] of string = ('different', 'onlyInArchive', 'onlyInFolder', 'notCompared', 'same');
 begin
   if Length(APaths) <> 2 then
     raise EArchiveProblem.Create(Tr('df <압축 파일> <폴더>'));
@@ -480,10 +580,17 @@ begin
     end, JobOf(ALine), var Problems));
   var Text := TStringBuilder.Create;
   try
+    var Different: TArray<string> := nil;
     for var Entry in Files do
       if Entry.Difference <> dfSame then
+      begin
         Text.AppendLine(Marks[Entry.Difference] + ' ' + Entry.Path);
-    WriteText(Text.ToString);
+        Different := Different + ['{"path":' + JsonText(Entry.Path) + ',"difference":"' + Names[Entry.Difference] + '"}'];
+      end;
+    if not AsJson then
+      WriteText(Text.ToString);
+    AddJson('same', IntToStr(CountOf(Files, dfSame)));
+    AddJson('differences', JsonList(Different));
   finally
     Text.Free;
   end;
@@ -699,6 +806,15 @@ begin
       Exit;
     end;
     ProgressInBackground := Line.IsFromExplorer or Line.Has('y');
+    AsJson := Line.Has('json');
+    { nobody reads a window: what went wrong goes to the standard error, or into the answer }
+    if AsJson or Line.Has('y') then
+      OnJobProblems := procedure(AProblems: TArray<string>)
+        begin
+          Reported := Reported + AProblems;
+          if not AsJson then
+            WriteText(string.Join(#13#10, AProblems) + #13#10, STD_ERROR_HANDLE);
+        end;
     try
       Execute(Line);
     except
@@ -713,7 +829,16 @@ begin
           end, JobOf(Line), var Problems);
       end;
     end;
+    if AsJson then
+    begin
+      var Problems: TArray<string> := nil;
+      for var Text in Reported do
+        Problems := Problems + [JsonText(Text)];
+      WriteText('{"command":' + JsonText(Line.Command) + ',"exitCode":' + IntToStr(ExitCode) + ',"problems":' +
+        JsonList(Problems) + JsonMembers + '}' + #13#10);
+    end;
   finally
+    OnJobProblems := nil;
     Line.Switches.Free;
   end;
 end;
