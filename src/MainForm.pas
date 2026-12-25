@@ -58,6 +58,7 @@ type
   published
     TitleBar: TTitleBar;
     LanguageButton: TButton;
+    SchemeButton: TButton;
     StyleButton: TButton;
     CommandBar: TToolBar;
     SearchEdit: TEdit;
@@ -215,6 +216,7 @@ type
     procedure SearchTick(Sender: TObject);
     procedure CrumbClick(ASender: TObject; AIndex: Integer; AItem: TBreadcrumbItem);
     procedure LanguageClick(Sender: TObject);
+    procedure SchemeClick(Sender: TObject);
     procedure StyleClick(Sender: TObject);
     procedure PictureClick(Sender: TObject);
     procedure LogoClick(Sender: TObject);
@@ -253,6 +255,7 @@ type
     { LanguageOf of what is shown }
     FLanguage: string;
     FLanguageMenu: TPopupMenu;
+    FSchemeMenu: TPopupMenu;
     FProgram: TProgramChip;
     FTitlePath: TTitlePath;
     { lines of ShowDetails }
@@ -287,6 +290,8 @@ type
     FCopied: TArray<string>;
     FAskingBack: Boolean;
     function LanguageChoice(const ACode: string): TMenuClickEvent;
+    function SchemeChoice(AScheme: Integer): TMenuClickEvent;
+    procedure ShowSchemeButton;
     procedure ApplyLanguage;
     procedure ApplySettings;
     procedure ApplyColumns;
@@ -559,6 +564,7 @@ procedure TMainWindow.ApplySettings;
 begin
   ApplyLanguage;
   Application.ColorScheme := TColorScheme(EnsureRange(Settings.ColorScheme, 0, 2));
+  ShowSchemeButton;
   FormStyle := if Settings.AlwaysOnTop then fsStayOnTop else fsNormal;
   ShowStartPicture;
   ApplyColumns;
@@ -923,6 +929,39 @@ begin
   FLanguageMenu.AddItem('English', LanguageChoice('en')).Checked := Settings.Language = 'en';
   var Place := LanguageButton.ClientToScreen(Point(0, Round(LanguageButton.Height)));
   FLanguageMenu.Popup(Place.X, Place.Y);
+end;
+
+function TMainWindow.SchemeChoice(AScheme: Integer): TMenuClickEvent;
+begin
+  var Scheme := AScheme;
+  Result := procedure(Sender: TObject)
+    begin
+      Settings.ColorScheme := Scheme;
+      SaveSettings;
+      Application.ColorScheme := TColorScheme(Scheme);
+      ShowSchemeButton;
+    end;
+end;
+
+{ the same three as in the options, one click away }
+procedure TMainWindow.SchemeClick(Sender: TObject);
+begin
+  if FSchemeMenu = nil then
+    FSchemeMenu := TPopupMenu.Create(Self);
+  FSchemeMenu.Items.Clear;
+  var Current := EnsureRange(Settings.ColorScheme, 0, 2);
+  FSchemeMenu.AddItem(Tr('Windows 설정에 따름'), SchemeChoice(0)).Checked := Current = 0;
+  FSchemeMenu.AddItem('-');
+  FSchemeMenu.AddItem(Tr('밝게'), SchemeChoice(1)).Checked := Current = 1;
+  FSchemeMenu.AddItem(Tr('어둡게'), SchemeChoice(2)).Checked := Current = 2;
+  var Place := SchemeButton.ClientToScreen(Point(0, Round(SchemeButton.Height)));
+  FSchemeMenu.Popup(Place.X, Place.Y);
+end;
+
+{ the button shows what the window looks like now: the moon in the dark, the sun in the light }
+procedure TMainWindow.ShowSchemeButton;
+begin
+  SchemeButton.IconName := if IsDarkTheme then 'moon' else 'sun';
 end;
 
 procedure TMainWindow.StyleClick(Sender: TObject);
@@ -2290,7 +2329,9 @@ begin
   FTitleTools := TTitleTools.Create(Self);
   FTitleTools.Parent := TitleBar;
   LanguageButton.Parent := FTitleTools;
+  SchemeButton.Parent := FTitleTools;
   StyleButton.Parent := FTitleTools;
+  ShowSchemeButton;
   FStudio := TStudioLink.Create(Self);
   FStudio.Parent := FTitleTools;
   FTitlePath := TTitlePath.Create(Self);
@@ -2332,7 +2373,7 @@ procedure TMainWindow.WMNCHitTest(var Message: TWMNCHitTest);
 begin
   inherited;
   if (Message.Result = HTCAPTION) and (IsOver(FProgram) or IsOver(FStudio) or IsOver(LanguageButton) or
-    IsOver(StyleButton)) then
+    IsOver(SchemeButton) or IsOver(StyleButton)) then
     Message.Result := HTCLIENT;
 end;
 
@@ -2359,6 +2400,7 @@ begin
   Next := Gap;
   Place(FStudio, Gap);
   Place(LanguageButton, 2);
+  Place(SchemeButton, 2);
   Place(StyleButton, 2);
   var Room := Next + Gap;
   FTitleTools.SetBounds(TitleBar.Button(cbMinimize).Left - Room, 0, Room, TitleBar.Height);

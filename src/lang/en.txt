@@ -288,6 +288,7 @@ rn <압축 파일> <이전 이름> <새 이름>	rn <archive> <old name> <new nam
 새로 압축(&N)...	&New Archive...
 새로 압축하기(&N)	&New Archive
 색상	Colors
+색상 모드	Color mode
 색상 모드:	Color mode:
 서유럽어 (1252)	Western European (1252)
 선택 항목 풀기	Extract Selected

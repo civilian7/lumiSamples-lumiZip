@@ -24,8 +24,18 @@ form MainWindow: TMainWindow {
       Variant = bvGhost
       OnClick = LanguageClick
     }
-    StyleButton: TButton {
+    SchemeButton: TButton {
       Bounds = (900, 2, 34, 28)
+      TabStop = false
+      Hint = "색상 모드"
+      IconName = "moon"
+      Display = bdIcon
+      Style = "padding: 0px; border: none"
+      Variant = bvGhost
+      OnClick = SchemeClick
+    }
+    StyleButton: TButton {
+      Bounds = (938, 2, 34, 28)
       TabStop = false
       Hint = "첫 화면"
       IconName = "layout"
