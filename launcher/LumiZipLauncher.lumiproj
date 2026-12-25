@@ -1,6 +1,6 @@
 {
   "paths": [
-    "../../../lumi/tools/launcher/src"
+    "../../lumi/tools/launcher/src"
   ],
   "main": "LumiZipLauncher.fpr",
   "title": "lumiZip",

@@ -42,8 +42,8 @@ form AboutWindow: TAboutWindow {
   SourceLink: TLinkLabel {
     Bounds = (110, 128, 250, 24)
     AutoSize = false
-    Caption = "github.com/civilian7/lumiStudio-samples"
-    URL = "https://github.com/civilian7/lumiStudio-samples"
+    Caption = "github.com/civilian7/lumiSamples-lumiZip"
+    URL = "https://github.com/civilian7/lumiSamples-lumiZip"
     TabOrder = 2
   }
   LicenseCaption: TLabel {

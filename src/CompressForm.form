@@ -95,6 +95,11 @@ form CompressWindow: TCompressWindow {
     Variant = bvGhost
     OnClick = AdvancedClick
   }
+  SecretsCheck: TCheckBox {
+    Bounds = (314, 366, 386, 24)
+    Caption = "압축 전에 민감 정보 검사(&K)"
+    TabOrder = 12
+  }
   VolumeLabel: TLabel {
     Bounds = (16, 408, 100, 20)
     Caption = "분할 압축(&V):"
@@ -138,7 +143,7 @@ form CompressWindow: TCompressWindow {
     Bounds = (120, 440, 452, 24)
     Placeholder = "*.tmp;.git"
     OnExit = ExcludeExit
-    TabOrder = 12
+    TabOrder = 13
   }
   CommentLabel: TLabel {
     Bounds = (16, 478, 100, 20)
@@ -149,28 +154,28 @@ form CompressWindow: TCompressWindow {
     Bounds = (120, 474, 452, 56)
     Placeholder = "압축 파일에 남길 메모 (ZIP, EXE)"
     ScrollBars = ssVertical
-    TabOrder = 13
+    TabOrder = 14
   }
   CommentButton: TButton {
     Bounds = (584, 474, 116, 28)
     Caption = "불러오기..."
-    TabOrder = 14
+    TabOrder = 15
     OnClick = CommentClick
   }
   TestCheck: TCheckBox {
     Bounds = (20, 538, 150, 24)
     Caption = "압축 후 테스트(&T)"
-    TabOrder = 15
+    TabOrder = 16
   }
   DeleteCheck: TCheckBox {
     Bounds = (180, 538, 200, 24)
     Caption = "압축 후 원본 파일 삭제(&E)"
-    TabOrder = 16
+    TabOrder = 17
   }
   EachCheck: TCheckBox {
     Bounds = (390, 538, 310, 24)
     Caption = "각각 파일명/폴더명으로 압축하기(&S)"
-    TabOrder = 17
+    TabOrder = 18
     OnClick = EachClick
   }
   Footer: TPanel {
@@ -180,19 +185,19 @@ form CompressWindow: TCompressWindow {
       Bounds = (16, 13, 180, 24)
       ReadOnly = true
       Placeholder = "프로필 선택"
-      TabOrder = 20
+      TabOrder = 21
       OnChange = ProfileChange
     }
     SaveProfileButton: TButton {
       Bounds = (204, 10, 116, 30)
       Caption = "프로필 저장..."
-      TabOrder = 21
+      TabOrder = 22
       OnClick = SaveProfileClick
     }
     DeleteProfileButton: TButton {
       Bounds = (328, 10, 60, 30)
       Caption = "삭제"
-      TabOrder = 22
+      TabOrder = 23
       OnClick = DeleteProfileClick
     }
     StartButton: TButton {
@@ -201,7 +206,7 @@ form CompressWindow: TCompressWindow {
       Caption = "압축 시작"
       Default = true
       Variant = bvPrimary
-      TabOrder = 18
+      TabOrder = 19
       OnClick = StartClick
     }
     CancelButton: TButton {
@@ -210,7 +215,7 @@ form CompressWindow: TCompressWindow {
       Caption = "취소"
       Cancel = true
       ModalResult = 2
-      TabOrder = 19
+      TabOrder = 20
     }
   }
 }

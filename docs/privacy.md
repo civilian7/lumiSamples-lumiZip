@@ -27,7 +27,7 @@
 
 ## 문의와 변경
 
-문의는 [GitHub 이슈](https://github.com/civilian7/lumiStudio-samples/issues)에 남겨 주세요. 누구나 볼 수 있는 곳이므로 개인정보는 적지 마세요. 이 방침이 바뀌면 이 페이지에 알립니다.
+문의는 [GitHub 이슈](https://github.com/civilian7/lumiSamples-lumiZip/issues)에 남겨 주세요. 누구나 볼 수 있는 곳이므로 개인정보는 적지 마세요. 이 방침이 바뀌면 이 페이지에 알립니다.
 
 ---
 
@@ -58,4 +58,4 @@ If you start a malware scan or turn on scanning, lumiZip passes the files inside
 
 ## Contact and changes
 
-Please leave questions in [GitHub Issues](https://github.com/civilian7/lumiStudio-samples/issues). It is public, so do not write personal information there. Changes to this policy are published on this page.
+Please leave questions in [GitHub Issues](https://github.com/civilian7/lumiSamples-lumiZip/issues). It is public, so do not write personal information there. Changes to this policy are published on this page.

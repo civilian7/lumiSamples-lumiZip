@@ -9,7 +9,7 @@ begin
   var Settings: TLauncherSettings;
   Settings.Title := 'lumiZip';
   Settings.ExeName := 'LumiZip.exe';
-  Settings.Repository := 'civilian7/lumiStudio-samples';
+  Settings.Repository := 'civilian7/lumiSamples-lumiZip';
   Settings.TagPrefix := 'lumizip-v';
   Settings.AssetPrefix := 'LumiZip';
   RunLauncher(Settings);

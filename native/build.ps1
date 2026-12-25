@@ -3,7 +3,7 @@
 # Needs Visual Studio with "Desktop development with C++" (its bundled CMake is used).
 $ErrorActionPreference = 'Stop'
 $Sample = Split-Path $PSScriptRoot
-. (Join-Path $Sample '..\..\lumi\third_party\src\VisualStudio.ps1')
+. (Join-Path $Sample '..\lumi\third_party\src\VisualStudio.ps1')
 $vs = Find-VisualStudio
 $out = Join-Path $Sample 'out\native'
 & $vs.CMake -S $PSScriptRoot -B $out -G $vs.Generator -A x64

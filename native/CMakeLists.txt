@@ -2,7 +2,7 @@
 # (lumi\third_party\src\compress: LUMI_COMPRESS). Nothing is fetched. build.ps1 runs this.
 cmake_minimum_required(VERSION 3.20)
 project(lumiarc LANGUAGES C CXX)
-set(LUMI_COMPRESS "${CMAKE_CURRENT_SOURCE_DIR}/../../../lumi/third_party/src/compress" CACHE PATH "")
+set(LUMI_COMPRESS "${CMAKE_CURRENT_SOURCE_DIR}/../../lumi/third_party/src/compress" CACHE PATH "")
 add_subdirectory("${LUMI_COMPRESS}" compress EXCLUDE_FROM_ALL)
 add_library(lumiarc SHARED lumiarc.cpp ppmd.c rar3.c par2.c)
 target_compile_features(lumiarc PRIVATE cxx_std_17)

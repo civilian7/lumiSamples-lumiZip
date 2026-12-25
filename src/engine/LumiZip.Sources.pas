@@ -22,6 +22,8 @@ type
     Masks: TArray<string>;
     { what .gitignore files say is left out }
     GitIgnore: Boolean;
+    { .git is left out: the history of a repository (a folder; a file in a submodule or a worktree) }
+    NoGitHistory: Boolean;
     Links: TLinkRule;
     { program.exe goes into the archive as program.ex_ }
     MailNames: Boolean;
@@ -79,6 +81,7 @@ begin
   Result.Masks := AMasks.Split([';']);
   Result.Links := ALinks;
   Result.GitIgnore := AGitIgnore;
+  Result.NoGitHistory := False;
   Result.MailNames := False;
 end;
 
@@ -253,7 +256,7 @@ begin
       var Source := SourceOf(Path + '\' + Data.Name, (if ItemPath = '' then '' else ItemPath + '/') + Data.Name, Data);
       Source.ThroughLink := ThroughLink;
       var Link := IsLink(Data);
-      if IsExcluded(Data.Name, Source.Folder, AFilter.Masks) or (Link and (AFilter.Links = lrSkip)) or
+      if IsExcluded(Data.Name, Source.Folder, AFilter.Masks) or (AFilter.NoGitHistory and SameText(Data.Name, '.git')) or (Link and (AFilter.Links = lrSkip)) or
         ((Ignore <> nil) and Ignore.Ignores(Source.FullPath, Source.Folder)) then
       begin
         Inc(LeftOut);
@@ -419,7 +422,7 @@ begin
             Continue;
           var Folder := Data.Attr and faDirectory <> 0;
           var Link := IsLink(Data);
-          if Mask and (IsExcluded(Data.Name, Folder, AFilter.Masks) or (Link and (AFilter.Links = lrSkip))) then
+          if Mask and (IsExcluded(Data.Name, Folder, AFilter.Masks) or (AFilter.NoGitHistory and SameText(Data.Name, '.git')) or (Link and (AFilter.Links = lrSkip))) then
           begin
             Inc(Missing);
             Continue;

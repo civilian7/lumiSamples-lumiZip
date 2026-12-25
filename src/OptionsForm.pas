@@ -78,6 +78,7 @@ type
     ExcludeDeleteButton: TButton;
     SkipLinksCheck: TCheckBox;
     GitIgnoreCheck: TCheckBox;
+    GitHistoryCheck: TCheckBox;
     ColorPage: TPanel;
     SchemeLabel: TLabel;
     SchemeCombo: TComboBox;
@@ -237,6 +238,7 @@ begin
   AddExcludes(Settings.Excludes.Split([';']));
   SkipLinksCheck.Checked := Settings.SkipLinks;
   GitIgnoreCheck.Checked := Settings.UseGitIgnore;
+  GitHistoryCheck.Checked := Settings.SkipGitHistory;
 
   SchemeCombo.ItemIndex := EnsureRange(Settings.ColorScheme, 0, SchemeCombo.Items.Count - 1);
   ZoneCheck.Checked := Settings.CopyZone;
@@ -427,6 +429,7 @@ begin
   Settings.Excludes := string.Join(';', FExcludes);
   Settings.SkipLinks := SkipLinksCheck.Checked;
   Settings.UseGitIgnore := GitIgnoreCheck.Checked;
+  Settings.SkipGitHistory := GitHistoryCheck.Checked;
   Settings.Threads := Round(ThreadsEdit.Value);
   Settings.ColorScheme := SchemeCombo.ItemIndex;
   Settings.CopyZone := ZoneCheck.Checked;

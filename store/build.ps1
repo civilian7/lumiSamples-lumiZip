@@ -9,7 +9,7 @@ with its settings. identity.json has the names Partner Center gives to the reser
 pwsh store\build.ps1 -Register
 #>
 #Requires -Version 7
-param([switch]$Register, [switch]$Unregister, [string]$Lumi = (Join-Path $PSScriptRoot '..\..\..\lumi\bin\lumi.exe'))
+param([switch]$Register, [switch]$Unregister, [string]$Lumi = (Join-Path $PSScriptRoot '..\..\lumi\bin\lumi.exe'))
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 function Invoke-Native([string]$What, [scriptblock]$Command) {

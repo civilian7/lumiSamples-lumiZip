@@ -25,7 +25,7 @@ type
     ActClose: TAction;
     ActCloseToo: TAction;
     procedure WindowShow(Sender: TObject);
-    procedure WindowClose(Sender: TObject);
+    procedure WindowClose(Sender: TObject; var Action: TCloseAction);
     procedure PreviousExecute(Sender: TObject);
     procedure NextExecute(Sender: TObject);
     procedure CloseExecute(Sender: TObject);
@@ -93,7 +93,7 @@ begin
   ShowCurrent;
 end;
 
-procedure TViewerWindow.WindowClose(Sender: TObject);
+procedure TViewerWindow.WindowClose(Sender: TObject; var Action: TCloseAction);
 begin
   { while its window is there: a document is shown in it }
   FreeAndNil(FPreview);

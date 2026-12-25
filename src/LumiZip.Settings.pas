@@ -105,10 +105,14 @@ type
     property DeleteSources: Boolean;
     { program.exe goes in as program.ex_ }
     property MailNames: Boolean;
+    { the files are looked through for keys and passwords before they are compressed (LumiZip.Secrets) }
+    property ScanSecrets: Boolean;
     { masks with ';' between them, as CollectSources takes them }
     property Excludes: string = '.DS_Store;Thumbs.db';
     property SkipLinks: Boolean = True;
     property UseGitIgnore: Boolean = False;
+    { .git is not put into an archive of a folder }
+    property SkipGitHistory: Boolean = False;
     property ShowAdvanced: Boolean;
     property StoreCompressed: Boolean = True;
     property Utf8Names: Boolean = True;

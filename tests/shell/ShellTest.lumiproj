@@ -1,5 +1,5 @@
 {
 	"main": "ShellTest.fpr",
-	"paths": ["../../src", "../../src/engine", "../../../../lumi/tools/launcher/src"],
+	"paths": ["../../src", "../../src/engine", "../../../lumi/tools/launcher/src"],
 	"outputDir": "../../out/test/shell"
 }

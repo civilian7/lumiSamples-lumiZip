@@ -12,7 +12,7 @@ pwsh native\build.ps1                       bin\lumiarc.dll (libarchive, xz, zst
 
 ## 배포와 업데이트
 
-켤 때마다, 켜 둔 동안에는 한 시간마다 GitHub 릴리스를 확인하고 새 버전이 있으면 제목 막대의 프로그램 이름이 깜빡인다. 그 메뉴 맨 위의 「새 버전 받기」에서 변경 내용을 보고 업데이트하거나 건너뛸 수 있다. 다시 시작하면 열어 둔 압축 파일도 다시 연다. 자동 확인은 환경 설정에서 끈다. `launcher`는 새 버전을 받아 교체하는 런처다. 공통 코드는 lumiStudio의 `tools\launcher`에 있다. 배포 파일은 `pwsh ..\..\lumi\tools\launcher\publish.ps1 .`으로 만든다. ZIP과 설치 파일이 `out\release`에 나온다. 설치 파일에는 Inno Setup 6이 필요하다. 탐색기 메뉴와 파일 연결은 설치 프로그램이 `LumiZip.exe --register=menu,files`로 등록하고 제거할 때 `--unregister`로 지운다(`launcher\installer.iss`). 자세한 내용은 `lumi\tools\launcher\docs\launcher.md`에 있다.
+켤 때마다, 켜 둔 동안에는 한 시간마다 GitHub 릴리스를 확인하고 새 버전이 있으면 제목 막대의 프로그램 이름이 깜빡인다. 그 메뉴 맨 위의 「새 버전 받기」에서 변경 내용을 보고 업데이트하거나 건너뛸 수 있다. 다시 시작하면 열어 둔 압축 파일도 다시 연다. 자동 확인은 환경 설정에서 끈다. `launcher`는 새 버전을 받아 교체하는 런처다. 공통 코드는 lumiStudio의 `tools\launcher`에 있다. 배포 파일은 `pwsh ..\lumi\tools\launcher\publish.ps1 .`으로 만든다. ZIP과 설치 파일이 `out\release`에 나온다. 설치 파일에는 Inno Setup 6이 필요하다. 탐색기 메뉴와 파일 연결은 설치 프로그램이 `LumiZip.exe --register=menu,files`로 등록하고 제거할 때 `--unregister`로 지운다(`launcher\installer.iss`). 자세한 내용은 `lumi\tools\launcher\docs\launcher.md`에 있다.
 
 ## Microsoft Store 패키지
 
@@ -94,6 +94,7 @@ Windows SDK가 필요하다. 패키지에는 서명이 없다. 스토어가 서�
 | `src\engine\LumiZip.SevenZip`, `LumiZip.SevenZipEdit`, `LumiZip.SevenZipHeader` | 7Z 쓰기, 수정, 헤더의 구조 |
 | `native\rar3.c` | 솔리드 RAR 4 풀기 |
 | `src\engine\LumiZip.Duplicates` | 중복 파일 찾기 |
+| `src\engine\LumiZip.Secrets`, `src\SecretsForm` | 압축할 파일에서 민감 정보 찾기와 그 결과 창 |
 | `src\engine` | 압축 엔진. 화면에 의존하지 않는다 |
 | `src\engine\LumiZip.Engine` | 엔진의 입구: 열기, 풀기, 만들기, 테스트 |
 | `src\engine\LumiZip.Sources` | 디스크에서 압축할 파일 고르기(제외 항목, 링크, `.gitignore`) |
@@ -159,6 +160,21 @@ ISO에 UDF가 있으면 `LumiZip.Udf`가 읽고, 없으면 `lumiarc.dll`이 ISO 
 ## 중복 파일 찾기
 
 크기가 같은 파일만 읽는다. 앞뒤 32KB의 SHA-256을 비교하고, 그래도 같으면 전체를 읽는다. 하드 링크, 링크 너머, 클라우드에만 있는 파일, 시스템 폴더는 뺀다. 지우기 직전에 지울 파일과 남길 파일의 크기와 시각을 다시 본다. 명령줄의 `dup`은 목록만 내고 지우지 않는다.
+
+## 민감 정보 검사
+
+압축 창에서 **압축 전에 민감 정보 검사**를 켜면 `ConfirmSecrets`가 압축할 파일을 먼저 훑는다. 찾은 것이 있으면 목록을 보여 주고, 그대로 압축할지 그만둘지 묻는다. 압축 파일은 그 뒤에 만든다. 명령줄의 `scan`은 목록만 낸다.
+
+- 파일은 `CollectSources`가 고른 것이다. 제외 항목, 링크, `.gitignore`, Git 기록 제외가 그대로 적용된다.
+- 이름으로 아는 것(`SecretName`): `.env`와 `.env.*`(`.example`, `.sample`, `.template`, `.dist`, `.defaults`는 빼고), `id_rsa` 등 SSH 키, `.ppk`, `.pfx`, `.p12`, `.jks`, `.keystore`, `.kdbx`, `.netrc`, `.git-credentials`, `.pgpass`, 공동인증서의 `signPri.key`와 `kmPri.key`.
+- 내용으로 아는 것(`SecretsInText`): 개인 키의 머리줄, 접두어가 정해진 토큰(`TokenRules`: AWS, GitHub, GitLab, Slack, Google, Anthropic, OpenAI, Stripe, npm), 따옴표 안에 적힌 암호, 주민등록번호, 카드 번호.
+- 암호는 `password`, `secret`, `api_key`, `token` 같은 이름 뒤에 `=`이나 `:`가 오고 따옴표 안에 8자 이상이 있을 때만 잡는다. 글자만 있는 값, 빈칸이 든 값, `changeme`나 `${...}`처럼 자리만 잡아 둔 값은 넘어간다.
+- 주민등록번호는 날짜와 검증 숫자를 본다. 2020년 10월부터 발급한 번호는 검증 숫자가 없어 찾지 못한다. 카드 번호는 4자리씩 나눈 16자리에 Luhn 합이 맞을 때만 잡는다. 붙여 쓴 16자리는 뜻 없는 숫자가 너무 많아 보지 않는다.
+- 파일마다 앞 4MB만 읽는다. 처음 8KB에 0이 있으면 글이 아닌 것으로 보고 넘어간다. BOM이 있는 UTF-16은 읽는다. Word, Excel, PDF처럼 안이 압축된 문서는 읽지 않는다.
+- 여덟 스레드가 나눠 읽는다. 읽지 못한 파일은 말없이 넘어간다. 압축할 때 알리기 때문이다.
+- 한 파일에서 같은 종류는 첫 줄과 횟수만 남긴다.
+
+`scan`은 한 줄에 줄 번호(이름으로 안 것은 0), 찾은 것, 경로를 탭으로 나눠 적는다. 찾은 것이 있으면 종료 코드 1이다.
 
 ## 폴더와 비교
 
@@ -242,6 +258,7 @@ LumiZip cv <압축 파일> ...                   다른 형식으로 변환한�
 LumiZip rc <압축 파일> ...                   복구 파일(.par2)을 만든다. -rr이 없으면 10%
 LumiZip rp <압축 파일> [새 파일]             복구한다. .par2가 있으면 그것으로 되살린다
 LumiZip dup <폴더 ...>                       내용이 같은 파일을 묶어서 적는다
+LumiZip scan <파일 또는 폴더 ...>            암호나 인증 키가 든 파일을 적는다. 있으면 종료 코드 1
 LumiZip df <압축 파일> <폴더>                압축 파일과 폴더를 비교한다. 모두 같으면 종료 코드 0, 아니면 1
 LumiZip cd [파일 ...]                        압축 창을 연다
 ```
@@ -255,7 +272,7 @@ LumiZip cd [파일 ...]                        압축 창을 연다
 | `-free` | `x`에서 ZIP을 지우면서 푼다(`LumiZip.Reclaim`). 다 풀면 압축 파일이 없어진다. 늘 경고 창을 띄우고, `-y`를 함께 주면 묻지 않는다. 할 수 없는 파일이면 풀지 않고 종료 코드 1. 꺼낸 항목은 압축 파일의 보조 스트림 `:lumizip.taken`에 적는다 |
 | `-p:암호` `-l:0-9` `-v:크기` `-t:스레드` `-fmt:형식` | `-fmt:zstdzip`은 Zstandard ZIP |
 | `-ex:마스크;마스크` `-r-` `-root:폴더` `-storeroot:no` | 담을 것과 담을 자리. 마스크 끝에 `/`를 붙이면 폴더만 뺀다. `s`와 탐색기 메뉴는 `-ex`가 없으면 환경 설정의 제외 항목을 쓴다 |
-| `-links:skip\|follow` `-gitignore` | 링크(심볼릭 링크, 정션, 연결된 디스크)를 빼거나 따라간다. 없으면 폴더 링크는 빈 폴더로, 파일 링크는 내용을 담는다. `s`와 탐색기 메뉴는 환경 설정을 따른다. `-gitignore`는 `.gitignore`에 적힌 파일을 뺀다 |
+| `-links:skip\|follow` `-gitignore` `-nogit` | 링크(심볼릭 링크, 정션, 연결된 디스크)를 빼거나 따라간다. 없으면 폴더 링크는 빈 폴더로, 파일 링크는 내용을 담는다. `s`와 탐색기 메뉴는 환경 설정을 따른다. `-gitignore`는 `.gitignore`에 적힌 파일을 뺀다. `-nogit`은 Git 기록(`.git`)을 뺀다 |
 | `-mail` | 압축할 때 실행 파일의 확장자를 바꿔 담는다(`.exe`는 `.ex_`, `.dll`은 `.dl_`). `x`에서는 원래 확장자로 되돌린다. 규칙은 `LumiZip.MailNames`에 있다 |
 | `-fmt:형식` `-o:폴더` `-np:새 암호` `-del` | `cv`에서 바꿀 형식, 저장할 곳, 새로 걸 암호. 암호가 걸린 파일은 `-np`가 없으면 같은 암호를 건다. `-del`은 문제없이 변환한 원본을 지운다 |
 | `-profile:이름` `-test` | `c`와 `bc`에서 압축 창에 저장한 프로필을 쓴다. 함께 준 스위치와 압축 파일의 확장자가 먼저다. 프로필에 원본 삭제가 있어도 명령줄에서는 지우지 않는다. `-test`는 만든 뒤 테스트한다 |

@@ -1,8 +1,8 @@
 unit LumiZip.Commands;
 
 { The command line. Without a command the first file is opened in the main window.
-  x bx t bt c cd cv bc a u s d rn l h rc rp dup; the switches are those of Bandizip's command line. h shows checksums, rc
-  makes recovery files, rp repairs, dup lists files with the same contents. }
+  x bx t bt c cd cv bc a u s d rn l h rc rp dup scan; the switches are those of Bandizip's command line. h shows checksums,
+  rc makes recovery files, rp repairs, dup lists files with the same contents, scan those with keys or passwords in them. }
 
 interface
 
@@ -30,6 +30,7 @@ uses
   LumiZip.Shell,
   LumiZip.Operations,
   LumiZip.Duplicates,
+  LumiZip.Secrets,
   LumiZip.Compare,
   ProgressForm,
   CompressForm,
@@ -40,8 +41,8 @@ uses
 {$ENDREGION}
 
 const
-  Commands: array[0..21] of string = ('x', 'bx', 't', 'bt', 'c', 'cd', 'cv', 'bc', 'a', 'u', 's', 'd', 'rn', 'md', 'cm', 'pw', 'l', 'h',
-    'rc', 'rp', 'dup', 'df');
+  Commands: array[0..22] of string = ('x', 'bx', 't', 'bt', 'c', 'cd', 'cv', 'bc', 'a', 'u', 's', 'd', 'rn', 'md', 'cm', 'pw', 'l', 'h',
+    'rc', 'rp', 'dup', 'df', 'scan');
   { of stored folders: with many small files a lower one is not faster }
   StoreLevel = 5;
 
@@ -137,6 +138,8 @@ begin
     Result.Masks := ALine.Value('ex').Split([';']);
   if ALine.Has('gitignore') then
     Result.GitIgnore := True;
+  if ALine.Has('nogit') then
+    Result.NoGitHistory := True;
   Result.MailNames := ALine.Has('mail');
   if ALine.Has('links') then
     case ALine.Value('links').ToLower of
@@ -321,6 +324,7 @@ begin
   { a backup: what .gitignore leaves out is wanted in it, unless one says so }
   var Filter := FilterOf(ALine);
   Filter.GitIgnore := ALine.Has('gitignore');
+  Filter.NoGitHistory := ALine.Has('nogit');
   if not ALine.Has('ex') then
     Filter.Masks := Settings.Excludes.Split([';']);
   if not ALine.Has('links') then
@@ -425,6 +429,31 @@ begin
       end;
     end, JobOf(ALine), var Problems));
   WriteText(Text);
+end;
+
+{ what would go into an archive of APaths, with the switches of c. In each line the line in the file (0: its name says
+  it), what it is and the path, with tabs between them. Exit code 1 when there is anything }
+procedure RunScan(const ALine: TCommandLine; const APaths: TArray<string>);
+begin
+  var Paths := APaths;
+  var Filter := FilterOf(ALine);
+  var Recurse := not ALine.Has('r-');
+  var Findings: TSecretFindings := nil;
+  SetOutcome(RunJob(Tr('민감 정보 검사'),
+    procedure(AState: TJobState)
+    begin
+      Findings := FindSecrets(CollectSources(Paths, '', Filter, True, Recurse, AState), AState);
+    end, JobOf(ALine), var Problems));
+  var Text := TStringBuilder.Create;
+  try
+    for var Finding in Findings do
+      Text.AppendLine(Format('%d'#9'%s'#9'%s', [Finding.Line, Tr(Finding.What), Finding.Path]));
+    WriteText(Text.ToString);
+  finally
+    Text.Free;
+  end;
+  if (ExitCode = 0) and (Findings <> nil) then
+    ExitCode := 1;
 end;
 
 { a mark and a path in each line: '*' different, '-' only in the archive, '+' only in the folder, '?' not compared }
@@ -623,6 +652,7 @@ begin
     'l': RunList(ALine, Paths[0]);
     'dup': RunDuplicates(ALine, Paths);
     'df': RunCompare(ALine, Paths);
+    'scan': RunScan(ALine, Paths);
   end;
 end;
 

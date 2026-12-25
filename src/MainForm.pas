@@ -198,7 +198,7 @@ type
     procedure HelpExecute(Sender: TObject);
     procedure AboutExecute(Sender: TObject);
     procedure WindowCreate(Sender: TObject);
-    procedure WindowClose(Sender: TObject);
+    procedure WindowClose(Sender: TObject; var Action: TCloseAction);
     procedure WindowActivate(Sender: TObject);
     procedure WindowCloseQuery(Sender: TObject; var CanClose: Boolean);
     procedure WindowDropFiles(Sender: TObject; const AFiles: TArray<string>; X, Y: Single);
@@ -520,7 +520,7 @@ begin
   inherited;
 end;
 
-procedure TMainWindow.WindowClose(Sender: TObject);
+procedure TMainWindow.WindowClose(Sender: TObject; var Action: TCloseAction);
 begin
   Settings.TreeWidth := Round(Tree.Width);
   SaveSettings;
@@ -2370,7 +2370,7 @@ end;
 
 procedure TMainWindow.HelpExecute(Sender: TObject);
 const
-  OnlineHelp = 'https://github.com/civilian7/lumiStudio-samples/blob/main/lumiZip/docs/manual.md';
+  OnlineHelp = 'https://github.com/civilian7/lumiSamples-lumiZip/blob/main/docs/manual.md';
 begin
   { docs\make-help.ps1 makes it for a release: a build from the source may be without it }
   var FileName := ExtractFilePath(ParamStr(0)) + 'help.html';

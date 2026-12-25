@@ -5,7 +5,7 @@ Makes bin\help.html of docs\manual.md: one file, with its pictures, and puts the
 #Requires -Version 7
 param([string]$OutFile = (Join-Path $PSScriptRoot '..\bin\help.html'))
 $ErrorActionPreference = 'Stop'
-$pages = 'https://github.com/civilian7/lumiStudio-samples/blob/main/lumiZip/docs/'
+$pages = 'https://github.com/civilian7/lumiSamples-lumiZip/blob/main/docs/'
 
 $html = (ConvertFrom-Markdown -LiteralPath (Join-Path $PSScriptRoot 'manual.md')).Html
 # the names GitHub gives to headings: the manual's own links use them

@@ -1,6 +1,6 @@
 # Microsoft Store에 적는 내용
 
-파트너 센터에 그대로 붙여 넣는다. 범주는 유틸리티 및 도구, 가격은 무료, 개인정보처리방침은 https://github.com/civilian7/lumiStudio-samples/blob/main/lumiZip/docs/privacy.md
+파트너 센터에 그대로 붙여 넣는다. 범주는 유틸리티 및 도구, 가격은 무료, 개인정보처리방침은 https://github.com/civilian7/lumiSamples-lumiZip/blob/main/docs/privacy.md
 
 ## 한국어
 

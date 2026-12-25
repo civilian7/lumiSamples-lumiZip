@@ -147,6 +147,7 @@ end;
 function ChosenFilter(const AMasks: string): TSourceFilter;
 begin
   Result := TSourceFilter.Make(AMasks, if Settings.SkipLinks then lrSkip else lrFollow, Settings.UseGitIgnore);
+  Result.NoGitHistory := Settings.SkipGitHistory;
 end;
 
 function AskReplacing(AArchive: TArchive; const ASources: TSourceEntries; AState: TJobState): TSourceEntries;

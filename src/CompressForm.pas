@@ -47,6 +47,7 @@ type
     LevelLabel: TLabel;
     LevelCombo: TComboBox;
     MailCheck: TCheckBox;
+    SecretsCheck: TCheckBox;
     ExcludeLabel: TLabel;
     ExcludeEdit: TEdit;
     CommentLabel: TLabel;
@@ -129,6 +130,7 @@ uses
   PasswordForm,
   CommentForm,
   RecoveryForm,
+  SecretsForm,
   ProgressForm;
 {$ENDREGION}
 
@@ -254,6 +256,7 @@ begin
   TestCheck.Checked := Settings.TestAfter;
   DeleteCheck.Checked := Settings.DeleteSources;
   MailCheck.Checked := Settings.MailNames;
+  SecretsCheck.Checked := Settings.ScanSecrets;
   FormatChange(nil);
   ShowProfiles('');
   ShowFiles;
@@ -584,6 +587,7 @@ begin
   Settings.DeleteSources := DeleteCheck.Checked;
   Settings.Excludes := ExcludeEdit.Text;
   Settings.MailNames := MailCheck.Checked;
+  Settings.ScanSecrets := SecretsCheck.Checked;
   SaveSettings;
 
   var Groups: TArray<TArray<string>> := nil;
@@ -613,6 +617,9 @@ begin
       { the text of a memo ends with a line break }
       Options.Comment := CommentMemo.Text.TrimRight;
     if not ConfirmReplacing(Options) then
+      Exit;
+    { before anything is written: who stops here has no archive to throw away }
+    if SecretsCheck.Checked and not ConfirmSecrets(Group, Filter) then
       Exit;
     var Outcome := MakeArchive(Options, Group, Filter, Default(TJobOptions));
     if Outcome = joCancelled then

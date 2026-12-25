@@ -49,7 +49,7 @@ uses
 
 procedure TAboutWindow.LicenseLinkClick(Sender: TObject);
 const
-  Online = 'https://github.com/civilian7/lumiStudio-samples/blob/main/lumiZip/docs/licenses.txt';
+  Online = 'https://github.com/civilian7/lumiSamples-lumiZip/blob/main/docs/licenses.txt';
 begin
   { docs\make-help.ps1 puts it there for a release }
   var FileName := ExtractFilePath(ParamStr(0)) + 'licenses.txt';

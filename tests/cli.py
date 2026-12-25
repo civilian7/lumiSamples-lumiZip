@@ -2280,6 +2280,61 @@ def duplicates(d):
 
 
 @test
+def secrets(d):
+    """keys, tokens, passwords and numbers that are real ones; not what only looks like them, and not what is left out"""
+    s = d / '보낼 것'
+    (s / 'src' / '.git').mkdir(parents=True)
+    key = '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----\n'
+    token = 'ghp_' + 'a1B2' * 9
+    texts = {
+        'src/deploy.sh': f'#!/bin/sh\n\nexport GH={token}\naws configure set aws_access_key_id AKIAIOSFODNN7EXAMPLE\n',
+        'src/config.py': 'DEBUG = True\ndb_password = "s3cr3t-w0rd!"\nAPI_KEY: \'zx81-ql-c64-amiga\'\n',
+        'src/key.pem': key,
+        'src/고객.csv': '이름,주민번호,카드\n홍길동,900101-1234568,4539-1488-0343-6467\n김철수,900101-1234568,4539 1488 0343 6467\n',
+        'src/.env': 'PORT=8080\n',
+        'src/id_ed25519': key,
+        'src/.git/config': f'[remote]\n\turl = https://x:{token}@github.com/a/b\n',
+        # what only looks like it
+        'src/.env.example': 'DB_PASSWORD=\n',
+        'src/cert.pem': '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n',
+        'src/form.py': 'password = "password1234"\npassword_label = "암호를 입력하세요"\ntoken = os.environ["GH_TOKEN_1"]\n'
+                       'secret = "${VAULT_SECRET_1}"\nkey = "ghp_short"\nid = AKIAIOSFODNN7EXAMPLEX\n',
+        'src/numbers.txt': '901301-1234568\n900101-1234567\n4539-1488-0343-6468\n1234567890123456\n20261225-1234567\n',
+    }
+    for name, text in texts.items():
+        (s / name).write_bytes(text.encode('utf-8'))
+    (s / 'src' / 'wide.txt').write_bytes(f'token: {token}\n'.encode('utf-16'))
+    (s / 'src' / 'data.bin').write_bytes(b'\0\1\2' + token.encode() + b'\0')
+    (s / 'src' / 'store.pfx').write_bytes(b'\x30\x82')
+
+    def found(*args, ok=1):
+        lines = [line.split('\t') for line in run('scan', *args, ok=ok, env=options(d, {'Language': 'ko'})).splitlines()]
+        return sorted((Path(path).relative_to(s).as_posix(), int(line), what) for line, what, path in lines)
+
+    everything = [
+        ('src/.env', 0, '환경 변수 파일(.env)'),
+        ('src/.git/config', 2, 'GitHub 토큰'),
+        ('src/config.py', 2, '코드에 적힌 암호'),
+        ('src/deploy.sh', 3, 'GitHub 토큰'),
+        ('src/deploy.sh', 4, 'AWS 액세스 키'),
+        ('src/id_ed25519', 0, 'SSH 개인 키'),
+        ('src/id_ed25519', 1, '개인 키'),
+        ('src/key.pem', 1, '개인 키'),
+        ('src/store.pfx', 0, '인증서와 개인 키'),
+        ('src/wide.txt', 1, 'GitHub 토큰'),
+        ('src/고객.csv', 2, '주민등록번호'),
+        ('src/고객.csv', 2, '카드 번호'),
+    ]
+    assert found(s) == everything, found(s)
+    assert found(s, '-nogit') == [f for f in everything if '.git/' not in f[0]]
+    assert found(s, '-ex:*.sh;.env;id_*', '-nogit') == [f for f in everything if f[0].rsplit('/', 1)[1] in
+                                                       ('config.py', 'key.pem', 'store.pfx', 'wide.txt', '고객.csv')]
+    assert found(s / 'src' / 'form.py', s / 'src' / 'numbers.txt', s / 'src' / 'cert.pem', ok=0) == []
+    assert 'GitHub token' in run('scan', s / 'src' / 'deploy.sh', ok=1, env=options(d, {'Language': 'en'}))
+    assert found(d / 'none', ok=1) == []
+
+
+@test
 def dropped_formats(d):
     """old formats are refused cleanly; packages that are built on two of them still open"""
     box = io.BytesIO()
