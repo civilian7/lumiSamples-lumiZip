@@ -89,7 +89,6 @@ lumiZip으로 압축 풀기...	Extract with lumiZip...
 lumiZip으로 압축하기...	Compress with lumiZip...
 lumiZip으로 열기	Open with lumiZip
 lumiZip이 도움이 되었다면 후원으로 응원해 주세요. GitHub Sponsors를 엽니다	If lumiZip helps you, consider sponsoring it. Opens GitHub Sponsors
-lumiZip을 만든 개발 도구, lumiStudio 홈페이지 열기	Open the website of lumiStudio, the development tool lumiZip was made with
 lumiarc.dll이 없거나 이전 버전이라 복구 파일을 쓸 수 없습니다.	Recovery files cannot be used: lumiarc.dll is missing or an older version.
 lumiarc.dll이 이전 버전이라 암호를 걸 수 없습니다.	This version of lumiarc.dll is too old to encrypt archives.
 m"월" d"일"	mmm d

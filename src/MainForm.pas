@@ -206,7 +206,6 @@ type
     procedure ActionsUpdate(Action: TBasicAction; var Handled: Boolean);
     procedure MoreClick(Sender: TObject);
     procedure PageClick(Sender: TObject);
-    procedure SponsorClick(Sender: TObject);
     procedure ListMenuPopup(Sender: TObject);
     procedure RecentMenuPopup(Sender: TObject);
     procedure PlaceTitleTools(Sender: TObject);
@@ -250,7 +249,7 @@ type
     FPreview: TFilePreview;
     FStart: TStartPage;
     FTitleTools: TTitleTools;
-    FStudio: TStudioLink;
+    FSponsor: TSponsorLink;
     { of the form file }
     FTexts: TFormTexts;
     { LanguageOf of what is shown }
@@ -452,7 +451,7 @@ begin
   FNodes := TDictionary<string, TTreeNode>.Create;
   FOpened := TList<TOpenedFile>.Create;
   FSortColumn := ColumnName;
-  { for the status bar's link to the sponsors: the platform has no heart }
+  { for the link to the sponsors: the platform has no heart }
   TSvgIconRegistry.Add('heart', 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09' +
     'C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z');
   CommandBar.Padding.Left := 4;
@@ -544,7 +543,8 @@ begin
   FLanguage := Language;
   UseLanguage(Settings.Language);
   FTexts.Translate;
-  FStudio.Hint := Tr(StudioHint);
+  FSponsor.RenewText;
+  PlaceTitleTools(nil);
   ShowUpdate(nil);
   FStart.RenewTexts;
   FillRecent;
@@ -2221,13 +2221,6 @@ begin
   PageMenu.Popup(Place.X, Place.Y);
 end;
 
-procedure TMainWindow.SponsorClick(Sender: TObject);
-const
-  Sponsors = 'https://github.com/sponsors/civilian7';
-begin
-  OpenInBrowser(Sponsors);
-end;
-
 { ---- settings, view, tools ---- }
 
 procedure TMainWindow.OptionsExecute(Sender: TObject);
@@ -2343,8 +2336,8 @@ begin
   SchemeButton.Parent := FTitleTools;
   StyleButton.Parent := FTitleTools;
   ShowSchemeButton;
-  FStudio := TStudioLink.Create(Self);
-  FStudio.Parent := FTitleTools;
+  FSponsor := TSponsorLink.Create(Self);
+  FSponsor.Parent := FTitleTools;
   FTitlePath := TTitlePath.Create(Self);
   FTitlePath.Parent := TitleBar;
   FProgram := TProgramChip.Create(Self);
@@ -2383,7 +2376,7 @@ procedure TMainWindow.WMNCHitTest(var Message: TWMNCHitTest);
 
 begin
   inherited;
-  if (Message.Result = HTCAPTION) and (IsOver(FProgram) or IsOver(FStudio) or IsOver(LanguageButton) or
+  if (Message.Result = HTCAPTION) and (IsOver(FProgram) or IsOver(FSponsor) or IsOver(LanguageButton) or
     IsOver(SchemeButton) or IsOver(StyleButton)) then
     Message.Result := HTCLIENT;
 end;
@@ -2409,7 +2402,7 @@ begin
   if FProgram = nil then
     Exit;
   Next := Gap;
-  Place(FStudio, Gap);
+  Place(FSponsor, Gap);
   Place(LanguageButton, 2);
   Place(SchemeButton, 2);
   Place(StyleButton, 2);

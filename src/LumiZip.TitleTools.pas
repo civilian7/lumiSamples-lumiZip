@@ -15,7 +15,7 @@ uses
 {$ENDREGION}
 
 const
-  StudioHint = 'lumiZip을 만든 개발 도구, lumiStudio 홈페이지 열기';
+  SponsorPage = 'https://github.com/sponsors/civilian7';
 
 type
   { what the application has in its title bar, on a ground of its own: a long caption ends before it }
@@ -25,8 +25,8 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   end;
 
-  { to what this program was made with: its address on a ground of the accent colour, as the chip of the program }
-  TStudioLink = class(TLinkLabel)
+  { to the sponsors' page: a heart and a word on a ground of its colour, as the chip of the program }
+  TSponsorLink = class(TLinkLabel)
   private
     FHot: Boolean;
     procedure CMMouseEnter(var Message: TMessage); message CM_MOUSEENTER;
@@ -35,6 +35,8 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
     constructor Create(AOwner: TComponent); override;
+    { in the language of now, and as wide as the text }
+    procedure RenewText;
   end;
 
   { the name and version of this program: a click opens the menu. Its ground blinks while there is a new version }
@@ -81,11 +83,21 @@ uses
   Winapi.Windows,
   Vcl.Base.Forms,
   Vcl.Style,
+  Vcl.Svg,
   Vcl.Themes,
   Vcl.AnimEngine,
   Vcl.ButtonRender,
   Vcl.Forms;
 {$ENDREGION}
+
+const
+  ChipPadding = 11;
+  HeartSize = 12;
+  HeartGap = 5;
+  { the arrow of a link that leaves the program }
+  LinkArrow = '  ↗';
+  { #DB61A2, that of GitHub Sponsors }
+  SponsorColor = TColor($00A261DB);
 
 function TTitleTools.PaintedBgColor: TColor;
 begin
@@ -103,43 +115,51 @@ begin
   D2D.Clear(PaintedBgColor);
 end;
 
-constructor TStudioLink.Create(AOwner: TComponent);
+constructor TSponsorLink.Create(AOwner: TComponent);
 begin
   inherited;
   AutoSize := False;
-  Width := 134;
   Height := 24;
   { as the window's own buttons }
   TabStop := False;
-  Caption := 'lumistudio.dev';
-  URL := 'https://lumistudio.dev';
-  Hint := Tr(StudioHint);
+  URL := SponsorPage;
   ShowHint := True;
+  RenewText;
 end;
 
-procedure TStudioLink.DoPaintD2D(ACanvas: TD2DCanvas);
+procedure TSponsorLink.RenewText;
 begin
-  const Padding = 11;
-  const Dot = 3;
+  Caption := Tr('후원');
+  Hint := Tr('lumiZip이 도움이 되었다면 후원으로 응원해 주세요. GitHub Sponsors를 엽니다');
+  var Measured := MeasureBegin(CurrentPPI);
+  try
+    Measured.SetFont(Font.Name, 9, False);
+    Width := Measured.TextWidth(Caption + LinkArrow) + Sc(2 * ChipPadding + HeartSize + HeartGap);
+  finally
+    MeasureEnd;
+  end;
+  Invalidate;
+end;
+
+procedure TSponsorLink.DoPaintD2D(ACanvas: TD2DCanvas);
+begin
   D2D.Clear(ParentBgColor);
   var Area := ClientRect;
-  var Accent := Theme('accent');
-  D2D.FillRoundRect(Area, Area.Height div 2, BlendColor(ParentBgColor, Accent, if FHot then 0.26 else 0.12));
-  D2D.FillCircle(Sc(Padding + Dot), Area.Height div 2, Sc(Dot), Accent);
+  D2D.FillRoundRect(Area, Area.Height div 2, BlendColor(ParentBgColor, SponsorColor, if FHot then 0.26 else 0.12));
+  TSvgIconRegistry.Draw('heart', D2D, Sc(ChipPadding), (Area.Height - Sc(HeartSize)) div 2, Sc(HeartSize), SponsorColor);
   D2D.SetFont(Font.Name, 9, False);
-  { the arrow of a link that leaves the program }
-  D2D.DrawTextRect(Rect(Sc(Padding + 2 * Dot + 6), 0, Area.Right, Area.Bottom), Caption + '  ↗', taLeftJustify,
-    if FHot then Theme('text') else BlendColor(Accent, Theme('text'), 0.3), 1, 0, False);
+  D2D.DrawTextRect(Rect(Sc(ChipPadding + HeartSize + HeartGap), 0, Area.Right, Area.Bottom), Caption + LinkArrow, taLeftJustify,
+    if FHot then Theme('text') else BlendColor(SponsorColor, Theme('text'), 0.3), 1, 0, False);
 end;
 
-procedure TStudioLink.CMMouseEnter(var Message: TMessage);
+procedure TSponsorLink.CMMouseEnter(var Message: TMessage);
 begin
   inherited;
   FHot := True;
   Invalidate;
 end;
 
-procedure TStudioLink.CMMouseLeave(var Message: TMessage);
+procedure TSponsorLink.CMMouseLeave(var Message: TMessage);
 begin
   inherited;
   FHot := False;
@@ -151,7 +171,6 @@ end;
 const
   BlinkTime = 1600;
   BlinkStep = 80;
-  ChipPadding = 11;
   ChevronRoom = 16;
 
 constructor TProgramChip.Create(AOwner: TComponent);
