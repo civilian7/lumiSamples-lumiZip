@@ -2810,6 +2810,62 @@ def reclaim_names(d):
     assert not archive.exists() and (d / 'kept.txt').read_bytes() == b'new' and (d / 'b.txt').read_bytes() == now['b.txt']
 
 
+@test
+def packed_tar_once(d):
+    """everything out of a packed tar: its list is read on the way, and it comes out as when the list is read first"""
+    want = {'자료/하나.txt': b'one' * 1000, '자료/하위/둘.bin': random.Random(7).randbytes(300000), '자료/빈.txt': b'', 'top.txt': b'top'}
+
+    def pack(name, mode, **how):
+        with tarfile.open(d / name, mode, **how) as t:
+            for path, data in want.items():
+                info = tarfile.TarInfo(path)
+                info.size = len(data)
+                info.mtime = 1700000000
+                t.addfile(info, io.BytesIO(data))
+        return d / name
+
+    archives = [pack('pax.tgz', 'w:gz', format=tarfile.PAX_FORMAT), pack('pax.txz', 'w:xz', format=tarfile.PAX_FORMAT),
+                pack('pax.tar.bz2', 'w:bz2', format=tarfile.PAX_FORMAT),
+                # names in this computer's page, as old programs wrote them
+                pack('old.tgz', 'w:gz', format=tarfile.USTAR_FORMAT, encoding='cp949')]
+    (d / 'pax.tzst').write_bytes(zstd.compress(tarfile_bytes := (lzma.decompress((d / 'pax.txz').read_bytes()))))
+    archives.append(d / 'pax.tzst')
+    for a in archives:
+        # -o alone and the folder named after the archive do not need the list; the folder chosen by what is inside does
+        for i, how in enumerate(([], ['-target:name'], ['-target:auto'])):
+            o = d / f'{a.name}-{i}'
+            run('x', a, f'-o:{o}', *how)
+            got = files(o)
+            inside = {k.split('/', 1)[1] if i else k: v for k, v in got.items()}
+            assert inside == want, f'{a.name} {how}: {sorted(set(inside) ^ set(want))}'
+            assert int((next(o.rglob('하나.txt'))).stat().st_mtime) == 1700000000
+        # what is there is asked about, or skipped, as before
+        o = d / f'{a.name}-0'
+        (o / 'top.txt').write_bytes(b'mine')
+        run('x', a, f'-o:{o}', '-aos')
+        assert (o / 'top.txt').read_bytes() == b'mine'
+        run('x', a, '자료/하위', f'-o:{d / (a.name + "-part")}')
+        assert list(files(d / (a.name + '-part'))) == ['자료/하위/둘.bin']
+
+    # a single packed file, and one that only has the name of one
+    (d / 'single.txt.gz').write_bytes(gzip.compress(b'alone' * 5000))
+    run('x', d / 'single.txt.gz', f'-o:{d / "single"}')
+    assert files(d / 'single') == {'single.txt': b'alone' * 5000}
+    (d / 'none.tgz').write_bytes(b'\x1f\x8b' + b'nothing of the kind' * 20)
+    run('x', d / 'none.tgz', f'-o:{d / "none"}', ok=1)
+    assert not (d / 'none').exists()
+
+    # cut off: what was whole is out, and it says so
+    whole = (d / 'pax.tgz').read_bytes()
+    (d / 'cut.tgz').write_bytes(whole[:len(whole) * 2 // 3])
+    run('x', d / 'cut.tgz', f'-o:{d / "cut"}', ok=1)
+    assert files(d / 'cut')['자료/하나.txt'] == want['자료/하나.txt']
+
+    # no room is known to be enough: the list is read first, and the same comes out
+    run('x', d / 'pax.tgz', f'-o:{d / "tight"}', env=dict(os.environ, LUMIZIP_TEST_FREE=str(2000000)))
+    assert files(d / 'tight') == want
+
+
 def one(t):
     d = WORK / t.__name__
     if d.exists():

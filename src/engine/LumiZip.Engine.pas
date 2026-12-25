@@ -65,6 +65,9 @@ function ArchiveStem(const AFileName: string): string;
 { APassword: '' when it is not known yet; AState is asked for it when the names cannot be read without }
 function OpenArchive(const AFileName: string; ACodePage: Integer; AState: TJobState;
   const APassword: string = ''): TArchive;
+{ nil, or an archive that is only good for extracting all of it: its list is empty until that is done. For a packed
+  tar, which is unpacked twice when its list is read first. AFree: the room where it goes, -1 when not known }
+function OpenToExtractAll(const AFileName: string; ACodePage: Integer; AFree: Int64): TArchive;
 { every method, also those of ZIP that only the library knows. AItems nil: all }
 procedure ExtractItems(AArchive: TArchive; const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState);
 { what has one of these paths, and everything below the folders among them, in the order of the archive }
@@ -249,6 +252,45 @@ begin
     Exit(TDiskArchive.Create(Main, Disk, AState));
   Result := if TUdfArchive.Recognize(Main) then OpenUdf(Main, ACodePage, AState)
     else TNativeArchive.Create(Main, ACodePage, AState, APassword);
+end;
+
+function OpenToExtractAll(const AFileName: string; ACodePage: Integer; AFree: Int64): TArchive;
+const
+  { what is in a packed file is not known before it is unpacked: with less room than this the list is read first,
+    which tells whether it fits }
+  RoomFactor = 16;
+  Marks: array[0..3] of TBytes = ([$1F, $8B], [$FD, $37, $7A, $58, $5A, $00], [$28, $B5, $2F, $FD], [$42, $5A, $68]);
+begin
+  Result := nil;
+  if not NativeAvailable then
+    Exit;
+  try
+    var Main := TVolumes.MainPart(ExpandFileName(AFileName));
+    if not FileExists(Main) then
+      Exit;
+    var Start: array[0..5] of Byte;
+    var Size: Int64;
+    var Source := TVolumeReader.Create(Main);
+    try
+      Size := Source.Size;
+      if Source.Read(Start, SizeOf(Start)) <> SizeOf(Start) then
+        Exit;
+    finally
+      Source.Free;
+    end;
+    if (AFree >= 0) and (AFree div RoomFactor < Size) then
+      Exit;
+    { a disk image can begin with a packed part }
+    if TDiskArchive.KindOf(Main) <> dkNone then
+      Exit;
+    for var Mark in Marks do
+      if CompareMem(@Start[0], @Mark[0], Length(Mark)) then
+        Exit(TNativeArchive.CreateDeferred(Main, ACodePage));
+  except
+    { opening it the usual way says what is wrong }
+    on EArchiveProblem do ;
+    on EStreamError do ;
+  end;
 end;
 
 function OpenArchive(const AFileName: string; ACodePage: Integer; AState: TJobState;

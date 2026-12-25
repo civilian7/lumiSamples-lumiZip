@@ -25,7 +25,7 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   end;
 
-  { to what this program was made with. A link of the platform has no line under it }
+  { to what this program was made with: its address on a ground of the accent colour, as the chip of the program }
   TStudioLink = class(TLinkLabel)
   private
     FHot: Boolean;
@@ -107,12 +107,11 @@ constructor TStudioLink.Create(AOwner: TComponent);
 begin
   inherited;
   AutoSize := False;
-  Alignment := taCenter;
-  Width := 108;
+  Width := 134;
   Height := 24;
   { as the window's own buttons }
   TabStop := False;
-  Caption := 'visit lumiStudio';
+  Caption := 'lumistudio.dev';
   URL := 'https://lumistudio.dev';
   Hint := Tr(StudioHint);
   ShowHint := True;
@@ -120,9 +119,17 @@ end;
 
 procedure TStudioLink.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
+  const Padding = 11;
+  const Dot = 3;
   D2D.Clear(ParentBgColor);
-  StyleApplyFont(ResolvedStyle(if FHot then Vcl.Style.ssHover else Vcl.Style.ssNormal));
-  D2D.DrawTextRect(ClientRect, Caption, Alignment, Theme(if FHot then 'accent' else 'text.secondary'), 1.0, 4, True, FHot);
+  var Area := ClientRect;
+  var Accent := Theme('accent');
+  D2D.FillRoundRect(Area, Area.Height div 2, BlendColor(ParentBgColor, Accent, if FHot then 0.26 else 0.12));
+  D2D.FillCircle(Sc(Padding + Dot), Area.Height div 2, Sc(Dot), Accent);
+  D2D.SetFont(Font.Name, 9, False);
+  { the arrow of a link that leaves the program }
+  D2D.DrawTextRect(Rect(Sc(Padding + 2 * Dot + 6), 0, Area.Right, Area.Bottom), Caption + '  ↗', taLeftJustify,
+    if FHot then Theme('text') else BlendColor(Accent, Theme('text'), 0.3), 1, 0, False);
 end;
 
 procedure TStudioLink.CMMouseEnter(var Message: TMessage);

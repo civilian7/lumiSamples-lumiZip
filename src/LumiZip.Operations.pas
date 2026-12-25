@@ -271,7 +271,12 @@ begin
   ATaken := 0;
   ALeft := 0;
   AFolder := ARequest.Folder;
-  var Archive := OpenArchive(ARequest.ArchiveName, ARequest.CodePage, AState, ARequest.Password);
+  { all of it, to a folder that does not depend on what is inside: the list need not be read first }
+  var Archive: TArchive := nil;
+  if (ARequest.Paths = nil) and (ARequest.Target <> etSmart) and not ARequest.Reclaim and not Settings.ScanBeforeExtract then
+    Archive := OpenToExtractAll(ARequest.ArchiveName, ARequest.CodePage, FreeSpaceAt(AFolder));
+  if Archive = nil then
+    Archive := OpenArchive(ARequest.ArchiveName, ARequest.CodePage, AState, ARequest.Password);
   try
     var Items: TArchiveItems := nil;
     if ARequest.Paths <> nil then

@@ -34,8 +34,16 @@ type
     FLocked: TLockedArchive;
     { a .7z in one part }
     FCanModify: Boolean;
+    { the list is not read yet }
+    FDeferred: Boolean;
+    { a name the library could not convert is in this computer's page }
+    FNamesByPage: Boolean;
     function IsTop(const AEntry): Boolean;
+    function AddItem(const AEntry; ABridge: TObject): TArchiveItem;
     function ReadList(ABridge: TObject; AState: TJobState): Integer;
+    procedure LoadList(AState: TJobState);
+    { everything, the list being read on the way. False: nothing is out, this way does not read the file }
+    function TakeAll(ASink: TExtractSink; AState: TJobState): Boolean;
     function ItemName(const AEntry; AIndex: Integer): string;
     { Extract, when the password is known or not needed }
     procedure Take(const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState);
@@ -48,6 +56,9 @@ type
     { reads the list of files: for a compressed tar that means reading all of it, so AState can stop it.
       APassword: needed here only when the names are encrypted too; AState is asked for it when it does not fit }
     constructor Create(const AFileName: string; ACodePage: Integer; AState: TJobState; const APassword: string = '');
+    { for a file that is only packed (a tar in gzip, xz, zstd or bzip2), when everything is to be extracted: the list
+      is read while that is done. Reading it first unpacks all of the file once more. Until then Items is empty }
+    constructor CreateDeferred(const AFileName: string; ACodePage: Integer);
     destructor Destroy; override;
     function PasswordFits(const APassword: string): Boolean; override;
     function PasswordIsSure: Boolean; override;
@@ -316,6 +327,15 @@ begin
   Result := '';
   if Entry.Name <> nil then
     Result := Entry.Name;
+  if (Result = '') and (Entry.RawName <> nil) and FNamesByPage then
+  begin
+    var Count := MultiByteToWideChar(GetACP, 0, Entry.RawName, -1, nil, 0);
+    if Count > 1 then
+    begin
+      SetLength(Result, Count - 1);
+      MultiByteToWideChar(GetACP, 0, Entry.RawName, -1, PChar(Result), Count);
+    end;
+  end;
   if (Result = '') and (Entry.RawName <> nil) then
     Result := string(UTF8String(Entry.RawName));
   Result := NormalizeItemPath(Result);
@@ -354,6 +374,31 @@ begin
 end;
 
 { 0: to the end; -1: an error on the way }
+function TNativeArchive.AddItem(const AEntry; ABridge: TObject): TArchiveItem;
+begin
+  var Entry: TNativeEntry := TNativeEntry(AEntry);
+  var Item := TArchiveItem.Create;
+  FItems.Add(Item);
+  Item.Position := FItems.Count - 1;
+  Item.SetPath(ItemName(Entry, Item.Position));
+  FMissingNames := FMissingNames or not FRaw and (Entry.Name = nil);
+  case Entry.Kind of
+    KindFile: Item.Kind := ikFile;
+    KindFolder: Item.Kind := ikFolder;
+  else
+    Item.Kind := ikLink;
+  end;
+  Item.Size := if Item.Kind = ikFolder then 0 else Entry.Size;
+  Item.PackedSize := if FRaw then TBridge(ABridge).InputSize else -1;
+  if Entry.Modified <> NoTime then
+    Item.Modified := UnixToDateTime(Entry.Modified, False);
+  { the library sees an archive without a password then }
+  Item.Encrypted := if FLocked = nil then Entry.Encrypted <> 0
+    else (Item.Position < FLocked.Entries.Count) and (FLocked.Entries[Item.Position].Run <> nil);
+  FHasEncrypted := FHasEncrypted or Item.Encrypted;
+  Result := Item;
+end;
+
 function TNativeArchive.ReadList(ABridge: TObject; AState: TJobState): Integer;
 var
   Entry: TNativeEntry;
@@ -362,30 +407,8 @@ begin
   Result := LaNext(Bridge.Handle, Entry);
   while Result = 1 do
   begin
-    if IsTop(Entry) then
-    begin
-      Result := LaNext(Bridge.Handle, Entry);
-      Continue;
-    end;
-    var Item := TArchiveItem.Create;
-    FItems.Add(Item);
-    Item.Position := FItems.Count - 1;
-    Item.SetPath(ItemName(Entry, Item.Position));
-    FMissingNames := FMissingNames or not FRaw and (Entry.Name = nil);
-    case Entry.Kind of
-      KindFile: Item.Kind := ikFile;
-      KindFolder: Item.Kind := ikFolder;
-    else
-      Item.Kind := ikLink;
-    end;
-    Item.Size := if Item.Kind = ikFolder then 0 else Entry.Size;
-    Item.PackedSize := if FRaw then Bridge.InputSize else -1;
-    if Entry.Modified <> NoTime then
-      Item.Modified := UnixToDateTime(Entry.Modified, False);
-    { the library sees an archive without a password then }
-    Item.Encrypted := if FLocked = nil then Entry.Encrypted <> 0
-      else (Item.Position < FLocked.Entries.Count) and (FLocked.Entries[Item.Position].Run <> nil);
-    FHasEncrypted := FHasEncrypted or Item.Encrypted;
+    if not IsTop(Entry) then
+      AddItem(Entry, Bridge);
     Result := LaNext(Bridge.Handle, Entry);
   end;
 end;
@@ -402,22 +425,36 @@ begin
     FHasEncrypted := True;
     NeedPassword(AState, nil);
   end;
+  LoadList(AState);
+end;
+
+constructor TNativeArchive.CreateDeferred(const AFileName: string; ACodePage: Integer);
+begin
+  inherited Create(AFileName);
+  FCodePage := ACodePage;
+  FDeferred := True;
+end;
+
+procedure TNativeArchive.LoadList(AState: TJobState);
+begin
+  FDeferred := False;
+  FNamesByPage := False;
   var Failure := '';
   { without a page given: names that are not UTF-8 are in this computer's page. The library leaves out a name it cannot
     convert, so the list is read again. Last, a single file without an archive around it }
-  var Pages: TArray<Integer> := if ACodePage > 0 then [ACodePage] else [65001, Integer(GetACP)];
+  var Pages: TArray<Integer> := if FCodePage > 0 then [FCodePage] else [65001, Integer(GetACP)];
   for var Attempt := 0 to Length(Pages) do
   begin
     FRaw := Attempt = Length(Pages);
     if FRaw and (FLocked <> nil) then
       Break;
-    if FRaw and not MatchText(ExtractFileExt(AFileName), ['.gz', '.bz2', '.xz', '.zst']) then
+    if FRaw and not MatchText(ExtractFileExt(FFileName), ['.gz', '.bz2', '.xz', '.zst']) then
       Break;
     FNamePage := if FRaw then 0 else Pages[Attempt];
     FItems.Clear;
     FHasEncrypted := False;
     FMissingNames := False;
-    var Bridge := OpenBridge(AFileName, FNamePage, FRaw, AState, FLocked, '', True);
+    var Bridge := OpenBridge(FFileName, FNamePage, FRaw, AState, FLocked, '', True);
     try
       AState.Start(Bridge.InputSize);
       Bridge.CountInput := True;
@@ -429,7 +466,7 @@ begin
         FHasEncrypted := True;
         FItems.Clear;
         NeedPassword(AState, nil);
-        Bridge := OpenBridge(AFileName, FNamePage, FRaw, AState, FLocked, FPassword);
+        Bridge := OpenBridge(FFileName, FNamePage, FRaw, AState, FLocked, FPassword);
         AState.Start(Bridge.InputSize);
         Bridge.CountInput := True;
         Status := ReadList(Bridge, AState);
@@ -463,7 +500,7 @@ begin
           else Tr('파일이 손상되어 목록의 일부만 읽었습니다: ')) + Text);
       end
       else
-        FCanModify := IsWholeSevenZip(AFileName);
+        FCanModify := IsWholeSevenZip(FFileName);
       Exit;
     finally
       Bridge.Free;
@@ -471,7 +508,7 @@ begin
   end;
   raise EArchiveProblem.Create(
     if Failure <> '' then Failure
-    else Tr('이 파일(%s)은 압축 파일이 아니거나 지원하지 않는 포맷입니다.', [ExtractFileName(AFileName)]));
+    else Tr('이 파일(%s)은 압축 파일이 아니거나 지원하지 않는 포맷입니다.', [ExtractFileName(FFileName)]));
 end;
 
 destructor TNativeArchive.Destroy;
@@ -668,9 +705,73 @@ end;
 
 procedure TNativeArchive.Extract(const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState);
 begin
+  if FDeferred then
+  begin
+    if (AItems = nil) and TakeAll(ASink, AState) then
+      Exit;
+    LoadList(AState);
+  end;
   if FLocked <> nil then
     NeedPassword(AState, AItems);
   Take(AItems, ASink, AState);
+end;
+
+function TNativeArchive.TakeAll(ASink: TExtractSink; AState: TJobState): Boolean;
+var
+  Entry: TNativeEntry;
+begin
+  Result := False;
+  var Buffer: TBytes;
+  SetLength(Buffer, BufferSize);
+  { a tar, else a single file that is packed }
+  for var Raw := False to MatchText(ExtractFileExt(FFileName), ['.gz', '.bz2', '.xz', '.zst']) do
+  begin
+    FRaw := Raw;
+    { without a page given the library is told none: a name that is not UTF-8 then comes as it is in the file, and is
+      taken to be in this computer's page. Told UTF-8, it gives nothing for such a name, and the list is read again }
+    FNamePage := if Raw then 0 else Max(FCodePage, 0);
+    FNamesByPage := not Raw and (FCodePage <= 0);
+    var Bridge := OpenBridge(FFileName, FNamePage, FRaw, AState);
+    try
+      AState.Start(Bridge.InputSize);
+      Bridge.CountInput := True;
+      var Status := LaNext(Bridge.Handle, Entry);
+      if Bridge.Cancelled then
+        Bridge.Fail('');
+      { not read this way: nothing is out, and reading the list first says what is wrong in its own words }
+      if Status <> 1 then
+        Continue;
+      Result := True;
+      FDeferred := False;
+      FFormatName := LaFormatName(Bridge.Handle);
+      if Bridge.PackedFile <> nil then
+        FFormatName := FFormatName + ' + bzip2';
+      while Status = 1 do
+      begin
+        if not IsTop(Entry) then
+        begin
+          var Item := AddItem(Entry, Bridge);
+          try
+            ExtractEntry(Bridge, Item, ASink, AState, Buffer);
+          except
+            on EJobCancelled do
+              raise;
+            on Problem: Exception do
+              AState.AddProblem(Item.Path + ': ' + Problem.Message);
+          end;
+          AState.ItemDone;
+        end;
+        Status := LaNext(Bridge.Handle, Entry);
+      end;
+      if Status < 0 then
+        Bridge.Fail(Tr('파일이 손상되었습니다.'));
+      Exit;
+    finally
+      Bridge.Free;
+    end;
+  end;
+  FRaw := False;
+  FNamesByPage := False;
 end;
 
 procedure TNativeArchive.Take(const AItems: TArchiveItems; ASink: TExtractSink; AState: TJobState);
