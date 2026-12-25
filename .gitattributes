@@ -1,0 +1,8 @@
+* text=auto
+*.ico binary
+tests/data/alzip/*.* binary
+tests/data/alzip/*.md text
+tests/data/alzip/*.json text
+tests/data/locked/* binary
+tests/data/locked/*.md text -binary
+tests/data/locked/*.json text -binary
