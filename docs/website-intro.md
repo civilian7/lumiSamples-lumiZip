@@ -4,7 +4,7 @@
 
 압축 프로그램은 많습니다. lumiZip은 그중에서도 빠르고 광고가 없으며 내 파일을 안전하게 다룹니다. 무료이고 소스도 공개되어 있습니다.
 
-**[내려받기](https://github.com/civilian7/lumiSamples-lumiZip/releases/latest)** · 버전 1.2.1 · Windows 10, 11(64비트) · [사용 설명서](https://github.com/civilian7/lumiSamples-lumiZip/blob/main/docs/manual.md)
+**[내려받기](https://github.com/civilian7/lumiSamples-lumiZip/releases/latest)** · 버전 1.2.2 · Windows 10, 11(64비트) · [사용 설명서](https://github.com/civilian7/lumiSamples-lumiZip/blob/main/docs/manual.md)
 
 <img src="images/main.png" width="100%" alt="압축 파일을 풀지 않고 안에 든 사진을 미리 보는 lumiZip 화면">
 
