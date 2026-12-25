@@ -138,6 +138,12 @@ lumi\bin\lumi.exe build lumiSamples-lumiZip
 
 ZIP 이외의 형식을 쓰려면 `native\build.ps1`로 `lumiarc.dll`도 빌드해야 합니다. 탐색기 메뉴에 쓰는 `lumizipmenu.dll`도 함께 만들어집니다. Visual Studio의 C++ 도구가 필요합니다.
 
+## 후원
+
+lumiZip은 무료이고 소스를 공개합니다. 도움이 되었다면 후원으로 응원해 주세요. 시험하고 고치고 새 형식과 기능을 넣는 시간에 쓰입니다.
+
+[♥ GitHub Sponsors에서 후원하기](https://github.com/sponsors/civilian7) · [후원자 목록](SPONSORS.md)
+
 ## 라이선스
 
 [MIT](LICENSE)

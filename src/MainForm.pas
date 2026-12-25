@@ -206,6 +206,7 @@ type
     procedure ActionsUpdate(Action: TBasicAction; var Handled: Boolean);
     procedure MoreClick(Sender: TObject);
     procedure PageClick(Sender: TObject);
+    procedure SponsorClick(Sender: TObject);
     procedure ListMenuPopup(Sender: TObject);
     procedure RecentMenuPopup(Sender: TObject);
     procedure PlaceTitleTools(Sender: TObject);
@@ -451,6 +452,9 @@ begin
   FNodes := TDictionary<string, TTreeNode>.Create;
   FOpened := TList<TOpenedFile>.Create;
   FSortColumn := ColumnName;
+  { for the status bar's link to the sponsors: the platform has no heart }
+  TSvgIconRegistry.Add('heart', 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09' +
+    'C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z');
   CommandBar.Padding.Left := 4;
   CommandBar.Padding.Top := 6;
   CommandBar.Padding.Right := 4;
@@ -2215,6 +2219,13 @@ begin
     PageMenu.AddItem(Tr(PageNames[I]), ReadWithPage(PageCodes[I])).Checked := FCodePage = PageCodes[I];
   var Place := StatusBar.ClientToScreen(Point(StatusBar.Panels.Find('page').Bounds.Left, Round(StatusBar.Height)));
   PageMenu.Popup(Place.X, Place.Y);
+end;
+
+procedure TMainWindow.SponsorClick(Sender: TObject);
+const
+  Sponsors = 'https://github.com/sponsors/civilian7';
+begin
+  OpenInBrowser(Sponsors);
 end;
 
 { ---- settings, view, tools ---- }
