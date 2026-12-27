@@ -10,6 +10,7 @@ $out = Join-Path $Sample 'out\native'
 if ($LASTEXITCODE) { throw "configure failed ($LASTEXITCODE)" }
 & $vs.CMake --build $out --config Release --target lumiarc lumizipmenu -- /nologo /verbosity:minimal /m
 if ($LASTEXITCODE) { throw "build failed ($LASTEXITCODE)" }
+'lumiarc.dll', 'lumizipmenu.dll' | ForEach-Object { Assert-StaticRuntime $vs (Join-Path $out "Release\$_") }
 $bin = Join-Path $Sample 'bin'
 New-Item -ItemType Directory -Force $bin | Out-Null
 Copy-Item (Join-Path $out 'Release\lumiarc.dll'), (Join-Path $out 'Release\lumizipmenu.dll') $bin -Force
