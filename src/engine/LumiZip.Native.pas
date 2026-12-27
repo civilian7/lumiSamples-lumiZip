@@ -118,6 +118,8 @@ type
 
 var
   LibraryHandle: HMODULE;
+  { why it is not loaded }
+  LoadProblem: Cardinal;
   LaOpenRead: function(ARead: TReadCallback; ASeek: TSeekCallback; AContext: Pointer; ACharset: PAnsiChar;
     ARaw: Integer): Pointer; stdcall;
   LaNext: function(AHandle: Pointer; var AEntry: TNativeEntry): Integer; stdcall;
@@ -140,7 +142,10 @@ procedure LoadNative;
 begin
   LibraryHandle := LoadLibrary(PChar(ExtractFilePath(ParamStr(0)) + LibraryName));
   if LibraryHandle = 0 then
+  begin
+    LoadProblem := GetLastError;
     Exit;
+  end;
   @LaOpenRead := GetProcAddress(LibraryHandle, 'LaOpenRead');
   @LaNext := GetProcAddress(LibraryHandle, 'LaNext');
   @LaRead := GetProcAddress(LibraryHandle, 'LaRead');
@@ -156,7 +161,7 @@ end;
 procedure NeedNative;
 begin
   if not NativeAvailable then
-    raise EArchiveProblem.Create(Tr('이 형식에는 lumiarc.dll 이 필요합니다. native\build.ps1 로 만들어 주세요.'));
+    raise EArchiveProblem.Create(Tr('이 형식에 필요한 lumiarc.dll을 불러오지 못했습니다: ') + SysErrorMessage(LoadProblem));
 end;
 
 type

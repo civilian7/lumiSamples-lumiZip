@@ -454,7 +454,7 @@ rn <압축 파일> <이전 이름> <새 이름>	rn <archive> <old name> <new nam
 이 파일(%s)은 압축 파일이 아니거나 지원하지 않는 포맷입니다.	This file (%s) is not an archive, or its format is not supported.
 이 파일로 되살릴 수 있을지도 모릅니다: 	This file may be able to repair it: 
 이 폴더를 보관한 파일이 아닙니다: 	This archive is not a backup of this folder: 
-이 형식에는 lumiarc.dll 이 필요합니다. native\build.ps1 로 만들어 주세요.	This format requires lumiarc.dll. Build it with native\build.ps1.
+이 형식에 필요한 lumiarc.dll을 불러오지 못했습니다: 	Could not load lumiarc.dll, which this format needs: 
 이 형식에는 설명을 쓸 수 없습니다. ZIP 파일에만 쓸 수 있습니다.	This format cannot hold a comment. Only ZIP files can.
 이 형식으로는 변환할 수 없습니다: 	Cannot convert to this format: 
 이대로 저장하시겠습니까?	Save these settings?

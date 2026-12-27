@@ -2967,6 +2967,27 @@ def packed_tar_once(d):
     assert files(d / 'tight') == want
 
 
+@test
+def library_missing(d):
+    """without lumiarc.dll, or with one Windows does not load, ZIP goes on and the others say why"""
+    s = d / '자료'
+    s.mkdir()
+    (s / '하나.txt').write_bytes(b'one' * 1000)
+    (d / 'app').mkdir()
+    exe = d / 'app' / 'LumiZip.exe'
+    shutil.copy(EXE, exe)
+    for library in (None, b'not a library'):
+        if library:
+            (d / 'app' / 'lumiarc.dll').write_bytes(library)
+        for name, code in ('a.zip', 0), ('a.7z', 1):
+            r = subprocess.run([str(exe), 'c', '-y', str(d / name), str(s)], capture_output=True, timeout=60)
+            assert r.returncode == code, (name, r.returncode, r.stderr)
+        said = r.stderr.decode('utf-8', 'replace')
+        assert 'lumiarc.dll' in said and 'build.ps1' not in said, said
+        assert len(said.strip().split(': ', 1)[-1]) > 5, said
+        (d / 'a.zip').unlink()
+
+
 def one(t):
     d = WORK / t.__name__
     if d.exists():
