@@ -30,6 +30,7 @@ type
   TDragData = class(TInterfacedObject, IDataObject, IDataObjectAsyncCapability)
   private
     FFiles: IDataObject;
+    FMoveFiles: Boolean;
     FArchiveName: string;
     FCodePage: Integer;
     { opened anew when the first file is asked for: the program may close its own meanwhile }
@@ -60,6 +61,9 @@ type
     function IsVirtual: Boolean;
     { the button was let go: what was answered now stays. True: virtual files, nothing is to be extracted }
     function Drop: Boolean;
+    { other files on the disk in place of those the drag began with, on the drive they are dropped on: the target is
+      asked to move them. Before the drop is told }
+    procedure ReplaceFiles(const AFiles: IDataObject);
 
     function GetData(constref pformatetcIn: FORMATETC; out pmedium: STGMEDIUM): HRESULT; stdcall;
     function GetDataHere(constref pformatetc: FORMATETC; out pmedium: STGMEDIUM): HRESULT; stdcall;
@@ -454,6 +458,12 @@ begin
   FDropped := True;
 end;
 
+procedure TDragData.ReplaceFiles(const AFiles: IDataObject);
+begin
+  FFiles := AFiles;
+  FMoveFiles := True;
+end;
+
 function TDragData.Descriptors: HGLOBAL;
 begin
   var Bytes := SizeOf(Cardinal) + Length(FEntries) * SizeOf(FILEDESCRIPTORW);
@@ -540,7 +550,19 @@ begin
     Exit;
   end;
   if not IsVirtual then
+  begin
+    { chosen while the files were on another drive, the target would copy them }
+    if FMoveFiles and (Format = FEffectFormat) then
+    begin
+      var Effect := Number(DROPEFFECT_MOVE);
+      if Effect = 0 then
+        Exit(E_OUTOFMEMORY);
+      pmedium.tymed := TYMED_HGLOBAL;
+      pmedium.u.hGlobal := Effect;
+      Exit(S_OK);
+    end;
     Exit(FFiles.GetData(pformatetcIn, pmedium));
+  end;
 
   for var FileFormat in FFileFormats do
     if Format = FileFormat then
@@ -563,9 +585,13 @@ end;
 
 function TDragData.QueryGetData(constref pformatetc: FORMATETC): HRESULT;
 begin
-  if not IsVirtual then
-    Exit(FFiles.QueryGetData(pformatetc));
   var Format := pformatetc.cfFormat;
+  if not IsVirtual then
+  begin
+    if FMoveFiles and (Format = FEffectFormat) then
+      Exit(S_OK);
+    Exit(FFiles.QueryGetData(pformatetc));
+  end;
   for var FileFormat in FFileFormats do
     if Format = FileFormat then
       Exit(DV_E_FORMATETC);
