@@ -1,8 +1,9 @@
 unit LumiZip.DragOut;
 
-{ Files and folders of an archive dragged to Explorer and other programs. They are extracted when the button is let
-  go, not before: a large archive takes long, and a button let go meanwhile dropped nothing. Until then empty files
-  and folders with their names are dragged. }
+{ Files and folders of an archive dragged to Explorer and other programs. Nothing is extracted before the button is
+  let go: a large archive takes long, and a button let go meanwhile dropped nothing. Explorer takes the files of a ZIP
+  straight to where they are dropped (LumiZip.VirtualFiles). For other targets and archives they are extracted into the
+  temporary folder at the drop, empty files and folders with their names being dragged until then. }
 
 interface
 
@@ -20,6 +21,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.Classes,
+  System.StrUtils,
   System.IOUtils,
   System.Generics.Collections,
   Winapi.Windows,
@@ -29,24 +32,27 @@ uses
   LumiZip.Sinks,
   LumiZip.Files,
   LumiZip.Settings,
-  LumiZip.Operations;
+  LumiZip.Operations,
+  LumiZip.VirtualFiles;
 {$ENDREGION}
 
 type
   TItemsDropSource = class(TInterfacedObject, IDropSource)
   private
+    FData: TDragData;
     FFill: TFunc<Boolean>;
     FEffect: Longint;
     FFilling: Boolean;
   public
-    constructor Create(const AFill: TFunc<Boolean>);
+    constructor Create(AData: TDragData; const AFill: TFunc<Boolean>);
     function QueryContinueDrag(fEscapePressed: BOOL; grfKeyState: Longint): HRESULT; stdcall;
     function GiveFeedback(dwEffect: Longint): HRESULT; stdcall;
   end;
 
-constructor TItemsDropSource.Create(const AFill: TFunc<Boolean>);
+constructor TItemsDropSource.Create(AData: TDragData; const AFill: TFunc<Boolean>);
 begin
   inherited Create;
+  FData := AData;
   FFill := AFill;
 end;
 
@@ -72,6 +78,8 @@ begin
     Exit(S_OK);
   if (FEffect = DROPEFFECT_NONE) or OverOwnWindow then
     Exit(DRAGDROP_S_CANCEL);
+  if FData.Drop then
+    Exit(DRAGDROP_S_DROP);
   { the target reads the files only when this has returned }
   FFilling := True;
   try
@@ -85,6 +93,41 @@ function TItemsDropSource.GiveFeedback(dwEffect: Longint): HRESULT;
 begin
   FEffect := dwEffect;
   Result := DRAGDROP_S_USEDEFAULTCURSORS;
+end;
+
+{ a window of Explorer or the desktop is under the pointer }
+function OverExplorer: Boolean;
+begin
+  var Point: TPoint;
+  if not GetCursorPos(Point) then
+    Exit(False);
+  var Name: array[0..63] of Char;
+  var Length := GetClassName(GetAncestor(WindowFromPoint(Point), GA_ROOT), @Name[0], 64);
+  var ClassName: string;
+  SetString(ClassName, PChar(@Name[0]), Length);
+  Result := MatchStr(ClassName, ['CabinetWClass', 'Progman', 'WorkerW']);
+end;
+
+{ the zone of the archive's mark of the web, when it is to go to what comes out; -1: none }
+function ZoneOf(const AArchive: string): Integer;
+begin
+  Result := -1;
+  if not Settings.CopyZone then
+    Exit;
+  try
+    var Lines := TStringList.Create;
+    var Stream := TFileStream.Create(AArchive + ':Zone.Identifier', fmOpenRead or fmShareDenyNone);
+    try
+      Lines.LoadFromStream(Stream);
+      Result := StrToIntDef(Lines.Values['ZoneId'], -1);
+    finally
+      Stream.Free;
+      Lines.Free;
+    end;
+  except
+    on EStreamError do
+      Result := -1;
+  end;
 end;
 
 { empty files and folders where the topmost ones will be }
@@ -123,13 +166,22 @@ begin
   var Paths := APaths;
   var Base := ABase;
   var Folder := TPath.Combine(WorkFolder, IntToHex(Random(MaxInt), 8));
-  var Data := ShellDataObject(MakeStandIns(Archive, Paths, Base, Folder));
-  if Data = nil then
+  var Files := ShellDataObject(MakeStandIns(Archive, Paths, Base, Folder));
+  if Files = nil then
     Exit;
+  var Zone := ZoneOf(Archive.FileName);
+  var DragData := TDragData.Create(Files, Archive, Paths, Base, Settings.ComposeNames, Zone,
+    function: Boolean
+    begin
+      { Explorer marks only programs it is given this way: a document or a script would lose the mark of a file from
+        the Internet (zone 3 and above), so those archives are extracted by this program }
+      Result := (Zone < 3) and OverExplorer;
+    end);
+  var Data: IDataObject := DragData;
 
   { OLE's drag needs OLE, not only COM, on this thread (once more is counted and harmless) }
   OleInitialize(nil);
-  var Source: IDropSource := TItemsDropSource.Create(
+  var Source: IDropSource := TItemsDropSource.Create(DragData,
     function: Boolean
     begin
       Result := ExtractInto(Archive, Paths, Base, Folder);

@@ -89,6 +89,7 @@ Windows SDK가 필요하다. 패키지에는 서명이 없다. 스토어가 서�
 | `src\LumiZip.Operations` | 창과 명령줄이 함께 쓰는 작업 |
 | `src\LumiZip.Commands` | 명령줄 |
 | `src\LumiZip.Shell` | 탐색기 메뉴, 파일 연결, 클립보드, 악성코드 검사(AMSI) |
+| `src\LumiZip.DragOut`, `LumiZip.VirtualFiles` | 탐색기로 끌기. 받은 파일 표시가 없고 암호가 없는 ZIP은 놓은 폴더에 바로 풀고, 나머지는 놓는 순간에 임시 폴더에 푼다 |
 | `src\LumiZip.DialogForms` | 대화상자의 공통 폼. 고정 크기이고 버튼 줄이 바닥에 붙는다 |
 | `src\engine\LumiZip.Recovery`, `native\par2.c` | 복구 파일(PAR2) |
 | `src\engine\LumiZip.SevenZip`, `LumiZip.SevenZipEdit`, `LumiZip.SevenZipHeader` | 7Z 쓰기, 수정, 헤더의 구조 |
