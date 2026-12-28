@@ -37,6 +37,7 @@ type
     ShowButton: TButton;
     DeleteButton: TButton;
     CloseButton: TButton;
+    Footer: TPanel;
     procedure WindowShow(Sender: TObject);
     procedure WindowDropFiles(Sender: TObject; const AFiles: TArray<string>; X, Y: Single);
     procedure FolderChange(Sender: TObject);

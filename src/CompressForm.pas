@@ -61,6 +61,7 @@ type
     DeleteProfileButton: TButton;
     StartButton: TButton;
     CancelButton: TButton;
+    Footer: TPanel;
     procedure WindowShow(Sender: TObject);
     procedure WindowDropFiles(Sender: TObject; const AFiles: TArray<string>; X, Y: Single);
     procedure ListSelect(Sender: TObject);

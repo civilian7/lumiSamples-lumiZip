@@ -1,22 +1,21 @@
 format 1
 
 form CompareWindow: TCompareWindow {
-  Caption = "폴더와 비교"
   Width = 860
   Height = 540
+  Caption = "폴더와 비교"
   BorderStyle = bsDialog
   StartPosition = spScreenCenter
   OnShow = WindowShow
-
   ArchiveCaption: TLabel {
-    Bounds = (16, 18, 84, 20)
+    Bounds = (16, 18, 65, 15)
     Caption = "압축 파일:"
   }
   ArchiveLabel: TLabel {
     Bounds = (104, 18, 736, 20)
   }
   FolderCaption: TLabel {
-    Bounds = (16, 44, 84, 20)
+    Bounds = (16, 44, 37, 15)
     Caption = "폴더:"
   }
   FolderLabel: TLabel {
@@ -28,29 +27,32 @@ form CompareWindow: TCompareWindow {
   SameBox: TCheckBox {
     Bounds = (640, 74, 200, 24)
     Caption = "같은 파일도 보기(&S)"
-    TabOrder = 0
     OnClick = SameClick
   }
   List: TListView {
     Bounds = (20, 106, 820, 364)
+    TabOrder = 1
+    Border = {
+      Visible = true
+    }
     Columns = [
       {
         Caption = "이름"
         Width = 320
       }
       {
+        Alignment = taRightJustify
         Caption = "압축 파일의 크기"
         Width = 130
-        Alignment = taRightJustify
       }
       {
         Caption = "수정한 날짜"
         Width = 120
       }
       {
+        Alignment = taRightJustify
         Caption = "폴더의 크기"
         Width = 110
-        Alignment = taRightJustify
       }
       {
         Caption = "수정한 날짜"
@@ -61,27 +63,26 @@ form CompareWindow: TCompareWindow {
         Width = 0
       }
     ]
-    TabOrder = 1
     OnSelect = ListSelect
     OnItemDblClick = ListDblClick
   }
   Footer: TPanel {
-    Bounds = (0, 0, 860, 52)
+    Height = 52
     Align = alBottom
     ShowButton: TButton {
       Bounds = (16, 10, 140, 30)
-      Caption = "폴더에서 보기(&O)"
       TabOrder = 2
+      Caption = "폴더에서 보기(&O)"
       OnClick = ShowClick
     }
     CloseButton: TButton {
       Bounds = (724, 10, 116, 30)
+      TabOrder = 3
       Anchors = [akTop, akRight]
-      Caption = "닫기"
       Cancel = true
+      Caption = "닫기"
       Default = true
       ModalResult = 2
-      TabOrder = 3
     }
   }
 }

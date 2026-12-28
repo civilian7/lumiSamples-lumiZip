@@ -32,6 +32,7 @@ type
     List: TListView;
     ShowButton: TButton;
     CloseButton: TButton;
+    Footer: TPanel;
     procedure WindowShow(Sender: TObject);
     procedure SameClick(Sender: TObject);
     procedure ListSelect(Sender: TObject);
