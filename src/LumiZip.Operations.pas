@@ -76,6 +76,8 @@ function ArchivesAmong(const ANames: TArray<string>): TArray<string>;
 { into the work folder, for opening, dragging, copying; the paths of the topmost files and folders }
 function ExtractForUse(AArchive: TArchive; const APaths: TArray<string>; const ABase: string;
   out AFiles: TArray<string>): Boolean;
+{ the same into a folder the caller has chosen }
+function ExtractInto(AArchive: TArchive; const APaths: TArray<string>; const ABase, AFolder: string): Boolean;
 function SaveCopy(const AFileName, ATarget: string): Boolean;
 { gives every file to the virus scanner; what it finds is listed as problems }
 function ScanArchive(AArchive: TArchive): TJobOutcome;
@@ -642,14 +644,24 @@ end;
 function ExtractForUse(AArchive: TArchive; const APaths: TArray<string>; const ABase: string;
   out AFiles: TArray<string>): Boolean;
 begin
-  var Paths := APaths;
   { each time a folder of its own: a file opened before may be open still }
   var Folder := TPath.Combine(WorkFolder, IntToHex(Random(MaxInt), 8));
+  Result := ExtractInto(AArchive, APaths, ABase, Folder);
+  AFiles := nil;
+  if Result then
+    AFiles := TDirectory.GetFileSystemEntries(Folder);
+end;
+
+function ExtractInto(AArchive: TArchive; const APaths: TArray<string>; const ABase, AFolder: string): Boolean;
+begin
+  var Paths := APaths;
+  var Base := ABase;
+  var Folder := AFolder;
   Result := RunJob(Tr('압축 풀기'),
     procedure(AState: TJobState)
     begin
       ForceDirectories(Folder);
-      var Sink := TDiskSink.Create(Folder, ABase, caOverwrite,
+      var Sink := TDiskSink.Create(Folder, Base, caOverwrite,
         if Settings.CopyZone then AArchive.FileName else '', AState);
       try
         Sink.ComposeNames := Settings.ComposeNames;
@@ -658,9 +670,6 @@ begin
         Sink.Free;
       end;
     end) = joDone;
-  AFiles := nil;
-  if Result then
-    AFiles := TDirectory.GetFileSystemEntries(Folder);
 end;
 
 function SaveCopy(const AFileName, ATarget: string): Boolean;

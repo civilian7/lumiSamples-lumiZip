@@ -115,6 +115,9 @@ type
     property Complete: Boolean read FComplete;
   end;
 
+{ where TDiskSink puts the item below its folder ('': nowhere). ABase ends with '/', or is '' }
+function PathBelow(AItem: TArchiveItem; const ABase: string; AComposeNames: Boolean): string;
+
 implementation
 
 {$REGION 'uses'}
@@ -171,6 +174,17 @@ begin
     if Name <> '' then
       Result := Result + (if Result = '' then '' else '\') + Name;
   end;
+end;
+
+{ ABase ends with '/', or is '' }
+function PathBelow(AItem: TArchiveItem; const ABase: string; AComposeNames: Boolean): string;
+begin
+  var Relative := if AComposeNames or (AItem.GivenPath = '') then AItem.Path else AItem.GivenPath;
+  if (ABase <> '') and StartsText(ABase, AItem.Path) then
+    { the base is of a Path: a GivenPath has other letters, but the same folders }
+    for var I := 1 to ABase.CountChar('/') do
+      Delete(Relative, 1, Pos('/', Relative));
+  Result := SafeRelativePath(Relative);
 end;
 
 constructor TDiskSink.Create(const AFolder, ABase: string; APolicy: TConflictAction; const AArchive: string;
@@ -474,12 +488,7 @@ end;
 function TDiskSink.Open(AItem: TArchiveItem): TStream;
 begin
   Result := nil;
-  var Relative := if FComposeNames or (AItem.GivenPath = '') then AItem.Path else AItem.GivenPath;
-  if (FBase <> '') and StartsText(FBase, AItem.Path) then
-    { the base is of a Path: a GivenPath has other letters, but the same folders }
-    for var I := 1 to FBase.CountChar('/') do
-      Delete(Relative, 1, Pos('/', Relative));
-  Relative := SafeRelativePath(Relative);
+  var Relative := PathBelow(AItem, FBase, FComposeNames);
   if Relative = '' then
   begin
     if AItem.Kind <> ikFolder then

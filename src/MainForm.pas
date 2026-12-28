@@ -370,7 +370,7 @@ uses
   Vcl.Dialogs,
   Vcl.InputDialog,
   Vcl.SelectDirectory,
-  Vcl.Shell.DragFiles,
+  LumiZip.DragOut,
   Launcher.Client,
   LumiZip.Volumes,
   LumiZip.Engine,
@@ -1600,8 +1600,7 @@ begin
   FPressed := '';
   FDragging := True;
   try
-    if ExtractForUse(FArchive, Paths, SelectionBase, var Files) and (Files <> nil) then
-      DragFilesOut(Files);
+    DragItemsOut(FArchive, Paths, SelectionBase);
   finally
     FDragging := False;
   end;
