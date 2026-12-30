@@ -38,6 +38,7 @@ uses
   LumiZip.Zip,
   LumiZip.Operations,
   LumiZip.Preview,
+  Vcl.Shell.ShellCtrls,
   LumiZip.FileViews,
   LumiZip.StartView,
   ProgressForm,

@@ -19,6 +19,7 @@ uses
   Vcl.ListView,
   Vcl.TextEditor.CodeEditor,
   LumiZip.Types,
+  Vcl.Shell.ShellCtrls,
   LumiZip.FileViews;
 {$ENDREGION}
 

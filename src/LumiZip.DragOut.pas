@@ -34,6 +34,7 @@ uses
   Winapi.ActiveX,
   Winapi.ShlObj,
   Vcl.Shell.DragFiles,
+  Vcl.Shell.VirtualFiles,
   LumiZip.Engine,
   LumiZip.Sinks,
   LumiZip.Files,
@@ -45,17 +46,17 @@ uses
 type
   TItemsDropSource = class(TInterfacedObject, IDropSource)
   private
-    FData: TDragData;
+    FData: TVirtualFilesData;
     FFill: TFunc<Boolean>;
     FEffect: Longint;
     FFilling: Boolean;
   public
-    constructor Create(AData: TDragData; const AFill: TFunc<Boolean>);
+    constructor Create(AData: TVirtualFilesData; const AFill: TFunc<Boolean>);
     function QueryContinueDrag(fEscapePressed: BOOL; grfKeyState: Longint): HRESULT; stdcall;
     function GiveFeedback(dwEffect: Longint): HRESULT; stdcall;
   end;
 
-constructor TItemsDropSource.Create(AData: TDragData; const AFill: TFunc<Boolean>);
+constructor TItemsDropSource.Create(AData: TVirtualFilesData; const AFill: TFunc<Boolean>);
 begin
   inherited Create;
   FData := AData;
@@ -248,7 +249,7 @@ begin
   if Files = nil then
     Exit;
   var Zone := ZoneOf(Archive.FileName);
-  var DragData := TDragData.Create(Files, Archive, Paths, Base, Settings.ComposeNames, Zone,
+  var DragData := VirtualFilesOf(Files, Archive, Paths, Base, Settings.ComposeNames, Zone,
     function: Boolean
     begin
       { Explorer marks only programs it is given this way: a document or a script would lose the mark of a file from

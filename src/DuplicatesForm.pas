@@ -17,6 +17,7 @@ uses
   Vcl.Panel,
   Vcl.Buttons,
   LumiZip.Duplicates,
+  Vcl.Shell.ShellCtrls,
   LumiZip.FileViews,
   LumiZip.DialogForms;
 {$ENDREGION}

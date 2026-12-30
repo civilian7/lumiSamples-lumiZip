@@ -20,6 +20,7 @@ uses
   LumiZip.Engine,
   LumiZip.Files,
   LumiZip.Sources,
+  Vcl.Shell.ShellCtrls,
   LumiZip.FileViews,
   LumiZip.DialogForms;
 {$ENDREGION}

@@ -17,7 +17,7 @@ uses
   Vcl.RangeControls,
   Vcl.Timers,
   LumiZip.Types,
-  LumiZip.Taskbar,
+  Vcl.TaskbarProgress,
   LumiZip.DialogForms;
 {$ENDREGION}
 
@@ -238,15 +238,15 @@ begin
   var Failed := FEnded and not FCancelled and (FState.ProblemCount > 0);
   { a window that stays open after its job has nothing to say but problems }
   if FEnded and not Failed then
-    FTaskbar.Show(tsNone, 0)
+    FTaskbar.Show(tpNone, 0)
   else if Failed then
-    FTaskbar.Show(tsError, 100)
+    FTaskbar.Show(tpError, 100)
   else if FState.Paused then
-    FTaskbar.Show(tsPaused, FState.Percent)
+    FTaskbar.Show(tpPaused, FState.Percent)
   else if FState.Measured then
-    FTaskbar.Show(tsNormal, FState.Percent)
+    FTaskbar.Show(tpNormal, FState.Percent)
   else
-    FTaskbar.Show(tsBusy, 0);
+    FTaskbar.Show(tpBusy, 0);
 end;
 
 procedure TProgressWindow.WindowShow(Sender: TObject);

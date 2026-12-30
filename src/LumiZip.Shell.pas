@@ -11,6 +11,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.MalwareScan,
   LumiZip.Types;
 {$ENDREGION}
 
@@ -85,7 +86,7 @@ type
   { gives every file to the virus scanner Windows has }
   TScanSink = class(TExtractSink)
   private
-    FContext: Pointer;
+    FScanner: TMalwareScanner;
     FFound: TStringList;
     FSkipped: Integer;
   public
@@ -582,27 +583,21 @@ end;
 
 { TScanSink }
 
-function AmsiInitialize(AName: PChar; out AContext: Pointer): HRESULT; stdcall; external 'amsi.dll';
-procedure AmsiUninitialize(AContext: Pointer); stdcall; external 'amsi.dll';
-function AmsiScanBuffer(AContext, ABuffer: Pointer; ASize: Cardinal; AName: PChar; ASession: Pointer;
-  out AResult: Integer): HRESULT; stdcall; external 'amsi.dll';
-
 const
-  AmsiDetected = 32768;
   ScanLimit = 64 * 1024 * 1024;
 
 constructor TScanSink.Create;
 begin
   inherited Create;
   FFound := TStringList.Create;
-  if Failed(AmsiInitialize('lumiZip', FContext)) then
+  FScanner := TMalwareScanner.Create('lumiZip');
+  if not FScanner.Available then
     raise EArchiveProblem.Create(Tr('Windows 의 악성코드 검사 기능(AMSI)을 쓸 수 없습니다.'));
 end;
 
 destructor TScanSink.Destroy;
 begin
-  if FContext <> nil then
-    AmsiUninitialize(FContext);
+  FScanner.Free;
   FFound.Free;
   inherited;
 end;
@@ -624,12 +619,11 @@ begin
   try
     if not AComplete or (AStream.Size = 0) then
       Exit;
-    var Verdict := 0;
+    var Verdict := FScanner.Scan(TMemoryStream(AStream).Memory, AStream.Size, AItem.Path);
     { without an answer the file is not known to be clean }
-    if Failed(AmsiScanBuffer(FContext, TMemoryStream(AStream).Memory, AStream.Size, PChar(AItem.Path), nil,
-      Verdict)) then
+    if Verdict = svUnknown then
       AtomicIncrement(FSkipped)
-    else if Verdict >= AmsiDetected then
+    else if Verdict = svMalware then
     begin
       TMonitor.Enter(FFound);
       try

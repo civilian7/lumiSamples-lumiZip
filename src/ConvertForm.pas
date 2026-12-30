@@ -18,6 +18,7 @@ uses
   Vcl.Buttons,
   LumiZip.Engine,
   LumiZip.Files,
+  Vcl.Shell.ShellCtrls,
   LumiZip.FileViews,
   LumiZip.Operations,
   LumiZip.DialogForms;
