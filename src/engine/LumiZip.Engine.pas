@@ -9,6 +9,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
+  System.SafePaths,
   LumiZip.Types,
   LumiZip.Zip,
   LumiZip.Sources;
@@ -96,13 +97,14 @@ uses
   System.IOUtils,
   System.SyncObjs,
   System.Generics.Defaults,
+  System.Compress.Codec,
+  System.Compress.ReadAhead,
   Winapi.Windows,
   Winapi.ShellAPI,
   LumiZip.Files,
   LumiZip.Sinks,
   LumiZip.MailNames,
   LumiZip.Volumes,
-  LumiZip.Codec,
   LumiZip.Alzip,
   LumiZip.Udf,
   LumiZip.Wim,
@@ -112,7 +114,6 @@ uses
   LumiZip.Cab,
   LumiZip.Ignore,
   LumiZip.Update,
-  LumiZip.ReadAhead,
   LumiZip.Recovery,
   LumiZip.Native;
 {$ENDREGION}

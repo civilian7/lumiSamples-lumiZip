@@ -83,8 +83,8 @@ uses
   LumiZip.Lang,
   System.Math,
   System.ZLib,
-  LumiZip.Codec,
-  LumiZip.Deflate,
+  System.Compress.Codec,
+  System.Compress.Blocks,
   LumiZip.Volumes;
 {$ENDREGION}
 

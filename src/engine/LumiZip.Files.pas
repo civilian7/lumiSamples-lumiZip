@@ -8,6 +8,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.SafePaths,
   LumiZip.Types;
 {$ENDREGION}
 
@@ -46,11 +47,13 @@ uses
   System.Hash,
   System.IOUtils,
   System.Generics.Defaults,
+  System.Compress.Codec,
+  System.Compress.Workers,
+  System.Compress.ReadAhead,
   Winapi.Windows,
   Winapi.ShellAPI,
   LumiZip.MailNames,
   LumiZip.Volumes,
-  LumiZip.Codec,
   LumiZip.Alzip,
   LumiZip.Udf,
   LumiZip.Wim,
@@ -58,8 +61,6 @@ uses
   LumiZip.Cab,
   LumiZip.Ignore,
   LumiZip.Update,
-  LumiZip.Workers,
-  LumiZip.ReadAhead,
   LumiZip.Native;
 {$ENDREGION}
 

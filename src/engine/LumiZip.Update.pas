@@ -13,6 +13,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.SafePaths,
   LumiZip.Types,
   LumiZip.Zip;
 {$ENDREGION}
@@ -48,11 +49,11 @@ uses
   System.Math,
   System.DateUtils,
   System.Generics.Collections,
+  System.Compress.Codec,
+  System.Compress.ReadAhead,
+  System.Compress.Workers,
   Winapi.Windows,
-  LumiZip.Codec,
-  LumiZip.ReadAhead,
   LumiZip.MailNames,
-  LumiZip.Workers,
   LumiZip.Volumes;
 {$ENDREGION}
 
@@ -175,7 +176,7 @@ begin
     { it is reported when it is to be packed }
     on EStreamError do
       Result := False;
-    on EReadProblem do
+    on ECompressReadError do
       Result := False;
   end;
 end;

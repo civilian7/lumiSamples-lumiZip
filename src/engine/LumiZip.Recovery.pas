@@ -13,6 +13,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
+  System.SafePaths,
   LumiZip.Types;
 {$ENDREGION}
 
@@ -53,12 +54,13 @@ uses
   System.Math,
   System.StrUtils,
   System.Generics.Defaults,
+  System.Compress.Codec,
+  System.Compress.Workers,
   Winapi.Windows,
   LumiZip.Blocks,
   LumiZip.Codec,
   LumiZip.Volumes,
-  LumiZip.Files,
-  LumiZip.Workers;
+  LumiZip.Files;
 {$ENDREGION}
 
 const

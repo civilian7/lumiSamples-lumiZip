@@ -8,6 +8,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.SafePaths,
   LumiZip.Types;
 {$ENDREGION}
 
@@ -41,9 +42,9 @@ uses
   System.Math,
   System.Generics.Collections,
   System.Generics.Defaults,
+  System.Compress.ReadAhead,
   LumiZip.Engine,
   LumiZip.MailNames,
-  LumiZip.ReadAhead,
   LumiZip.Sources,
   LumiZip.Volumes,
   LumiZip.Zip;

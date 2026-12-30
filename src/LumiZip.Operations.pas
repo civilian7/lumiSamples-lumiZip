@@ -8,6 +8,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.SafePaths,
   LumiZip.Types,
   LumiZip.Zip,
   LumiZip.Engine,

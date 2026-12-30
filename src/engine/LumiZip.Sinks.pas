@@ -10,6 +10,7 @@ uses
   System.Classes,
   System.SyncObjs,
   System.Generics.Collections,
+  System.SafePaths,
   LumiZip.Types;
 {$ENDREGION}
 
@@ -128,12 +129,13 @@ uses
   System.DateUtils,
   System.IOUtils,
   System.Generics.Defaults,
+  System.Compress.Codec,
+  System.Compress.ReadAhead,
   Winapi.Windows,
   Winapi.ShellAPI,
   LumiZip.Files,
   LumiZip.MailNames,
   LumiZip.Volumes,
-  LumiZip.Codec,
   LumiZip.Alzip,
   LumiZip.Udf,
   LumiZip.Wim,
@@ -141,7 +143,6 @@ uses
   LumiZip.Cab,
   LumiZip.Ignore,
   LumiZip.Update,
-  LumiZip.ReadAhead,
   LumiZip.Native;
 {$ENDREGION}
 
@@ -476,7 +477,7 @@ begin
       { one that cannot be read is not known to be the same }
       on EStreamError do
         Result := False;
-      on EReadProblem do
+      on ECompressReadError do
         Result := False;
     end;
   finally

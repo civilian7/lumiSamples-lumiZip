@@ -93,6 +93,7 @@ implementation
 uses
   LumiZip.Lang,
   System.Math,
+  System.Compress.Codec,
   LumiZip.Codec,
   LumiZip.Decoders,
   LumiZip.SevenZipHeader;

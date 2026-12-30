@@ -66,7 +66,6 @@ CRC 가 다릅니다. 파일이 손상되었습니다.	CRC mismatch. The file is
 EGG (솔리드)	EGG (solid)
 EXE 형식은 분할할 수 없습니다.	EXE files cannot be split.
 Git 항목 추가	Add Git Items
-LZMA2 에는 lumiarc.dll 이 필요합니다.	LZMA2 requires lumiarc.dll.
 RAR 4 형식에서 %d자를 넘는 암호는 지원하지 않습니다.	Passwords longer than %d characters are not supported in the RAR 4 format.
 UDF 구조가 손상되었습니다.	The UDF structure is damaged.
 Windows 설정에 따름	Same as Windows
@@ -78,7 +77,6 @@ Windows가 압축하거나 암호화해 저장한 파일은 원본을 지우면�
 ZIP 파일 이름을 유니코드(UTF-8)로 저장	Save file names in ZIP archives as Unicode (UTF-8)
 ZIP 파일만 원본을 지우면서 풀 수 있습니다.	Only ZIP files can be erased while they are extracted.
 ZIP 파일이 아니거나 끝부분이 손상되었습니다. 도구 메뉴의 복구를 사용해 보세요.	This is not a ZIP file, or its end is damaged. Try the repair command.
-Zstandard 에는 lumiarc.dll 이 필요합니다.	Zstandard requires lumiarc.dll.
 _복구	_repaired
 cm <압축 파일> [항목 ...] -cmt:<설명>	cm <archive> [item ...] -cmt:<comment>
 df <압축 파일> <폴더>	df <archive> <folder>
@@ -90,7 +88,7 @@ lumiZip으로 압축하기...	Compress with lumiZip...
 lumiZip으로 열기	Open with lumiZip
 lumiZip이 도움이 되었다면 후원으로 응원해 주세요. GitHub Sponsors를 엽니다	If lumiZip helps you, consider sponsoring it. Opens GitHub Sponsors
 lumiarc.dll이 없거나 이전 버전이라 복구 파일을 쓸 수 없습니다.	Recovery files cannot be used: lumiarc.dll is missing or an older version.
-lumiarc.dll이 이전 버전이라 암호를 걸 수 없습니다.	This version of lumiarc.dll is too old to encrypt archives.
+lumicompress.dll이 없거나 이전 버전이라 암호를 걸 수 없습니다.	Archives cannot be encrypted: lumicompress.dll is missing or an older version.
 m"월" d"일"	mmm d
 md <압축 파일> <새 폴더>	md <archive> <new folder>
 pw <압축 파일> -np:<새 암호> [-p:<지금 암호>]	pw <archive> -np:<new password> [-p:<current password>]
@@ -193,7 +191,6 @@ rn <압축 파일> <이전 이름> <새 이름>	rn <archive> <old name> <new nam
 맨 위 폴더	Top Folder
 메뉴	Menu
 메뉴를 lumiZip 하나로 묶기	Group the entries under "lumiZip"
-메모리가 부족합니다. 압축 수준이나 스레드 수를 낮춰 주세요.	Not enough memory. Lower the compression level or the number of threads.
 메일용으로 바꾼 확장자 되돌리기 (.ex_ → .exe)(&M)	Restore names changed for e&mail (.ex_ → .exe)
 모두	All
 모두 선택	Select All
@@ -597,8 +594,6 @@ rn <압축 파일> <이전 이름> <새 이름>	rn <archive> <old name> <new nam
 파일을 쓸 수 없습니다.	The file cannot be written.
 파일을 열 수 없습니다.	Cannot open the file.
 파일을 열 수 없습니다: 	Cannot open the file: 
-파일을 읽을 수 없습니다. 	Cannot read the file. 
-파일을 읽을 수 없습니다: 	Cannot read the file: 
 파일을 찾을 수 없습니다: 	File not found: 
 파일의 헤더가 손상되어서 파일을 열 수 없습니다.	The file cannot be opened because its header is damaged.
 파일이 너무 많아 복구 파일을 만들 수 없습니다.	There are too many files to create a recovery file.

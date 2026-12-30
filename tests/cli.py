@@ -1034,7 +1034,7 @@ def self_extracting(d):
     run('c', d / 'a.exe', s, '-fmt:exe')
     assert '자료/하나.txt' in names(d / 'a.exe')
     run('x', d / 'a.exe', f'-o:{d / "out"}')
-    # the made program does without lumiarc.dll
+    # the made program does without its libraries
     run('x', d / 'a.exe', f'-o:{d / "own"}', exe=d / 'a.exe')
     assert files(d / 'own') == files(d / 'out') == {'자료/' + k: v for k, v in files(s).items()}
 
@@ -2969,7 +2969,7 @@ def packed_tar_once(d):
 
 @test
 def library_missing(d):
-    """without lumiarc.dll, or with one Windows does not load, ZIP goes on and the others say why"""
+    """without its libraries, or with ones Windows does not load, ZIP goes on and the others say why"""
     s = d / '자료'
     s.mkdir()
     (s / '하나.txt').write_bytes(b'one' * 1000)
@@ -2978,7 +2978,8 @@ def library_missing(d):
     shutil.copy(EXE, exe)
     for library in (None, b'not a library'):
         if library:
-            (d / 'app' / 'lumiarc.dll').write_bytes(library)
+            for name in 'lumiarc.dll', 'lumicompress.dll':
+                (d / 'app' / name).write_bytes(library)
         for name, code in ('a.zip', 0), ('a.7z', 1):
             r = subprocess.run([str(exe), 'c', '-y', str(d / name), str(s)], capture_output=True, timeout=60)
             assert r.returncode == code, (name, r.returncode, r.stderr)

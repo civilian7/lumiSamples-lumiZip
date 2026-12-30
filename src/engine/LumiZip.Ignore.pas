@@ -37,6 +37,7 @@ uses
   System.SysUtils,
   System.StrUtils,
   System.IOUtils,
+  System.SafePaths,
   LumiZip.Types;
 {$ENDREGION}
 

@@ -9,9 +9,8 @@ add_subdirectory("${LUMI_COMPRESS}" compress EXCLUDE_FROM_ALL)
 add_library(lumiarc SHARED lumiarc.cpp ppmd.c rar3.c par2.c)
 target_compile_features(lumiarc PRIVATE cxx_std_17)
 target_compile_options(lumiarc PRIVATE /utf-8)
-target_include_directories(lumiarc PRIVATE "${LUMI_COMPRESS}/third_party/libarchive/libarchive"
-    "${LUMI_COMPRESS}/third_party/xz/src/liblzma/api")
-target_link_libraries(lumiarc PRIVATE archive_static liblzma lumi_zstd zlibstatic)
+target_include_directories(lumiarc PRIVATE "${LUMI_COMPRESS}/third_party/libarchive/libarchive")
+target_link_libraries(lumiarc PRIVATE archive_static zlibstatic)
 
 # Explorer's menu
 add_library(lumizipmenu SHARED lumizipmenu.cpp lumizipmenu.def)

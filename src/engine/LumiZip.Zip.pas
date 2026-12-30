@@ -11,11 +11,12 @@ uses
   System.Classes,
   System.SyncObjs,
   System.Generics.Collections,
+  System.SafePaths,
+  System.Compress.Blocks,
+  System.Compress.ReadAhead,
   LumiZip.Types,
   LumiZip.Volumes,
-  LumiZip.Crypto,
-  LumiZip.Deflate,
-  LumiZip.ReadAhead;
+  LumiZip.Crypto;
 {$ENDREGION}
 
 type
@@ -139,6 +140,16 @@ type
 
   TZipWriter = class
   private type
+    TZipBlock = class(TCompressBlock)
+    protected
+      procedure AfterPack; override;
+    public
+      { not nil: the worker makes the keys for a new salt as well. That takes longer than to pack a small file }
+      Password: TBytes;
+      Salt: TBytes;
+      Aes: TZipAes;
+      destructor Destroy; override;
+    end;
     TEntry = class
       Name: TBytes;
       Flags: Word;
@@ -185,8 +196,8 @@ type
     FOutput: TVolumeWriter;
     FOptions: TZipOptions;
     FEntries: TObjectList<TEntry>;
-    FBlocks: TQueue<TDeflateBlock>;
-    FPool: TDeflatePool;
+    FBlocks: TQueue<TZipBlock>;
+    FPool: TCompressPool;
     FComment: string;
     FRelocks: Boolean;
     FOldPassword: string;
@@ -275,8 +286,9 @@ uses
   System.DateUtils,
   System.StrUtils,
   System.ZLib,
+  System.Compress.Codec,
+  System.Compress.Workers,
   Winapi.Windows,
-  LumiZip.Codec,
   LumiZip.Decoders,
   LumiZip.Workers,
   LumiZip.Taken,
@@ -1356,13 +1368,27 @@ begin
   inherited;
 end;
 
+destructor TZipWriter.TZipBlock.Destroy;
+begin
+  Aes.Free;
+  inherited;
+end;
+
+procedure TZipWriter.TZipBlock.AfterPack;
+begin
+  if Password = nil then
+    Exit;
+  Salt := TZipAes.RandomSalt(AesStrength256);
+  Aes := TZipAes.Create(Password, Salt, AesStrength256);
+end;
+
 constructor TZipWriter.Create(AOutput: TVolumeWriter; const AOptions: TZipOptions);
 begin
   inherited Create;
   FOutput := AOutput;
   FOptions := AOptions;
   FEntries := TObjectList<TEntry>.Create(True);
-  FBlocks := TQueue<TDeflateBlock>.Create;
+  FBlocks := TQueue<TZipBlock>.Create;
   if FOutput.Split then
   begin
     { the mark of a split archive }
@@ -1689,7 +1715,7 @@ end;
 procedure TZipWriter.AddFiles(const ASources: TSourceEntries; AState: TJobState);
 begin
   if FPool = nil then
-    FPool := TDeflatePool.Create(Max(FOptions.Threads, 1), Max(FOptions.Level, 1));
+    FPool := TCompressPool.Create(Max(FOptions.Threads, 1), Max(FOptions.Level, 1));
   var Room := if FOptions.Zstandard then FPool.ThreadCount + 4 else FPool.ThreadCount * 3 + 1;
 
   var Files := TReadAhead.Create(FilePaths(ASources));
@@ -1734,7 +1760,7 @@ begin
           Inc(Count, Part);
         end;
       except
-        on Problem: EReadProblem do
+        on Problem: ECompressReadError do
         begin
           AState.AddProblem(ASource.FullPath + ': ' + Problem.Message);
           AState.ItemDone;
@@ -1770,7 +1796,7 @@ begin
       Entry.SegmentBlocks := TSegmentPlan.SizeFor(Total) div BlockSize;
     while not Finished do
     begin
-      var Block := TDeflateBlock.Create;
+      var Block := TZipBlock.Create;
       FBlocks.Enqueue(Block);
       Block.Owner := Entry;
       Block.First := First;

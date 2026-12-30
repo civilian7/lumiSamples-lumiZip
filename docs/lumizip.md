@@ -7,7 +7,8 @@ Lumi로 만든 압축 프로그램 샘플이다. 쓰는 방법은 [사용 설명
 ```
 lumi build .                                프로그램 (bin\LumiZip.exe)
 lumi build tests                            엔진 시험 프로그램 (bin\EngineTest.exe)
-pwsh native\build.ps1                       bin\lumiarc.dll (libarchive, xz, zstd, zlib-ng), bin\lumizipmenu.dll (탐색기 메뉴)
+pwsh native\build.ps1                       bin\lumiarc.dll (libarchive, PPMd, RAR, 복구 파일), bin\lumizipmenu.dll (탐색기 메뉴),
+                                            lumi의 bin\lumicompress.dll 복사 (zlib-ng, zstd, LZMA2)
 ```
 
 ## 배포와 업데이트
@@ -104,6 +105,7 @@ Windows SDK가 필요하다. 패키지에는 서명이 없다. 스토어가 서�
 | `src\engine\LumiZip.Locked`, `LumiZip.LockedParts` | 암호가 걸린 7Z와 RAR을 암호가 없는 것처럼 `lumiarc.dll`에 보여 준다. 형식별 코드는 `LumiZip.Locked7z`와 `LumiZip.LockedRar`에 있다 |
 | `src\engine\LumiZip.FileSystems` | 디스크 이미지 속 파일 시스템의 공통 부분. 형식별 코드는 `LumiZip.Fat`, `LumiZip.Ntfs`, `LumiZip.Hfs`에 있다 |
 | `native` | `lumiarc.dll`, `lumizipmenu.dll` |
+| lumi의 `System.Compress.*` | 여러 코어로 압축하는 공통 부분: 코덱(`Codec`), 블록(`Blocks`), LZMA2(`Lzma2`), 스트림(`StreamPacker`), 미리 읽기(`ReadAhead`). `lumicompress.dll`을 쓴다 |
 | `store` | Microsoft Store 패키지 |
 
 ZIP은 읽기, 쓰기, 수정, 복구를 모두 파스칼로 구현했다(`LumiZip.Zip`). ALZ와 EGG 풀기(`LumiZip.Alzip`, `LumiZip.Decoders`)와 UDF 읽기(`LumiZip.Udf`)도 파스칼이다. 7Z는 `LumiZip.SevenZip`이 쓰고 `LumiZip.SevenZipEdit`이 수정하며, 읽기는 `lumiarc.dll`에 맡긴다. 나머지 형식은 `lumiarc.dll`이 처리한다. 이 DLL이 없어도 ZIP은 열리므로, 실행 압축 파일은 DLL 없이 혼자 동작한다.
@@ -186,18 +188,18 @@ ISO에 UDF가 있으면 `LumiZip.Udf`가 읽고, 없으면 `lumiarc.dll`이 ISO 
 ## 속도
 
 - 압축: 파일을 1MB(Zstandard는 4MB) 블록으로 나눠 여러 코어가 함께 압축한다. 2블록이 넘는 큰 파일은 압축하는 스레드가 자기 블록을 직접 읽는다.
-- 7Z, TXZ, XZ: LZMA2 블록을 여러 코어가 함께 압축한다(`LumiZip.Lzma2`, `LumiZip.StreamPacker`). LZMA2 압축은 `lumiarc.dll`의 liblzma가 하고, 블록을 나누고 잇는 일과 7Z·XZ의 틀은 파스칼로 쓴다.
+- 7Z, TXZ, XZ: LZMA2 블록을 여러 코어가 함께 압축한다(lumi의 `System.Compress.Lzma2`, `System.Compress.StreamPacker`). LZMA2 압축은 `lumicompress.dll`의 liblzma가 하고, 블록을 나누고 잇는 일과 7Z·XZ의 틀은 파스칼로 쓴다.
   - 블록은 앞 블록의 끝부분(사전 크기까지, 최대 8MB)을 미리 읽고 시작하므로 나눠도 크기가 1~3%만 늘어난다. 사전 크기의 4배마다 사전을 비워서, 7-Zip처럼 여러 코어로 푸는 프로그램은 그 구간을 나눠 푼다. 다 이으면 보통 LZMA2 스트림이다.
   - 블록 크기는 압축할 양과 스레드 수로 정한다. 가장 작은 블록은 사전의 절반(1MB~8MB)이다. 실행 파일 53MB를 보통 수준으로 압축하는 데 13초에서 2.3초로 줄었다(24스레드 PC).
   - 메모리는 남은 양의 절반까지만 쓰고, 모자라면 스레드를 줄인다. 가장 높은 수준에서는 스레드 하나가 700MB를 넘게 쓴다.
   - 7Z는 사전 크기의 128배(128MB~4GB)마다 솔리드 묶음을 끊는다. 뒤쪽 파일 하나를 풀 때 앞을 모두 풀지 않게 하려는 것이다.
-  - `lumiarc.dll`이 LZMA2 함수가 없는 이전 것이면 libarchive로 한 코어에서 압축한다.
+  - `lumicompress.dll`이 없으면 `lumiarc.dll`의 libarchive로 한 코어에서 압축한다.
 - 풀기: 파일마다 스레드를 나눈다. 8MB가 넘는 파일은 4MB마다 앞 내용을 참조하지 않는 구간을 두고, 구간의 위치를 ZIP 중앙 디렉터리의 확장 필드(`0x4C5A`)에 적는다. 덕분에 큰 파일 하나도 여러 코어로 푼다. 이 필드를 모르는 프로그램은 건너뛰므로 보통 ZIP으로 읽힌다.
 - 작은 파일은 형식과 상관없이 32개 스레드로 미리 읽는다. 백신은 처음 여는 파일을 하나씩 검사하므로 차례로 열면 압축보다 기다리는 시간이 길다. 새 파일 2,500개를 압축하는 데 20초에서 2초로 줄었다.
 - 폴더 보관은 폴더를 여러 스레드로 훑고 시각을 UTC 초로 비교한다. 바뀐 것이 없는 3만 개를 비교하는 데 0.2초가 안 걸린다(같은 PC의 공유 폴더에서 측정).
 - 진행 창은 작업이 0.25초(`-y`면 1초)를 넘기거나 물어볼 것이 있을 때만 만든다. 창을 만드는 데 약 0.3초가 걸린다. 진행률은 작업 표시줄 단추에도 나온다(`LumiZip.Taskbar`, `-y`면 빼고). 일시 정지는 노란색, 문제가 있으면 빨간색이다.
 - 풀 때 버퍼는 파일 크기에 맞춘다. 작은 파일이 많으면 푸는 시간의 대부분은 파일을 만드는 시간이다. 스레드 수를 바꿔도 달라지지 않는다.
-- TGZ, TZST, GZ, ZST도 같은 블록으로 나눠 여러 코어가 압축한다(`LumiZip.StreamPacker`). GZ는 보통의 스트림 하나가 되고 ZST는 프레임 여러 개가 이어진다. 압축을 `lumiarc.dll`에 맡기면 코어를 하나만 쓴다. 실행 파일을 묶은 TGZ가 0.6초에서 0.11초로 줄었다.
+- TGZ, TZST, GZ, ZST도 같은 블록으로 나눠 여러 코어가 압축한다(`System.Compress.StreamPacker`). GZ는 보통의 스트림 하나가 되고 ZST는 프레임 여러 개가 이어진다. 압축을 `lumiarc.dll`에 맡기면 코어를 하나만 쓴다. 실행 파일을 묶은 TGZ가 0.6초에서 0.11초로 줄었다.
 - 암호를 걸면 파일마다 키를 만드는 데 약 2ms가 걸린다. 압축하는 스레드가 이 일도 나눠 맡는다. 작은 파일 5,000개에 12.8초가 걸리던 것이 2.1초가 됐다(24스레드 PC).
 - 원본을 완전히 삭제할 때는 파일을 16개 스레드로 지우고, 그다음 빈 폴더를 지운다. 제외한 파일이 있는 1만 개에서 22초가 걸리던 것이 1초 안에 끝난다. 휴지통으로 보낼 때는 Windows에 맡기므로 예전과 같다.
 - 진행률은 파일 하나를 64KB로 쳐서 크기와 함께 센다. 크기로만 세면 큰 파일 뒤에 작은 파일이 많을 때 99%에서 오래 머문다. ISO는 모은 내용을 끝에 한 번 더 쓰므로 그 양도 더한다.

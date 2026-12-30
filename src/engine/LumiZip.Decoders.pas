@@ -236,8 +236,8 @@ implementation
 uses
   LumiZip.Lang,
   System.Math,
-  LumiZip.Types,
-  LumiZip.Codec;
+  System.Compress.Codec,
+  LumiZip.Types;
 {$ENDREGION}
 
 { the arithmetic of the decoders wraps }

@@ -192,7 +192,7 @@ def zip_zstd(d):
 
 @test
 def zip_without_library(d):
-    """a self-extracting program travels without lumiarc.dll"""
+    """a self-extracting program travels without its libraries"""
     src = large(d)
     alone = d / 'alone'
     alone.mkdir()

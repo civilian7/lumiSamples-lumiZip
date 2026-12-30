@@ -8,6 +8,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.SafePaths,
   LumiZip.Types;
 {$ENDREGION}
 
@@ -39,9 +40,9 @@ uses
   System.SyncObjs,
   System.Generics.Collections,
   System.Generics.Defaults,
+  System.Compress.Workers,
   Winapi.Windows,
-  LumiZip.Crypto,
-  LumiZip.Workers;
+  LumiZip.Crypto;
 {$ENDREGION}
 
 const

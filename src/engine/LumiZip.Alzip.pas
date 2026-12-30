@@ -102,7 +102,7 @@ uses
   System.Math,
   System.DateUtils,
   System.Generics.Collections,
-  LumiZip.Codec,
+  System.Compress.Codec,
   LumiZip.Workers,
   LumiZip.Zip;
 {$ENDREGION}

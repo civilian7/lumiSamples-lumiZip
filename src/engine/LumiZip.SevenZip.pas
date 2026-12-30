@@ -1,8 +1,8 @@
 unit LumiZip.SevenZip;
 
 { Writes .7z on every core. The files go one after another into folders (in 7z that is a run of data that is packed as
-  one), each an LZMA2 stream made of blocks that are packed side by side (LumiZip.StreamPacker), or as they are at
-  level 0. With a password each folder is encrypted, and the list of files too: their names cannot be seen. The list
+  one), each an LZMA2 stream made of blocks that are packed side by side (System.Compress.StreamPacker), or as they are
+  at level 0. With a password each folder is encrypted, and the list of files too: their names cannot be seen. The list
   of files is at the end, and the first 32 bytes, which say where it is, are written last.
   Reading is libarchive's work (LumiZip.Native). }
 
@@ -13,12 +13,12 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
+  System.Compress.Lzma2,
+  System.Compress.ReadAhead,
+  System.Compress.StreamPacker,
   LumiZip.Types,
   LumiZip.Volumes,
   LumiZip.Crypto,
-  LumiZip.Lzma2,
-  LumiZip.ReadAhead,
-  LumiZip.StreamPacker,
   LumiZip.SevenZipHeader,
   LumiZip.Zip;
 {$ENDREGION}
@@ -107,7 +107,7 @@ type
     property LocksNames: Boolean read FLocksNames write FLocksNames;
   end;
 
-{ needs HasLzma2 (LumiZip.Codec), for any level but 0 }
+{ needs HasLzma2 (System.Compress.Codec), for any level but 0 }
 procedure WriteSevenZip(AOutput: TVolumeWriter; ALevel, AThreads: Integer; const APassword: string;
   const ASources: TSourceEntries; AState: TJobState);
 
@@ -117,7 +117,7 @@ implementation
 uses
   LumiZip.Lang,
   System.Math,
-  LumiZip.Codec;
+  System.Compress.Codec;
 {$ENDREGION}
 
 const
@@ -151,8 +151,14 @@ begin
 
   FPlan := TLzma2Plan.Make(ALevel, AThreads, ATotal);
   FFolderLimit := EnsureRange(Int64(FPlan.DictionarySize) * FolderFactor, Int64(1) shl 27, Int64(1) shl 32);
-  FPacker := TStreamPacker.CreateLzma2(AOutput, FPlan, True, AState);
-  FPacker.Locker := FLocker;
+  FPacker := TStreamPacker.CreateLzma2(AOutput.AsOutput, FPlan, True, AState.Advance);
+  if FLocker <> nil then
+    FPacker.Filter := function(AData: Pointer; ACount: Integer; ALast: Boolean): TBytes
+      begin
+        Result := FLocker.Encrypt(AData^, ACount);
+        if ALast then
+          Result := Result + FLocker.EndRun;
+      end;
 end;
 
 destructor TSevenZipWriter.Destroy;
@@ -223,7 +229,7 @@ begin
     try
       PutStream(AContent.Stream, ASource.FullPath, Item);
     except
-      on Problem: EReadProblem do
+      on Problem: ECompressReadError do
       begin
         { the start of the file is behind the others already. It can be left out as long as it is not packed }
         if (Item.Size > 0) and ((FPacker = nil) or not FPacker.Undo(Item.Size)) then
@@ -550,7 +556,7 @@ begin
   begin
     FPacker.Finish;
     if not FLocksNames then
-      FPacker.Locker := nil;
+      FPacker.Filter := nil;
   end;
   if FItems.Count = 0 then
   begin

@@ -34,6 +34,7 @@ uses
   LumiZip.Lang,
   LumiZip.Types,
   System.Classes,
+  System.SafePaths,
   Winapi.Windows;
 {$ENDREGION}
 

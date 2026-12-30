@@ -11,6 +11,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  System.SafePaths,
   LumiZip.Types;
 {$ENDREGION}
 

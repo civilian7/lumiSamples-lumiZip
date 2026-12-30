@@ -11,7 +11,8 @@ uses
   System.SysUtils,
   System.Classes,
   System.SyncObjs,
-  System.Generics.Collections;
+  System.Generics.Collections,
+  System.Compress;
 {$ENDREGION}
 
 const
@@ -19,7 +20,8 @@ const
   TemporaryExtension = '.lumizip.tmp';
 
 type
-  EArchiveProblem = class(Exception);
+  { the platform's packing raises it as well }
+  EArchiveProblem = ECompressError;
   { the password is missing or wrong }
   EPasswordProblem = class(EArchiveProblem);
   { the user stopped the job }
@@ -220,8 +222,6 @@ function SizeText(ABytes: Int64): string;
 function FullSizeText(ABytes: Int64): string;
 { '1,234' }
 function NumberText(ANumber: Int64): string;
-{ an absolute path Windows takes beyond 260 characters }
-function LongPath(const APath: string): string;
 { archive paths: '\' to '/', no './' in front, no '/' at the end }
 function NormalizeItemPath(const APath: string): string;
 { letters that macOS took apart ('ㅎㅏㄴ' for '한', NFD) put together again (NFC) }
@@ -266,14 +266,6 @@ begin
   end;
   var Digits := if Value >= 100 then 0 else if Value >= 10 then 1 else 2;
   Result := FormatFloat(if Digits = 0 then '#,##0' else if Digits = 1 then '0.0' else '0.00', Value) + Units[Step];
-end;
-
-function LongPath(const APath: string): string;
-begin
-  Result := APath;
-  if (Length(APath) < 240) or APath.StartsWith('\\?\') then
-    Exit;
-  Result := if APath.StartsWith('\\') then '\\?\UNC\' + Copy(APath, 3, MaxInt) else '\\?\' + APath;
 end;
 
 function NormalizeItemPath(const APath: string): string;

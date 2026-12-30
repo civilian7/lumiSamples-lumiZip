@@ -16,6 +16,7 @@ interface
 uses
   System.SysUtils,
   System.Generics.Collections,
+  System.SafePaths,
   LumiZip.Types,
   LumiZip.Zip,
   LumiZip.Sinks;
@@ -82,11 +83,11 @@ uses
   System.Classes,
   System.Math,
   System.Generics.Defaults,
+  System.Compress.Codec,
+  System.Compress.Workers,
   Winapi.Windows,
-  LumiZip.Codec,
   LumiZip.Files,
-  LumiZip.Taken,
-  LumiZip.Workers;
+  LumiZip.Taken;
 {$ENDREGION}
 
 const

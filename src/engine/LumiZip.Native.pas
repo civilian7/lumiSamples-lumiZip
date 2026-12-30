@@ -83,13 +83,13 @@ uses
   System.DateUtils,
   System.StrUtils,
   System.Generics.Collections,
+  System.Compress.Codec,
+  System.Compress.Blocks,
+  System.Compress.Lzma2,
+  System.Compress.ReadAhead,
+  System.Compress.StreamPacker,
   Winapi.Windows,
-  LumiZip.Codec,
-  LumiZip.Deflate,
-  LumiZip.Lzma2,
-  LumiZip.ReadAhead,
-  LumiZip.SevenZip,
-  LumiZip.StreamPacker;
+  LumiZip.SevenZip;
 {$ENDREGION}
 
 const
@@ -882,14 +882,14 @@ procedure WriteNative(AOutput: TVolumeWriter; AFormat: TNativeFormat; AFilter: T
   const APassword: string; const ASources: TSourceEntries; AState: TJobState);
 begin
   NeedNative;
-  { the library packs on one core; an older lumiarc.dll leaves it no choice for LZMA }
+  { lumiarc.dll packs on one core; without lumicompress.dll there is no other way }
   if (AFormat = nf7z) and HasLzma2 then
   begin
     WriteSevenZip(AOutput, ALevel, AThreads, APassword, ASources, AState);
     Exit;
   end;
   if APassword <> '' then
-    raise EArchiveProblem.Create(Tr('lumiarc.dll이 이전 버전이라 암호를 걸 수 없습니다.'));
+    raise EArchiveProblem.Create(Tr('lumicompress.dll이 없거나 이전 버전이라 암호를 걸 수 없습니다.'));
   var Buffer: TBytes;
   SetLength(Buffer, BufferSize);
   var Files := TReadAhead.Create(FilePaths(ASources));
@@ -906,12 +906,14 @@ begin
       var Total: Int64 := 0;
       for var Source in ASources do
         Inc(Total, Source.Size + TarShare);
-      Bridge.Packer := TStreamPacker.CreateLzma2(AOutput, TLzma2Plan.Make(ALevel, AThreads, Total), False, AState);
+      Bridge.Packer := TStreamPacker.CreateLzma2(AOutput.AsOutput, TLzma2Plan.Make(ALevel, AThreads, Total), False,
+        AState.Advance);
       Filter := nlNone;
     end;
     if (AFilter = nlGzip) or (AFilter = nlZstd) and HasZstd then
     begin
-      Bridge.Packer := TStreamPacker.Create(AOutput, if AFilter = nlGzip then bcDeflate else bcZstd, ALevel, AThreads);
+      Bridge.Packer := TStreamPacker.Create(AOutput.AsOutput, if AFilter = nlGzip then bcDeflate else bcZstd, ALevel,
+        AThreads);
       Filter := nlNone;
     end;
     Bridge.Handle := LaOpenWrite(OnWrite, Bridge, Ord(AFormat) + 1, Ord(Filter), ALevel, AThreads);

@@ -68,8 +68,8 @@ implementation
 uses
   LumiZip.Lang,
   System.Math,
+  System.Compress.Codec,
   LumiZip.Types,
-  LumiZip.Codec,
   LumiZip.Decoders;
 {$ENDREGION}
 

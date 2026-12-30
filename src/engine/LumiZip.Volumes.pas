@@ -11,7 +11,8 @@ interface
 uses
   System.SysUtils,
   System.Classes,
-  System.Math;
+  System.Math,
+  System.Compress.StreamPacker;
 {$ENDREGION}
 
 type
@@ -72,6 +73,8 @@ type
     constructor CreateAppend(const AFileName: string; ASize: Int64);
     destructor Destroy; override;
     procedure Write(const ABuffer; ACount: Int64);
+    { Write, for the platform's packer }
+    function AsOutput: TPackedWrite;
     { what is written next, up to ACount bytes, stays in one part }
     procedure Reserve(ACount: Integer);
     { rewrites bytes that were written, all in one part }
@@ -103,9 +106,10 @@ implementation
 uses
   LumiZip.Lang,
   System.Generics.Collections,
+  System.SafePaths,
+  System.Compress.Codec,
   Winapi.Windows,
-  LumiZip.Types,
-  LumiZip.Codec;
+  LumiZip.Types;
 {$ENDREGION}
 
 { TVolumes }
@@ -564,6 +568,14 @@ end;
 function TVolumeWriter.GetPosition: Int64;
 begin
   Result := FPartStart + FFile.Position;
+end;
+
+function TVolumeWriter.AsOutput: TPackedWrite;
+begin
+  Result := procedure(AData: Pointer; ACount: Int64)
+    begin
+      Write(AData^, ACount);
+    end;
 end;
 
 procedure TVolumeWriter.Reserve(ACount: Integer);

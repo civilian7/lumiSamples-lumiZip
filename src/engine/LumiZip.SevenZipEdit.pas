@@ -25,12 +25,12 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
+  System.Compress.ReadAhead,
   LumiZip.Files,
   LumiZip.Volumes,
   LumiZip.Locked,
   LumiZip.Locked7z,
   LumiZip.LockedParts,
-  LumiZip.ReadAhead,
   LumiZip.SevenZipHeader,
   LumiZip.SevenZip;
 {$ENDREGION}

@@ -136,7 +136,7 @@ ZIP(Deflate, 기본 압축 수준)으로 압축하고 푸는 데 걸린 시간�
 lumi\bin\lumi.exe build lumiSamples-lumiZip
 ```
 
-ZIP 이외의 형식을 쓰려면 `native\build.ps1`로 `lumiarc.dll`도 빌드해야 합니다. 탐색기 메뉴에 쓰는 `lumizipmenu.dll`도 함께 만들어집니다. Visual Studio의 C++ 도구가 필요합니다.
+ZIP 이외의 형식을 쓰려면 `native\build.ps1`로 `lumiarc.dll`도 빌드해야 합니다. 이때 lumiStudio의 `lumicompress.dll`도 `bin`으로 복사합니다. 탐색기 메뉴에 쓰는 `lumizipmenu.dll`도 함께 만들어집니다. Visual Studio의 C++ 도구가 필요합니다.
 
 ## 후원
 
