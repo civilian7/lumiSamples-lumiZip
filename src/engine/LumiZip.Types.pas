@@ -12,7 +12,8 @@ uses
   System.Classes,
   System.SyncObjs,
   System.Generics.Collections,
-  System.Compress;
+  System.Compress,
+  System.Compress.ZipCrypto;
 {$ENDREGION}
 
 const
@@ -23,7 +24,7 @@ type
   { the platform's packing raises it as well }
   EArchiveProblem = ECompressError;
   { the password is missing or wrong }
-  EPasswordProblem = class(EArchiveProblem);
+  EPasswordProblem = ECompressPasswordError;
   { the user stopped the job }
   EJobCancelled = class(EArchiveProblem);
 

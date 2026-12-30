@@ -149,34 +149,6 @@ uses
 { TDiskSink }
 
 { one part of a path as Windows can store it; '' for what leads out of the folder }
-function SafeName(const AName: string): string;
-begin
-  Result := AName;
-  for var I := 1 to Length(Result) do
-    if (Result[I] < ' ') or CharInSet(Result[I], ['<', '>', ':', '"', '|', '?', '*', '\', '/']) then
-      Result[I] := '_';
-  Result := Result.TrimRight(['.', ' ']);
-  if Result = '' then
-    Exit;
-  var Stem := Result;
-  if Stem.IndexOf('.') >= 0 then
-    Stem := Copy(Stem, 1, Stem.IndexOf('.'));
-  if MatchText(Stem, ['CON', 'PRN', 'AUX', 'NUL', 'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8',
-    'COM9', 'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9']) then
-    Result := '_' + Result;
-end;
-
-function SafeRelativePath(const APath: string): string;
-begin
-  Result := '';
-  for var Part in APath.Split(['/', '\']) do
-  begin
-    var Name := SafeName(Part);
-    if Name <> '' then
-      Result := Result + (if Result = '' then '' else '\') + Name;
-  end;
-end;
-
 { ABase ends with '/', or is '' }
 function PathBelow(AItem: TArchiveItem; const ABase: string; AComposeNames: Boolean): string;
 begin
